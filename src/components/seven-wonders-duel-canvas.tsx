@@ -9,15 +9,18 @@ import {
   CARD_COLOR_META,
   MYTHOLOGY_META,
   RESOURCE_META,
+  SCIENCE_META,
   countDistinctScience,
   getFixedBrownGreyProduction,
   getPlayerChainSymbols,
+  getPlayerScienceCounts,
   quoteCardBuild,
   quoteDivinityActivation,
   quoteWonderBuild,
   type CardColor,
   type ProgressTokenId,
   type ResourceType,
+  type ScienceSymbol,
   type SwdPlayerState,
   type SwdPlayerView,
 } from "@/cartridges/seven-wonders-duel";
@@ -32,6 +35,7 @@ import {
   drawSwdProgressTokenDisc,
   drawSwdPyramidOverlayToken,
   drawSwdResourceIcon,
+  drawSwdScienceIcon,
   drawSwdTabletopBg,
   drawSwdVpBadge,
   drawSwdWonderCard,
@@ -91,6 +95,16 @@ const CITY_COLORS: CardColor[] = [
   "purple",
 ];
 
+const ALL_SCIENCE_ORDER: readonly ScienceSymbol[] = [
+  "wheel",
+  "quill",
+  "mortar",
+  "sundial",
+  "globe",
+  "tablet",
+  "scales",
+];
+
 function drawPlayerCityBadgeStrip(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -101,7 +115,8 @@ function drawPlayerCityBadgeStrip(
   vpTotal: number,
   isActive: boolean,
   isViewer: boolean,
-  nowMs: number
+  nowMs: number,
+  hitTargets: SwdHitTarget[]
 ) {
   ctx.save();
   roundRectPath(ctx, x, y, w, h, 10);
@@ -121,60 +136,59 @@ function drawPlayerCityBadgeStrip(
   }
   ctx.stroke();
 
-  // Name
+  // Row 1: Name + Coins + VP
   ctx.fillStyle = isActive ? "#fde047" : "#f1f5f9";
-  ctx.font = "800 11.5px system-ui, -apple-system, sans-serif";
+  ctx.font = "800 11px system-ui, -apple-system, sans-serif";
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
   const label = `${isViewer ? "BẠN: " : ""}${player.displayName}`;
-  const trunc = label.length > 17 ? `${label.slice(0, 16)}…` : label;
-  ctx.fillText(trunc, x + 9, y + 14);
+  const trunc = label.length > 16 ? `${label.slice(0, 15)}…` : label;
+  ctx.fillText(trunc, x + 8, y + 12);
 
-  // Coins & VP on top-right
-  drawSwdVpBadge(ctx, x + w - 16, y + 15, 10.5, vpTotal);
+  drawSwdVpBadge(ctx, x + w - 15, y + 13, 9.5, vpTotal);
   drawSwdCoinIcon(
     ctx,
-    x + w - 42,
-    y + 15,
-    10.5,
+    x + w - 39,
+    y + 13,
+    9.5,
     player.coins + (player.astarteCoins ?? 0)
   );
 
   // Row 2: Fixed resources + Science distinct count
   const prod = getFixedBrownGreyProduction(player);
   const resList: ResourceType[] = ["wood", "clay", "stone", "glass", "papyrus"];
-  let rx = x + 13;
-  const ry = y + 38;
+  let rx = x + 12;
+  const ry = y + 32;
   for (const r of resList) {
     const cnt = prod[r];
     ctx.globalAlpha = cnt > 0 ? 1 : 0.3;
-    drawSwdResourceIcon(ctx, r, rx, ry, 7.2);
+    drawSwdResourceIcon(ctx, r, rx, ry, 6.5);
     ctx.globalAlpha = 1;
     ctx.fillStyle = cnt > 0 ? "#fef3c7" : "#64748b";
-    ctx.font = "800 9.5px system-ui, sans-serif";
+    ctx.font = "800 9px system-ui, sans-serif";
     ctx.textAlign = "left";
-    ctx.fillText(String(cnt), rx + 8.5, ry + 0.5);
-    rx += 24;
+    ctx.fillText(String(cnt), rx + 7.5, ry + 0.5);
+    rx += Math.min(24, (w - 58) / 5);
   }
 
-  // Distinct Science count pill
+  const sciCounts = getPlayerScienceCounts(player);
   const sciCount = countDistinctScience(player);
   ctx.fillStyle = sciCount >= 5 ? "#4ade80" : "#86efac";
-  ctx.font = "900 10px system-ui, sans-serif";
+  ctx.font = "900 9.5px system-ui, sans-serif";
   ctx.textAlign = "right";
-  ctx.fillText(`KH ${sciCount}/6`, x + w - 8, ry + 0.5);
+  ctx.fillText(`KH ${sciCount}/6`, x + w - 7, ry + 0.5);
 
   // Row 3: Color card count dots
-  const dotY = y + h - 11;
-  const dotStep = Math.min(24, (w - 16) / CITY_COLORS.length);
+  const dotY = y + 52;
+  const dotStep = Math.min(23, (w - 16) / CITY_COLORS.length);
   CITY_COLORS.forEach((col, i) => {
     const cnt = player.cards.filter(
       (cid) => ALL_CARDS_BY_ID[cid]?.color === col
     ).length;
-    const dx = x + 12 + i * dotStep;
+    const dx = x + 13 + i * dotStep;
     ctx.fillStyle = CARD_COLOR_META[col].fill;
     ctx.globalAlpha = cnt > 0 ? 1 : 0.25;
-    roundRectPath(ctx, dx - 6, dotY - 6, 12, 12, 3);
+    roundRectPath(ctx, dx - 5.5, dotY - 5.5, 11, 11, 3);
     ctx.fill();
     ctx.strokeStyle = CEL_INK;
     ctx.lineWidth = 1;
@@ -182,11 +196,33 @@ function drawPlayerCityBadgeStrip(
     ctx.globalAlpha = 1;
     if (cnt > 0) {
       ctx.fillStyle = "#ffffff";
-      ctx.font = "900 8.5px system-ui, sans-serif";
+      ctx.font = "900 8px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(String(cnt), dx, dotY + 0.5);
     }
+  });
+
+  // Row 4: All 7 visual Science Symbol medallions (dimmed if 0, bright emerald if 1, gold-ringed x2 if paired)
+  const sciY = y + h - 14;
+  const sciStep = Math.min(25, (w - 16) / ALL_SCIENCE_ORDER.length);
+  const sciR = Math.max(7.2, Math.min(9.2, sciStep * 0.4));
+  const sciStartX = x + (w - (ALL_SCIENCE_ORDER.length - 1) * sciStep) / 2;
+
+  ALL_SCIENCE_ORDER.forEach((sym, i) => {
+    const scx = sciStartX + i * sciStep;
+    const cnt = sciCounts[sym];
+    drawSwdScienceIcon(ctx, sym, scx, sciY, sciR, cnt);
+    hitTargets.push({
+      kind: "science",
+      seatNo: player.seatNo,
+      scienceSymbol: sym,
+      scienceCount: cnt,
+      x: scx - sciR - 1,
+      y: sciY - sciR - 1,
+      w: (sciR + 1) * 2,
+      h: (sciR + 1) * 2,
+    });
   });
 
   ctx.restore();
@@ -749,7 +785,7 @@ export function SevenWondersDuelCanvas({
       cache.playerPills.clear();
 
       // ---- TOP BAND: Viewer Pill | Official Conflict Board | Opponent Pill ----
-      const topH = Math.min(116, Math.max(84, cssH * 0.175));
+      const topH = Math.min(118, Math.max(92, cssH * 0.18));
       const hudY = pad;
 
       if (isWide) {
@@ -763,7 +799,8 @@ export function SevenWondersDuelCanvas({
           viewerScore.total,
           playerView.activeSeatNo === viewerPlayer.seatNo,
           true,
-          nowMs
+          nowMs,
+          hits
         );
         cache.playerPills.set(viewerPlayer.seatNo, {
           cx: pad + sideColW / 2,
@@ -782,7 +819,8 @@ export function SevenWondersDuelCanvas({
           oppScore.total,
           playerView.activeSeatNo === opponentPlayer.seatNo,
           false,
-          nowMs
+          nowMs,
+          hits
         );
         cache.playerPills.set(opponentPlayer.seatNo, {
           cx: cssW - pad - sideColW / 2,
@@ -1107,6 +1145,7 @@ export function SevenWondersDuelCanvas({
           } else {
             const card = ALL_CARDS_BY_ID[slot.cardId];
             if (card) {
+              const viewerSci = getPlayerScienceCounts(viewerPlayer);
               const quote = slot.accessible
                 ? quoteCardBuild(viewerPlayer, opponentPlayer, card)
                 : null;
@@ -1116,6 +1155,9 @@ export function SevenWondersDuelCanvas({
                 selected: false,
                 quote,
                 ownedChains: viewerChains,
+                sciencePairMatch: Boolean(
+                  card.science && viewerSci[card.science] === 1
+                ),
               });
             }
           }
@@ -1135,6 +1177,7 @@ export function SevenWondersDuelCanvas({
         } else {
           const card = ALL_CARDS_BY_ID[slot.cardId];
           if (card) {
+            const viewerSci = getPlayerScienceCounts(viewerPlayer);
             const quote = slot.accessible
               ? quoteCardBuild(viewerPlayer, opponentPlayer, card)
               : null;
@@ -1145,6 +1188,9 @@ export function SevenWondersDuelCanvas({
               selected: selectedSlotIndex === slot.slotIndex,
               quote,
               ownedChains: viewerChains,
+              sciencePairMatch: Boolean(
+                card.science && viewerSci[card.science] === 1
+              ),
             });
 
             // Subtle breathing gold aura on accessible cards during your turn!
@@ -1308,12 +1354,20 @@ export function SevenWondersDuelCanvas({
                         ? ` (gồm ${quote.tradingCoins} xu mua tài nguyên)`
                         : ""
                     }`;
+          const viewerSci = getPlayerScienceCounts(viewerPlayer);
+          const sciHint = card.science
+            ? viewerSci[card.science] === 1
+              ? ` • BẠN ĐÃ CÓ 1 [${SCIENCE_META[card.science].nameVi}] (Mua để GHÉP CẶP ăn Token Tiến Bộ!)`
+              : viewerSci[card.science] === 0
+                ? ` • Biểu tượng MỚI [${SCIENCE_META[card.science].nameVi}] (nâng lên ${countDistinctScience(viewerPlayer) + 1}/6)`
+                : ` • Bạn đã có cặp [${SCIENCE_META[card.science].nameVi}] (${viewerSci[card.science]})`
+            : "";
           setInspect({
             title: `${card.nameVi} (${card.name})`,
             subtitle: `${CARD_COLOR_META[card.color].nameVi} • ${
               slot.accessible ? "Có thể chọn" : "Đang bị che"
             }`,
-            body: `${describeCardEffectVi(card)} — ${costStr}`,
+            body: `${describeCardEffectVi(card)}${sciHint} — ${costStr}`,
             accent: CARD_COLOR_META[card.color].fill,
             x: localX,
             y: localY,
@@ -1322,6 +1376,28 @@ export function SevenWondersDuelCanvas({
         }
       }
       setInspect(null);
+    } else if (hit.kind === "science" && hit.scienceSymbol) {
+      setHoveredSlot(null);
+      setHoveredToken(null);
+      setHoveredWonderKey(null);
+      setHoveredPantheonSlot(null);
+      const pl = playerView.players.find((p) => p.seatNo === hit.seatNo);
+      const cnt = hit.scienceCount ?? 0;
+      const meta = SCIENCE_META[hit.scienceSymbol];
+      const statusText =
+        cnt >= 2
+          ? `Đã ghép cặp (${cnt} biểu tượng)`
+          : cnt === 1
+            ? "Đang có 1 — mua thêm 1 lá cùng biểu tượng để GHÉP CẶP nhận Token Tiến Bộ!"
+            : "Chưa sở hữu biểu tượng này.";
+      setInspect({
+        title: `Khoa Học: ${meta.nameVi}`,
+        subtitle: `${pl?.displayName ?? "Người chơi"} • ${cnt > 0 ? `Đang có x${cnt}` : "Chưa có"}`,
+        body: statusText,
+        accent: cnt >= 2 ? "#facc15" : cnt === 1 ? "#22c55e" : "#64748b",
+        x: localX,
+        y: localY,
+      });
     } else if (hit.kind === "progress" && hit.tokenId) {
       setHoveredSlot(null);
       setHoveredToken(hit.tokenId);

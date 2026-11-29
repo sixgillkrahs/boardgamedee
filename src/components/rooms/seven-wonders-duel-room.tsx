@@ -11,13 +11,16 @@ import {
   MYTHOLOGY_META,
   RESOURCE_META,
   SCIENCE_META,
+  countDistinctScience,
   getDiscardCoinsValue,
+  getPlayerScienceCounts,
   quoteCardBuild,
   quoteDivinityActivation,
   quoteWonderBuild,
   type DivinityId,
   type MilitaryTokenKey,
   type ResourceType,
+  type ScienceSymbol,
   type SwdDraftMode,
   type SwdPlayerView,
 } from "@/cartridges/seven-wonders-duel";
@@ -1548,6 +1551,36 @@ export function SevenWondersDuelRoom({
                           ))}
                         </div>
                       )}
+                    {/* Science Symbols Breakdown */}
+                    {(() => {
+                      const sciCounts = getPlayerScienceCounts(pl);
+                      const ownedSyms = (
+                        Object.keys(sciCounts) as ScienceSymbol[]
+                      ).filter((sym) => sciCounts[sym] > 0);
+                      return (
+                        <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                          <span className="font-bold text-emerald-300">
+                            Khoa học ({countDistinctScience(pl)}/6):
+                          </span>
+                          {ownedSyms.length === 0 ? (
+                            <span className="italic text-slate-500">Chưa có</span>
+                          ) : (
+                            ownedSyms.map((sym) => (
+                              <span
+                                key={sym}
+                                className={`rounded px-1.5 py-0.5 font-extrabold ${
+                                  sciCounts[sym] >= 2
+                                    ? "border border-amber-300/70 bg-emerald-800 text-amber-200"
+                                    : "border border-emerald-400/50 bg-emerald-950/90 text-emerald-200"
+                                }`}
+                              >
+                                {SCIENCE_META[sym].nameVi} x{sciCounts[sym]}
+                              </span>
+                            ))
+                          )}
+                        </div>
+                      );
+                    })()}
                     <div className="flex flex-wrap gap-1">
                       {pl.cards.map((cid, ci) => {
                         const c = ALL_CARDS_BY_ID[cid];
@@ -1561,6 +1594,9 @@ export function SevenWondersDuelRoom({
                             }}
                           >
                             {c.nameVi}
+                            {c.science
+                              ? ` (${SCIENCE_META[c.science].nameVi})`
+                              : ""}
                           </span>
                         );
                       })}

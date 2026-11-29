@@ -21,6 +21,7 @@ import {
   type MythologyType,
   type ProgressTokenId,
   type ResourceType,
+  type ScienceSymbol,
   type SwdCardDef,
   type SwdCostQuote,
   type SwdPlayerState,
@@ -255,6 +256,164 @@ export function drawSwdVpBadge(
   ctx.restore();
 }
 
+/**
+ * Draws a crisp vector icon for any of the 7 official 7 Wonders Duel Science symbols
+ * inside a circular emerald/gold medallion.
+ */
+export function drawSwdScienceIcon(
+  ctx: CanvasRenderingContext2D,
+  symbol: ScienceSymbol,
+  cx: number,
+  cy: number,
+  r: number,
+  count: number
+) {
+  ctx.save();
+  const owned = count > 0;
+  const paired = count >= 2;
+
+  ctx.globalAlpha = owned ? 1 : 0.28;
+
+  // Circular medallion base
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = paired ? "#065f46" : owned ? "#15803d" : "#1e293b";
+  ctx.fill();
+  ctx.strokeStyle = paired ? "#fde047" : owned ? "#86efac" : "#475569";
+  ctx.lineWidth = paired ? 1.8 : 1.2;
+  ctx.stroke();
+
+  // Vector glyph scaled to radius
+  const s = r * 0.56;
+  ctx.strokeStyle = owned ? "#f8fafc" : "#94a3b8";
+  ctx.fillStyle = owned ? "#f8fafc" : "#94a3b8";
+  ctx.lineWidth = Math.max(1.1, r * 0.14);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  switch (symbol) {
+    case "wheel": {
+      ctx.beginPath();
+      ctx.arc(cx, cy, s, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(a) * s, cy + Math.sin(a) * s);
+        ctx.stroke();
+      }
+      break;
+    }
+    case "quill": {
+      ctx.beginPath();
+      ctx.moveTo(cx - s * 0.85, cy + s * 0.85);
+      ctx.quadraticCurveTo(cx - s * 0.1, cy - s * 0.6, cx + s * 0.85, cy - s * 0.85);
+      ctx.quadraticCurveTo(cx + s * 0.55, cy + s * 0.25, cx - s * 0.35, cy + s * 0.45);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - s * 0.85, cy + s * 0.85);
+      ctx.lineTo(cx + s * 0.65, cy - s * 0.65);
+      ctx.stroke();
+      break;
+    }
+    case "mortar": {
+      // Bowl
+      ctx.beginPath();
+      ctx.arc(cx, cy + s * 0.15, s * 0.78, 0, Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      // Pestle stick
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + s * 0.1);
+      ctx.lineTo(cx + s * 0.65, cy - s * 0.78);
+      ctx.stroke();
+      break;
+    }
+    case "sundial": {
+      // A-frame triangle with plumb line
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - s * 0.9);
+      ctx.lineTo(cx - s * 0.82, cy + s * 0.8);
+      ctx.moveTo(cx, cy - s * 0.9);
+      ctx.lineTo(cx + s * 0.82, cy + s * 0.8);
+      ctx.moveTo(cx - s * 0.5, cy + s * 0.2);
+      ctx.lineTo(cx + s * 0.5, cy + s * 0.2);
+      ctx.moveTo(cx, cy - s * 0.75);
+      ctx.lineTo(cx, cy + s * 0.65);
+      ctx.stroke();
+      break;
+    }
+    case "globe": {
+      ctx.beginPath();
+      ctx.arc(cx, cy, s * 0.88, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, s * 0.88, s * 0.34, -0.35, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, s * 0.34, s * 0.88, -0.35, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+    case "tablet": {
+      // Arched stele with text lines
+      ctx.beginPath();
+      ctx.moveTo(cx - s * 0.65, cy + s * 0.82);
+      ctx.lineTo(cx - s * 0.65, cy - s * 0.2);
+      ctx.arc(cx, cy - s * 0.2, s * 0.65, Math.PI, 0);
+      ctx.lineTo(cx + s * 0.65, cy + s * 0.82);
+      ctx.closePath();
+      ctx.stroke();
+      for (const dy of [-0.15, 0.22, 0.55]) {
+        ctx.beginPath();
+        ctx.moveTo(cx - s * 0.35, cy + s * dy);
+        ctx.lineTo(cx + s * 0.35, cy + s * dy);
+        ctx.stroke();
+      }
+      break;
+    }
+    case "scales": {
+      // Law balance scales
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - s * 0.82);
+      ctx.lineTo(cx, cy + s * 0.78);
+      ctx.moveTo(cx - s * 0.45, cy + s * 0.78);
+      ctx.lineTo(cx + s * 0.45, cy + s * 0.78);
+      ctx.moveTo(cx - s * 0.78, cy - s * 0.45);
+      ctx.lineTo(cx + s * 0.78, cy - s * 0.45);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx - s * 0.68, cy + s * 0.08, s * 0.28, 0, Math.PI);
+      ctx.arc(cx + s * 0.68, cy + s * 0.08, s * 0.28, 0, Math.PI);
+      ctx.stroke();
+      break;
+    }
+  }
+
+  ctx.globalAlpha = 1;
+  // Golden "2" badge if paired!
+  if (paired) {
+    const br = Math.max(4.5, r * 0.44);
+    const bx = cx + r * 0.68;
+    const by = cy - r * 0.68;
+    ctx.beginPath();
+    ctx.arc(bx, by, br, 0, Math.PI * 2);
+    ctx.fillStyle = "#facc15";
+    ctx.fill();
+    ctx.strokeStyle = CEL_INK;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = "#1c1917";
+    ctx.font = `900 ${Math.max(6.5, Math.round(br * 1.45))}px system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(count), bx, by + 0.5);
+  }
+
+  ctx.restore();
+}
+
 // ============================================================================
 // 2D CEL-SHADED CARD RENDERERS (USING OFFICIAL BUILDING ATLAS)
 // ============================================================================
@@ -317,6 +476,7 @@ export function drawSwdCardFace(
     selected?: boolean;
     quote?: SwdCostQuote | null;
     ownedChains?: Set<ChainSymbol>;
+    sciencePairMatch?: boolean;
   }
 ) {
   ctx.save();
@@ -354,14 +514,14 @@ export function drawSwdCardFace(
     ctx.fillRect(x, cy0, w, h);
   }
 
-  // Stamp clean Vietnamese name inside the official blank bottom nameplate bar (y ~ 89.2% of card height)
-  const nameY = cy0 + h * 0.902;
-  const fontSize = Math.max(7.5, Math.min(10, Math.round(w * 0.105)));
+  // Stamp clean Vietnamese name centered optically inside the official blank bottom nameplate bar (y ~ 92.2% of card height)
+  const nameY = cy0 + h * 0.928;
+  const fontSize = Math.max(7.5, Math.min(9.5, Math.round(w * 0.102)));
   ctx.font = `800 ${fontSize}px system-ui, -apple-system, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#1c1917";
-  const maxChars = Math.max(10, Math.floor(w / (fontSize * 0.6)));
+  const maxChars = Math.max(10, Math.floor((w * 0.86) / (fontSize * 0.56)));
   const label =
     card.nameVi.length > maxChars
       ? `${card.nameVi.slice(0, maxChars - 1)}…`
@@ -392,6 +552,25 @@ export function drawSwdCardFace(
     ctx.stroke();
   }
 
+  // Glowing "GHÉP CẶP" indicator if this green card matches a Science symbol viewer already owns (1 -> pair!)
+  if (opts.sciencePairMatch && card.science) {
+    const pw = Math.min(w - 6, 52);
+    const ph = 13;
+    const px = x + w - pw - 2;
+    const py = cy0 - 5;
+    roundRectPath(ctx, px, py, pw, ph, 6);
+    ctx.fillStyle = "#10b981";
+    ctx.fill();
+    ctx.strokeStyle = "#fef08a";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = "#022c22";
+    ctx.font = "900 7.5px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("GHÉP CẶP", px + pw / 2, py + ph / 2 + 0.5);
+  }
+
   // Accessible affordability pill right at bottom edge
   if (opts.accessible && opts.quote) {
     const q = opts.quote;
@@ -414,7 +593,7 @@ export function drawSwdCardFace(
     const pw = Math.min(w - 6, Math.max(44, pillText.length * 5.5 + 10));
     const ph = 14;
     const px = x + (w - pw) / 2;
-    const py = cy0 + h - ph * 0.45;
+    const py = cy0 + h - ph * 0.25;
     roundRectPath(ctx, px, py, pw, ph, 7);
     ctx.fillStyle = pillBg;
     ctx.fill();
@@ -486,7 +665,7 @@ export function drawSwdProgressTokenDisc(
 // ============================================================================
 
 export interface SwdHitTarget {
-  kind: "pyramid" | "progress" | "wonder" | "discard" | "pantheon";
+  kind: "pyramid" | "progress" | "wonder" | "discard" | "pantheon" | "science";
   x: number;
   y: number;
   w: number;
@@ -496,6 +675,8 @@ export interface SwdHitTarget {
   wonderId?: string;
   seatNo?: number;
   divinityId?: DivinityId | null;
+  scienceSymbol?: ScienceSymbol;
+  scienceCount?: number;
 }
 
 /** Draw hexagonal Mythology Token or circular Offering Token resting on a face-down pyramid card */
@@ -651,7 +832,7 @@ export function drawSwdPantheonBar(
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       const nm = def.name.length > 9 ? `${def.name.slice(0, 8)}…` : def.name;
-      ctx.fillText(nm, sx + cardW / 2, cy0 + cardH * 0.725);
+      ctx.fillText(nm, sx + cardW / 2, cy0 + cardH * 0.746);
     }
     ctx.restore();
 
@@ -937,8 +1118,8 @@ export function drawSwdWonderCard(
     ctx.fillRect(x, y, w, h);
   }
 
-  // Stamp Vietnamese Wonder name inside the official blank white bottom pill (y ~ 89% of wonder height)
-  const nameY = y + h * 0.892;
+  // Stamp Vietnamese Wonder name centered optically inside the official blank white bottom pill (y ~ 90.1% of wonder height)
+  const nameY = y + h * 0.908;
   const fontSize = Math.max(8, Math.min(10.5, Math.round(h * 0.115)));
   ctx.font = `900 ${fontSize}px system-ui, -apple-system, sans-serif`;
   ctx.textAlign = "center";
