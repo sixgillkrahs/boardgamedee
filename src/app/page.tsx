@@ -1,8 +1,44 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { listCartridges, type CatalogEntry } from "@/cartridges/registry";
+import {
+  listCartridges,
+  type CatalogCategory,
+  type CatalogEntry,
+} from "@/cartridges/registry";
+
+type CategoryFilterId = "all" | CatalogCategory;
+type PlayersFilterId = "all" | "2_only" | "2" | "3_4" | "5_plus";
+
+const CATEGORY_FILTERS: { id: CategoryFilterId; label: string }[] = [
+  { id: "all", label: "Tất cả" },
+  { id: "duel", label: "Đối kháng 1v1" },
+  { id: "strategy", label: "Chiến thuật" },
+  { id: "party", label: "Suy luận & Nhóm" },
+  { id: "card", label: "Bài & May rủi" },
+  { id: "coop", label: "Hợp tác (Co-op)" },
+];
+
+const PLAYER_FILTERS: { id: PlayersFilterId; label: string }[] = [
+  { id: "all", label: "Mọi số người" },
+  { id: "2_only", label: "Chuyên 2 người" },
+  { id: "2", label: "Chơi được 2 người" },
+  { id: "3_4", label: "3–4 người" },
+  { id: "5_plus", label: "5+ người" },
+];
+
+function matchesPlayersFilter(
+  entry: CatalogEntry,
+  filter: PlayersFilterId
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "2_only") return entry.minSeats === 2 && entry.maxSeats === 2;
+  if (filter === "2") return entry.minSeats <= 2 && entry.maxSeats >= 2;
+  if (filter === "3_4") return entry.minSeats <= 4 && entry.maxSeats >= 3;
+  if (filter === "5_plus") return entry.maxSeats >= 5;
+  return true;
+}
 
 interface ActorInfo {
   id: string;
@@ -21,7 +57,20 @@ export default function HomePage() {
   const [displayName, setDisplayName] = useState("");
   const [roomCode, setRoomCode] = useState("");
   const [selectedCartridgeId, setSelectedCartridgeId] = useState("werewolf");
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilterId>("all");
+  const [playersFilter, setPlayersFilter] = useState<PlayersFilterId>("all");
   const [busy, setBusy] = useState(false);
+
+  const filteredCartridges = useMemo(() => {
+    return cartridges.filter((item) => {
+      const catOk =
+        categoryFilter === "all" || item.categories.includes(categoryFilter);
+      const playersOk = matchesPlayersFilter(item, playersFilter);
+      return catOk && playersOk;
+    });
+  }, [cartridges, categoryFilter, playersFilter]);
+
+  const hasActiveFilter = categoryFilter !== "all" || playersFilter !== "all";
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Google account upgrade modal (used when local .env doesn't have Google OAuth credentials yet)
@@ -263,10 +312,130 @@ export default function HomePage() {
 
         {/* Game Catalog */}
         <section className="space-y-4">
-          <h3 className="text-lg font-extrabold text-white">Kho Trò Chơi</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <h3 className="text-lg font-extrabold text-white">
+                Kho Trò Chơi
+              </h3>
+              <span className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-0.5 text-xs font-mono font-bold text-amber-300">
+                {hasActiveFilter
+                  ? `${filteredCartridges.length}/${cartridges.length}`
+                  : cartridges.length}
+              </span>
+            </div>
 
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCategoryFilter("all");
+                  setPlayersFilter("all");
+                }}
+                className="rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-300 transition cursor-pointer"
+              >
+                Đặt lại bộ lọc
+              </button>
+            )}
+          </div>
+
+          {/* Filter Bar: Category + Player Count (no name search) */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3 sm:p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1.5">
+                Thể loại:
+              </span>
+              {CATEGORY_FILTERS.map((f) => {
+                const active = categoryFilter === f.id;
+                const count =
+                  f.id === "all"
+                    ? cartridges.filter((c) =>
+                        matchesPlayersFilter(c, playersFilter)
+                      ).length
+                    : cartridges.filter(
+                        (c) =>
+                          c.categories.includes(f.id as CatalogCategory) &&
+                          matchesPlayersFilter(c, playersFilter)
+                      ).length;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setCategoryFilter(f.id)}
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 ${
+                      active
+                        ? "border-amber-400 bg-amber-500/20 text-amber-200 shadow-sm"
+                        : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-600 hover:text-white"
+                    }`}
+                  >
+                    <span>{f.label}</span>
+                    <span
+                      className={`text-[10px] font-mono ${
+                        active ? "text-amber-300" : "text-slate-500"
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-800/80">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1.5">
+                Số người:
+              </span>
+              {PLAYER_FILTERS.map((f) => {
+                const active = playersFilter === f.id;
+                const count = cartridges.filter((c) => {
+                  const catOk =
+                    categoryFilter === "all" ||
+                    c.categories.includes(categoryFilter);
+                  return catOk && matchesPlayersFilter(c, f.id);
+                }).length;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setPlayersFilter(f.id)}
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 ${
+                      active
+                        ? "border-sky-400 bg-sky-500/20 text-sky-200 shadow-sm"
+                        : "border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-600 hover:text-white"
+                    }`}
+                  >
+                    <span>{f.label}</span>
+                    <span
+                      className={`text-[10px] font-mono ${
+                        active ? "text-sky-300" : "text-slate-500"
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {filteredCartridges.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-8 text-center space-y-3">
+              <p className="text-sm font-semibold text-slate-300">
+                Không có trò chơi nào khớp với tổ hợp bộ lọc hiện tại.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setCategoryFilter("all");
+                  setPlayersFilter("all");
+                }}
+                className="rounded-xl bg-amber-500 hover:bg-amber-400 px-4 py-2 text-xs font-extrabold text-slate-950 transition cursor-pointer"
+              >
+                Xem tất cả trò chơi
+              </button>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
-            {cartridges.map((item) => {
+            {filteredCartridges.map((item) => {
               const isSelected = selectedCartridgeId === item.cartridgeId;
               return (
                 <div
@@ -329,6 +498,7 @@ export default function HomePage() {
               );
             })}
           </div>
+          )}
         </section>
       </main>
 

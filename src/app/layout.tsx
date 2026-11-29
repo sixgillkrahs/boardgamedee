@@ -26,21 +26,39 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "BoardGameDee",
   description: "Chơi Board Game trực tuyến cùng bạn bè trên BoardGameDee.",
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "BoardGameDee",
+  },
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [
+      { url: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+  },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  themeColor: "#020617",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="vi"
-      className={`${chakraPetch.variable} ${vt323Pixel.variable} ${jetbrainsMono.variable} h-full antialiased`}
+      className={`${chakraPetch.variable} ${vt323Pixel.variable} ${jetbrainsMono.variable} h-full antialiased bg-slate-950`}
     >
-      <body className="min-h-full flex flex-col font-sans">{children}</body>
+      <body className="min-h-full flex flex-col font-sans bg-slate-950 text-slate-100">
+        {children}
+      </body>
     </html>
   );
 }
