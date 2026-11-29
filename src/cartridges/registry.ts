@@ -10,6 +10,8 @@ import { implodingKittensCartridge } from "@/cartridges/imploding-kittens";
 import { skyTeamCartridge } from "@/cartridges/sky-team";
 import { carcassonneCartridge } from "@/cartridges/carcassonne";
 import { oneNightWerewolfCartridge } from "@/cartridges/one-night-werewolf";
+import { patchworkCartridge } from "@/cartridges/patchwork";
+import { sevenWondersDuelCartridge } from "@/cartridges/seven-wonders-duel";
 
 export interface CatalogEntry {
   cartridgeId: string;
@@ -38,6 +40,8 @@ const CARTRIDGES = new Map<string, GameCartridge<any, any, any, any>>([
   [skyTeamCartridge.cartridgeId, skyTeamCartridge],
   [carcassonneCartridge.cartridgeId, carcassonneCartridge],
   [oneNightWerewolfCartridge.cartridgeId, oneNightWerewolfCartridge],
+  [patchworkCartridge.cartridgeId, patchworkCartridge],
+  [sevenWondersDuelCartridge.cartridgeId, sevenWondersDuelCartridge],
 ]);
 
 export function getCartridge(
@@ -197,6 +201,34 @@ export function listCartridges(): CatalogEntry[] {
       badgeVi: "Đang mở • 16 Vai Trò Gốc",
       accentColor: "#c084fc",
       coverImage: "/covers/one-night-werewolf-cover.jpg",
+    },
+    {
+      cartridgeId: patchworkCartridge.cartridgeId,
+      title: patchworkCartridge.title,
+      genreVi: "Đối kháng 1v1 • Ghép Chăn Polyomino",
+      subtitle: patchworkCartridge.subtitle,
+      description: patchworkCartridge.description,
+      minSeats: patchworkCartridge.minSeats,
+      maxSeats: patchworkCartridge.maxSeats,
+      seatsLabelVi: "2 người chơi (1v1)",
+      available: true,
+      badgeVi: "Đang mở • Pixel 2D",
+      accentColor: "#f59e0b",
+      coverImage: "/covers/patchwork-cover.webp",
+    },
+    {
+      cartridgeId: sevenWondersDuelCartridge.cartridgeId,
+      title: sevenWondersDuelCartridge.title,
+      genreVi: "Đối kháng 1v1 • Đế Chế & Kỳ Quan",
+      subtitle: sevenWondersDuelCartridge.subtitle,
+      description: sevenWondersDuelCartridge.description,
+      minSeats: sevenWondersDuelCartridge.minSeats,
+      maxSeats: sevenWondersDuelCartridge.maxSeats,
+      seatsLabelVi: "2 người chơi (1v1)",
+      available: true,
+      badgeVi: "Đang mở • 2D Cel-Shaded + Pantheon",
+      accentColor: "#f59e0b",
+      coverImage: "/covers/seven-wonders-duel-cover.webp",
     },
   ];
 }

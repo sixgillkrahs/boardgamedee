@@ -9,13 +9,22 @@ import {
   type HitRegion, getCanvasFontFamilies } from "@/canvas/engine";
 import {
   drawSplendorPixelBackground2D,
+  drawSplendorPixelBonusBadge2D,
   drawSplendorPixelCard2D,
+  drawSplendorPixelCostOrb2D,
   drawSplendorPixelDeck2D,
-  drawSplendorPixelGemIcon2D,
   drawSplendorPixelGemToken2D,
   drawSplendorPixelNoble2D,
 } from "@/canvas/splendor-art";
-import { getDuelTokenPixelAtlas } from "@/canvas/splendor-duel-atlas";
+import {
+  getSplendorBackgroundImage,
+  getSplendorCardArtRect,
+  getSplendorCardPixelAtlas,
+  getSplendorDeckBackRect,
+  getSplendorGemPixelAtlas,
+  getSplendorNoblePixelAtlas,
+  getSplendorUiPixelAtlas,
+} from "@/canvas/splendor-atlas";
 import {
   computeCardPayment,
   SPLENDOR_GEM_META,
@@ -23,7 +32,9 @@ import {
   SPLENDOR_TOKEN_COLORS,
   type SplendorCardTier,
   type SplendorCommand,
+  type SplendorDevCard,
   type SplendorGemColor,
+  type SplendorNobleTile,
   type SplendorPlayerView,
   type SplendorTokenColor,
 } from "@/cartridges/splendor";
@@ -66,8 +77,105 @@ export function SplendorGemIconCanvas({
     };
 
     draw();
-    getDuelTokenPixelAtlas(draw);
+    getSplendorGemPixelAtlas(draw);
   }, [color, size]);
+
+  return (
+    <canvas
+      ref={ref}
+      style={{ width: size, height: size, imageRendering: "pixelated" }}
+      className={`inline-block shrink-0 ${className}`}
+    />
+  );
+}
+
+export function SplendorCardPreviewCanvas({
+  card,
+  width = 84,
+  height = 118,
+  affordable = false,
+  className = "",
+}: {
+  card: SplendorDevCard;
+  width?: number;
+  height?: number;
+  affordable?: boolean;
+  className?: string;
+}) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const draw = () => {
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, width, height);
+      drawSplendorPixelCard2D(ctx, 2, 2, width - 5, height - 6, card, {
+        affordable,
+      });
+      ctx.restore();
+    };
+
+    draw();
+    getSplendorCardPixelAtlas(draw);
+    getSplendorGemPixelAtlas(draw);
+    getSplendorUiPixelAtlas(draw);
+  }, [card, width, height, affordable]);
+
+  return (
+    <canvas
+      ref={ref}
+      style={{ width, height, imageRendering: "pixelated" }}
+      className={`inline-block shrink-0 ${className}`}
+    />
+  );
+}
+
+export function SplendorNoblePreviewCanvas({
+  noble,
+  size = 56,
+  eligible = false,
+  className = "",
+}: {
+  noble: SplendorNobleTile;
+  size?: number;
+  eligible?: boolean;
+  className?: string;
+}) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const draw = () => {
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(size * dpr);
+      canvas.height = Math.round(size * dpr);
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, size, size);
+      drawSplendorPixelNoble2D(ctx, 2, 2, size - 5, noble, eligible);
+      ctx.restore();
+    };
+
+    draw();
+    getSplendorNoblePixelAtlas(draw);
+    getSplendorUiPixelAtlas(draw);
+  }, [noble, size, eligible]);
 
   return (
     <canvas
@@ -161,6 +269,13 @@ export function SplendorCanvas({
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+
+    // Kick off sprite atlas loading immediately so first frame swaps seamlessly
+    getSplendorBackgroundImage();
+    getSplendorCardPixelAtlas();
+    getSplendorNoblePixelAtlas();
+    getSplendorGemPixelAtlas();
+    getSplendorUiPixelAtlas();
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -610,49 +725,62 @@ export function SplendorCanvas({
           const tokQty = seat.tokens[col];
           const bonusQty = col === "gold" ? 0 : seat.bonuses[col];
 
-          // Top mini-square = permanent bonus card count
+          // Top mini-rectangle = permanent bonus card count (official glowing Splendor bonus badge!)
           if (col !== "gold") {
-            const sqS = isCompact ? 13 : 16;
-            ctx.fillStyle = bonusQty > 0 ? gMeta.hex : "rgba(30, 41, 59, 0.7)";
-            ctx.strokeStyle = bonusQty > 0 ? "#ffffff" : "#475569";
-            ctx.lineWidth = 1;
-            ctx.fillRect(
-              Math.round(cxItem - sqS / 2),
-              Math.round(by + 27),
-              sqS,
-              sqS
-            );
-            ctx.strokeRect(
-              Math.round(cxItem - sqS / 2),
-              Math.round(by + 27),
-              sqS,
-              sqS
-            );
-            ctx.fillStyle = bonusQty > 0 ? gMeta.textHex : "#64748b";
-            ctx.font = `900 ${isCompact ? 9 : 10}px ${getCanvasFontFamilies().mono}`;
-            ctx.textAlign = "center";
-            ctx.fillText(
-              String(bonusQty),
-              cxItem,
-              by + 27 + sqS / 2 + 0.5
-            );
+            const sqH = isCompact ? 15 : 18;
+            const sqW = isCompact ? 13 : 15;
+            if (bonusQty > 0) {
+              drawSplendorPixelBonusBadge2D(
+                ctx,
+                cxItem - sqW / 2,
+                by + 26,
+                sqW,
+                sqH,
+                col,
+                bonusQty
+              );
+            } else {
+              ctx.fillStyle = "rgba(30, 41, 59, 0.7)";
+              ctx.strokeStyle = "#475569";
+              ctx.lineWidth = 1;
+              ctx.fillRect(
+                Math.round(cxItem - sqW / 2),
+                Math.round(by + 26),
+                sqW,
+                sqH
+              );
+              ctx.strokeRect(
+                Math.round(cxItem - sqW / 2),
+                Math.round(by + 26),
+                sqW,
+                sqH
+              );
+              ctx.fillStyle = "#64748b";
+              ctx.font = `900 ${isCompact ? 9 : 10}px ${getCanvasFontFamilies().mono}`;
+              ctx.textAlign = "center";
+              ctx.fillText("0", cxItem, by + 26 + sqH / 2 + 0.5);
+            }
           }
 
-          // Bottom mini-circle = held token count
-          const cr = isCompact ? 6.5 : 8;
-          const cyTok = by + (isCompact ? 55 : 60);
-          ctx.fillStyle = tokQty > 0 ? gMeta.hex : "rgba(15, 23, 42, 0.7)";
-          ctx.strokeStyle = tokQty > 0 ? "#fde047" : "#334155";
-          ctx.lineWidth = 1.1;
-          ctx.beginPath();
-          ctx.arc(cxItem, cyTok, cr, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
+          // Bottom mini-orb = held token count (official glossy Splendor orb for 5 gems + gold orb)
+          const cr = isCompact ? 7 : 8.5;
+          const cyTok = by + (isCompact ? 56 : 61);
+          if (tokQty > 0 && col !== "gold") {
+            drawSplendorPixelCostOrb2D(ctx, cxItem, cyTok, cr, col, tokQty);
+          } else {
+            ctx.fillStyle = tokQty > 0 ? gMeta.hex : "rgba(15, 23, 42, 0.7)";
+            ctx.strokeStyle = tokQty > 0 ? "#fde047" : "#334155";
+            ctx.lineWidth = 1.1;
+            ctx.beginPath();
+            ctx.arc(cxItem, cyTok, cr, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
 
-          ctx.fillStyle = tokQty > 0 ? gMeta.textHex : "#475569";
-          ctx.font = `900 ${isCompact ? 8.5 : 10}px ${getCanvasFontFamilies().mono}`;
-          ctx.textAlign = "center";
-          ctx.fillText(String(tokQty), cxItem, cyTok + 0.5);
+            ctx.fillStyle = tokQty > 0 ? gMeta.textHex : "#475569";
+            ctx.font = `900 ${isCompact ? 8.5 : 10}px ${getCanvasFontFamilies().mono}`;
+            ctx.textAlign = "center";
+            ctx.fillText(String(tokQty), cxItem, cyTok + 0.5);
+          }
         });
 
         // Bottom row of bench: Token total, Nobles count & Clickable Reserved Cards badges
@@ -697,11 +825,39 @@ export function SplendorCanvas({
               });
             }
 
+            const resAtlas = getSplendorCardPixelAtlas();
+            ctx.save();
             drawRoundedRect(ctx, rx, ry, pillW, pillH, 4);
-            ctx.fillStyle = rc.card
-              ? SPLENDOR_GEM_META[rc.card.bonus].hex
-              : "#334155";
-            ctx.fill();
+            ctx.clip();
+            if (resAtlas) {
+              const sRect = rc.card
+                ? getSplendorCardArtRect(rc.card)
+                : getSplendorDeckBackRect(rc.tier);
+              ctx.imageSmoothingEnabled = false;
+              ctx.drawImage(
+                resAtlas,
+                sRect.sx,
+                sRect.sy,
+                sRect.sw,
+                sRect.sh,
+                rx,
+                ry,
+                pillW,
+                pillH
+              );
+              if (rc.card) {
+                ctx.fillStyle = "rgba(15, 23, 42, 0.56)";
+                ctx.fillRect(rx, ry, pillW, Math.round(pillH * 0.45));
+              }
+            } else {
+              ctx.fillStyle = rc.card
+                ? SPLENDOR_GEM_META[rc.card.bonus].hex
+                : "#334155";
+              ctx.fillRect(rx, ry, pillW, pillH);
+            }
+            ctx.restore();
+
+            drawRoundedRect(ctx, rx, ry, pillW, pillH, 4);
             ctx.strokeStyle = isResSel
               ? "#fde047"
               : canBuyRes
@@ -710,16 +866,16 @@ export function SplendorCanvas({
             ctx.lineWidth = isResSel || canBuyRes ? 2 : 1.2;
             ctx.stroke();
 
-            ctx.fillStyle = rc.card
-              ? SPLENDOR_GEM_META[rc.card.bonus].textHex
-              : "#e2e8f0";
-            ctx.font = `900 9px ${getCanvasFontFamilies().mono}`;
-            ctx.textAlign = "center";
-            ctx.fillText(
-              rc.card ? `${rc.card.points}` : "?",
-              rx + pillW / 2,
-              ry + pillH / 2 + 0.5
-            );
+            if (rc.card) {
+              ctx.fillStyle = "#fef08a";
+              ctx.font = `900 9px ${getCanvasFontFamilies().mono}`;
+              ctx.textAlign = "center";
+              ctx.fillText(
+                `${rc.card.points}`,
+                rx + pillW / 2,
+                ry + Math.round(pillH * 0.28)
+              );
+            }
           });
         }
       });

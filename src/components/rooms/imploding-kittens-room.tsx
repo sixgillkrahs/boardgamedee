@@ -108,6 +108,14 @@ export function ImplodingKittensRoom({
   );
   const [focusedPreviewType, setFocusedPreviewType] =
     useState<IkCardType | null>(null);
+  const [nopeNowMs, setNopeNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (ikView?.step !== "NopeWindowStep") return;
+    setNopeNowMs(Date.now());
+    const id = window.setInterval(() => setNopeNowMs(Date.now()), 100);
+    return () => window.clearInterval(id);
+  }, [ikView?.step, ikView?.pendingAction?.deadlineMs]);
 
   // Sync default target opponent and Alter Future order
   useEffect(() => {
@@ -1028,76 +1036,138 @@ export function ImplodingKittensRoom({
           ikView.pendingAction &&
           (ikView.pendingAction.canViewerNope ||
             ikView.pendingAction.canViewerSuperNope) &&
-          !ikView.pendingAction.hasViewerPassedNope && (
-            <div className="absolute top-[calc(var(--ik-opp-bottom,120px)+6px)] left-1/2 -translate-x-1/2 z-30 w-full max-w-[min(94vw,28rem)] px-2">
-              <div className="rounded-2xl border border-rose-500/70 bg-slate-950/95 p-3 sm:p-4 shadow-2xl space-y-2 sm:space-y-3 text-center">
-                <p className="text-xs font-extrabold uppercase tracking-wider text-rose-300">
-                  {ikView.pendingAction.isCanceledByNope
-                    ? `ĐÃ BỊ NOPE (${ikView.pendingAction.nopeCount} lần) — Đánh YUP để phản lại?`
-                    : ikView.pendingAction.canViewerSuperNope
-                      ? "BẠN CÓ SUPER NOPE! — CHẶN TUYỆT ĐỐI HÀNH ĐỘNG NÀY?"
-                      : "BẠN CÓ LÁ NOPE! — CHẶN HÀNH ĐỘNG NÀY?"}
-                </p>
-                <p className="text-xs text-slate-200">
-                  Hành động đang chờ:{" "}
-                  <strong className="text-amber-300">
-                    {ikView.pendingAction.cards
-                      .map((c) => IK_CARD_META[c.type].nameVi)
-                      .join(" + ")}
-                  </strong>
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  {ikView.pendingAction.canViewerSuperNope && (
+          !ikView.pendingAction.hasViewerPassedNope &&
+          (() => {
+            const pa = ikView.pendingAction!;
+            const actorSeat = ikView.seats.find(
+              (s) => s.seatNo === pa.actorSeatNo
+            );
+            const targetSeat =
+              pa.targetSeatNo !== undefined
+                ? ikView.seats.find((s) => s.seatNo === pa.targetSeatNo)
+                : undefined;
+            const mainType = pa.effectiveType ?? pa.cards[0]?.type;
+            const mainMeta = mainType ? IK_CARD_META[mainType] : null;
+            const totalMs = Math.max(1000, pa.windowMs || 8000);
+            const remainingMs = pa.deadlineMs
+              ? Math.max(0, pa.deadlineMs - nopeNowMs)
+              : totalMs;
+            const remainingSec = Math.ceil(remainingMs / 1000);
+            const pct = Math.max(0, Math.min(100, (remainingMs / totalMs) * 100));
+
+            return (
+              <div className="absolute top-[calc(var(--ik-opp-bottom,120px)+6px)] left-1/2 -translate-x-1/2 z-30 w-full max-w-[min(94vw,30rem)] px-2">
+                <div className="rounded-2xl border border-rose-500/75 bg-slate-950/95 p-3 sm:p-4 shadow-2xl space-y-2.5 text-center">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-extrabold uppercase tracking-wider text-rose-300 text-left">
+                      {pa.isCanceledByNope
+                        ? `ĐÃ BỊ NOPE (${pa.nopeCount} lần) — Đánh YUP phản lại?`
+                        : pa.canViewerSuperNope
+                          ? "BẠN CÓ SUPER NOPE! — CHẶN TUYỆT ĐỐI?"
+                          : "BẠN CÓ LÁ NOPE! — CHẶN HÀNH ĐỘNG NÀY?"}
+                    </p>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-mono font-black border ${
+                        remainingSec <= 2
+                          ? "border-rose-400 bg-rose-500/25 text-rose-200"
+                          : "border-amber-400/60 bg-amber-500/15 text-amber-200"
+                      }`}
+                    >
+                      {remainingSec}s
+                    </span>
+                  </div>
+
+                  {/* Shrinking visual countdown bar */}
+                  <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-rose-500 via-amber-400 to-emerald-400 transition-[width] duration-100 ease-linear"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+
+                  <div className="rounded-xl border border-slate-800 bg-slate-900/80 px-3 py-2 space-y-1 text-xs">
+                    <p className="text-slate-200">
+                      <strong className="text-sky-300">
+                        {actorSeat?.displayName ?? `Người chơi #${pa.actorSeatNo}`}
+                      </strong>{" "}
+                      vừa đánh:{" "}
+                      <strong className="text-amber-300">
+                        {pa.cards
+                          .map((c) => IK_CARD_META[c.type].nameVi)
+                          .join(" + ")}
+                      </strong>
+                      {targetSeat && (
+                        <>
+                          {" "}
+                          → nhắm vào{" "}
+                          <strong className="text-rose-300">
+                            {targetSeat.seatNo === snapshot?.viewerSeatNo
+                              ? `${targetSeat.displayName} (BẠN)`
+                              : targetSeat.displayName}
+                          </strong>
+                        </>
+                      )}
+                    </p>
+                    {mainMeta?.ruleVi && (
+                      <p className="text-[11px] text-slate-400 leading-snug">
+                        {mainMeta.ruleVi}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {pa.canViewerSuperNope && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          sendRoomAction({
+                            type: "MATCH_COMMAND",
+                            command: { type: "PLAY_SUPER_NOPE" },
+                          })
+                        }
+                        className="rounded-xl bg-gradient-to-r from-red-700 via-rose-600 to-amber-500 hover:from-red-600 hover:to-amber-400 px-4 py-2 text-xs font-extrabold text-white shadow-lg border border-amber-300/60 cursor-pointer"
+                      >
+                        {pa.isCanceledByNope
+                          ? "SUPER YUP! (Khóa Chặt)"
+                          : "SUPER NOPE! (Không Thể Phản)"}
+                      </button>
+                    )}
+                    {pa.canViewerNope && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          sendRoomAction({
+                            type: "MATCH_COMMAND",
+                            command: { type: "PLAY_NOPE" },
+                          })
+                        }
+                        className="rounded-xl bg-rose-600 hover:bg-rose-500 px-4 py-2 text-xs font-extrabold text-white shadow-lg cursor-pointer"
+                      >
+                        {pa.isCanceledByNope
+                          ? "ĐÁNH YUP! (Phản Nope)"
+                          : "ĐÁNH NOPE! (Hủy Bỏ)"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() =>
                         sendRoomAction({
                           type: "MATCH_COMMAND",
-                          command: { type: "PLAY_SUPER_NOPE" },
+                          command: { type: "PASS_NOPE" },
                         })
                       }
-                      className="rounded-xl bg-gradient-to-r from-red-700 via-rose-600 to-amber-500 hover:from-red-600 hover:to-amber-400 px-4 py-2 text-xs font-extrabold text-white shadow-lg border border-amber-300/60 cursor-pointer"
+                      className="rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 px-4 py-2 text-xs font-bold text-slate-200 cursor-pointer"
                     >
-                      {ikView.pendingAction.isCanceledByNope
-                        ? "SUPER YUP! (Khóa Chặt)"
-                        : "SUPER NOPE! (Không Thể Phản)"}
+                      Không dùng
                     </button>
-                  )}
-                  {ikView.pendingAction.canViewerNope && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        sendRoomAction({
-                          type: "MATCH_COMMAND",
-                          command: { type: "PLAY_NOPE" },
-                        })
-                      }
-                      className="rounded-xl bg-rose-600 hover:bg-rose-500 px-4 py-2 text-xs font-extrabold text-white shadow-lg cursor-pointer"
-                    >
-                      {ikView.pendingAction.isCanceledByNope
-                        ? "ĐÁNH YUP! (Phản Nope)"
-                        : "ĐÁNH NOPE! (Hủy Bỏ)"}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      sendRoomAction({
-                        type: "MATCH_COMMAND",
-                        command: { type: "PASS_NOPE" },
-                      })
-                    }
-                    className="rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 px-4 py-2 text-xs font-bold text-slate-200 cursor-pointer"
-                  >
-                    Không dùng
-                  </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
         {/* 5. DEFUSE / IMPLODING FACE-UP / BURY INSERT MODAL WITH DEPTH SLIDER */}
         {!isLobby &&
@@ -2005,7 +2075,26 @@ export function ImplodingKittensConfigContent({
     snapshot?.seats.length ?? 2
   );
   const effectiveExplodingCount = customExplodingCount ?? autoExplodingCount;
+  const nopeSeconds: number =
+    typeof snapshot?.room.config?.timers?.nopeSeconds === "number"
+      ? snapshot.room.config.timers.nopeSeconds
+      : 8;
   const canEdit = Boolean(isLobby && snapshot?.isHost && !busy);
+
+  const updateNopeSeconds = (sec: number) => {
+    void sendRoomAction({
+      type: "UPDATE_CONFIG",
+      config: {
+        ...snapshot?.room.config,
+        expansions,
+        explodingKittenCount: customExplodingCount,
+        timers: {
+          turnSeconds: snapshot?.room.config?.timers?.turnSeconds ?? 45,
+          nopeSeconds: sec,
+        },
+      },
+    });
+  };
 
   const updateBombCount = (nextCount: number | null) => {
     const clamped =
@@ -2075,6 +2164,36 @@ export function ImplodingKittensConfigContent({
                 +
               </button>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-amber-500/35 bg-amber-950/15 p-3 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="font-bold text-amber-200 text-xs">
+              Thời Gian Phản Ứng Nope (giây)
+            </p>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Thời gian chờ để người cầm Nope / Super Nope kịp đọc lá bài và chọn chặn hoặc bấm Không dùng.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {[5, 8, 12, 15].map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                disabled={!canEdit}
+                onClick={() => updateNopeSeconds(sec)}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-mono font-extrabold transition ${
+                  nopeSeconds === sec
+                    ? "border-amber-400 bg-amber-500/25 text-amber-200"
+                    : "border-slate-700 bg-slate-900/80 text-slate-300 hover:border-amber-400/60"
+                } ${canEdit ? "cursor-pointer" : "cursor-default"}`}
+              >
+                {sec}s
+              </button>
+            ))}
           </div>
         </div>
       </div>

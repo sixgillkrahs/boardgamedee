@@ -3027,7 +3027,7 @@ function getEligibleNopeHolders(
 }
 
 /**
- * Opens the 3-second `NopeWindowStep` ONLY when at least one eligible opponent
+ * Opens the configurable `NopeWindowStep` (default 8s) ONLY when at least one eligible opponent
  * currently holds a `nope` or `super_nope` card in hand; otherwise resolves immediately (0ms)
  * so gameplay stays snappy without unnecessary delays.
  */
@@ -3432,7 +3432,7 @@ export const implodingKittensCartridge: GameCartridge<
       explodingKittenCount: null,
       timers: {
         turnSeconds: 45,
-        nopeSeconds: 3,
+        nopeSeconds: 8,
       },
     };
   },
@@ -3484,7 +3484,10 @@ export const implodingKittensCartridge: GameCartridge<
       explodingKittenCount: normalizedCustomBombs,
       timers: {
         turnSeconds: config?.timers?.turnSeconds ?? 45,
-        nopeSeconds: config?.timers?.nopeSeconds ?? 3,
+        nopeSeconds: Math.max(
+          3,
+          Math.min(20, Math.round(config?.timers?.nopeSeconds ?? 8))
+        ),
       },
     };
 

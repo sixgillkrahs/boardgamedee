@@ -118,11 +118,66 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
   },
   splendor: {
     titleVi: "Splendor",
-    assets: [{ url: "/covers/splendor-pixel.png", labelVi: "Tài nguyên Splendor" }],
+    assets: [
+      { url: "/sprites/splendor-bg.webp", labelVi: "Ảnh nền bàn chơi Splendor" },
+      { url: "/sprites/splendor-cards-pixel.webp", labelVi: "Bộ tranh lá bài & mặt lưng Splendor" },
+      { url: "/sprites/splendor-nobles-pixel.webp", labelVi: "Chân dung 10 Quý Tộc Splendor" },
+      { url: "/sprites/splendor-gems-pixel.webp", labelVi: "Bộ đá quý & xu Splendor" },
+      { url: "/sprites/splendor-ui-pixel.webp", labelVi: "Ô màu chi phí & số điểm Splendor" },
+    ],
+  },
+  patchwork: {
+    titleVi: "Patchwork",
+    assets: [
+      { url: "/sprites/patchwork-match-bg.webp", labelVi: "Ảnh nền bàn thợ may Patchwork" },
+      { url: "/sprites/patchwork-timeboard.webp", labelVi: "Bàn thời gian Cổ Điển" },
+      { url: "/sprites/patchwork-timeboard-americana.webp", labelVi: "Bàn thời gian Americana" },
+      { url: "/sprites/patchwork-timeboard-halloween.webp", labelVi: "Bàn thời gian Halloween" },
+      { url: "/sprites/patchwork-quiltboard.webp", labelVi: "Bàn chăn 9×9 chính chủ" },
+      { url: "/sprites/patchwork-price-tag.webp", labelVi: "Bộ 3 thẻ giá Patchwork" },
+      { url: "/sprites/patchwork-sprites-pixel.webp", labelVi: "Bộ token 3 chủ đề & 13 chất liệu vải 16-bit" },
+    ],
   },
   werewolf: {
     titleVi: "Làng Ma Sói",
     assets: [{ url: "/covers/werewolf-cover.webp", labelVi: "Tài nguyên Làng Ma Sói" }],
+  },
+  "seven-wonders-duel": {
+    titleVi: "7 Wonders Duel",
+    assets: [
+      {
+        url: "/sprites/swd-match-bg.webp",
+        labelVi: "Ảnh nền Đền Thờ 2D Cel-Shaded",
+      },
+      {
+        url: "/sprites/swd-buildings-cel.webp",
+        labelVi: "73 Công Trình & Hội Phường 2D Cel-Shaded",
+      },
+      {
+        url: "/sprites/swd-wonders-cel.webp",
+        labelVi: "12 Kỳ Quan Cổ Đại 2D Cel-Shaded",
+      },
+      {
+        url: "/sprites/swd-tokens-cel.webp",
+        labelVi: "10 Token Tiến Bộ 2D Cel-Shaded",
+      },
+      {
+        url: "/sprites/swd-board-cel.webp",
+        labelVi: "Bàn Quân Sự & Tiến Bộ",
+      },
+      {
+        url: "/sprites/swd-sprites-cel.webp",
+        labelVi: "Quân Khiên, Token Phạt & Tài Nguyên",
+      },
+      {
+        url: "/sprites/swd-pantheon-cel.webp",
+        labelVi: "15 Vị Thần & Cánh Cổng Pantheon 2D Cel-Shaded",
+      },
+      {
+        url: "/covers/seven-wonders-duel-cover.webp",
+        labelVi: "Bìa 7 Wonders Duel",
+      },
+    ],
   },
 };
 

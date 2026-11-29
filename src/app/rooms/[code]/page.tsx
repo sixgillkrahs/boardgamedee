@@ -13,6 +13,16 @@ import {
   KingOfTokyoDuelRulesContent,
 } from "@/components/rooms/king-of-tokyo-duel-room";
 import {
+  PatchworkConfigContent,
+  PatchworkRoom,
+  PatchworkRulesContent,
+} from "@/components/rooms/patchwork-room";
+import {
+  SevenWondersDuelConfigContent,
+  SevenWondersDuelRoom,
+  SevenWondersDuelRulesContent,
+} from "@/components/rooms/seven-wonders-duel-room";
+import {
   HeatConfigContent,
   HeatRoom,
   HeatRulesContent,
@@ -65,6 +75,16 @@ import {
 import type { GameRoomModuleProps } from "@/components/rooms/types";
 
 const RULES_MODAL_META: Record<string, { title: string; subtitle: string }> = {
+  "seven-wonders-duel": {
+    title: "Luật Chơi 7 Wonders Duel (Đối Kháng 1v1 • 3 Kỷ Nguyên)",
+    subtitle:
+      "66 Công Trình & 7 Hội Phường • 12 Kỳ Quan • 10 Token Tiến Bộ • Thắng Quân Sự, Khoa Học hoặc Dân Sự",
+  },
+  patchwork: {
+    title: "Luật Chơi Patchwork (Đối Kháng 1v1 • 33 Mảnh Vải)",
+    subtitle:
+      "Khâu chăn 9×9 • Bàn thời gian 54 ô • 9 mốc thu hoạch nút, 5 miếng da 1×1 & Thưởng 7×7",
+  },
   "one-night-werewolf": {
     title: "Luật Chơi One Night Ultimate Werewolf (3–10 Người Chơi)",
     subtitle:
@@ -390,7 +410,8 @@ function RoomPageContent({
   const rulesMeta =
     RULES_MODAL_META[cartridgeId] ?? RULES_MODAL_META.werewolf;
 
-  const isViewportLockedRoom = cartridgeId === "imploding-kittens";
+  const isViewportLockedRoom =
+    cartridgeId === "imploding-kittens" || cartridgeId === "patchwork";
 
   return (
     <div
@@ -586,6 +607,10 @@ function RoomPageContent({
       {/* Active Game Room Module (mounts once all assets are preloaded) */}
       {!assetLoader.ready ? (
         <div className="flex-1 min-h-0 bg-slate-950" />
+      ) : cartridgeId === "seven-wonders-duel" ? (
+        <SevenWondersDuelRoom {...roomProps} />
+      ) : cartridgeId === "patchwork" ? (
+        <PatchworkRoom {...roomProps} />
       ) : cartridgeId === "one-night-werewolf" ? (
         <OnuwRoom {...roomProps} />
       ) : cartridgeId === "carcassonne" ? (
@@ -659,7 +684,21 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {cartridgeId === "one-night-werewolf" ? (
+              {cartridgeId === "seven-wonders-duel" ? (
+                <SevenWondersDuelConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
+              ) : cartridgeId === "patchwork" ? (
+                <PatchworkConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
+              ) : cartridgeId === "one-night-werewolf" ? (
                 <OnuwConfigContent
                   snapshot={snapshot}
                   isLobby={isLobby}
@@ -766,7 +805,11 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              {cartridgeId === "one-night-werewolf" ? (
+              {cartridgeId === "seven-wonders-duel" ? (
+                <SevenWondersDuelRulesContent />
+              ) : cartridgeId === "patchwork" ? (
+                <PatchworkRulesContent />
+              ) : cartridgeId === "one-night-werewolf" ? (
                 <OnuwRulesContent />
               ) : cartridgeId === "carcassonne" ? (
                 <CarcassonneRulesContent />

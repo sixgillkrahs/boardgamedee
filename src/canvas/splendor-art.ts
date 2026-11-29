@@ -1,10 +1,19 @@
 import { drawRoundedRect, getCanvasFontFamilies } from "@/canvas/engine";
 import {
-  DUEL_CARD_ATLAS_RECTS,
-  DUEL_TOKEN_ATLAS_RECTS,
-  getDuelCardPixelAtlas,
-  getDuelTokenPixelAtlas,
-} from "@/canvas/splendor-duel-atlas";
+  getSplendorBackgroundImage,
+  getSplendorCardArtRect,
+  getSplendorCardPixelAtlas,
+  getSplendorDeckBackRect,
+  getSplendorDigitRect,
+  getSplendorGemPixelAtlas,
+  getSplendorNobleArtRect,
+  getSplendorNoblePixelAtlas,
+  getSplendorUiPixelAtlas,
+  SPLENDOR_BONUS_RECT_SPRITES,
+  SPLENDOR_COST_ORB_SPRITES,
+  SPLENDOR_GEM_CHIP_RECTS,
+  SPLENDOR_GEM_ICON_RECTS,
+} from "@/canvas/splendor-atlas";
 import {
   SPLENDOR_GEM_META,
   SPLENDOR_GEMS,
@@ -25,6 +34,77 @@ export function drawSplendorPixelBackground2D(
   height: number,
   nowMs: number
 ) {
+  const bgImg = getSplendorBackgroundImage();
+  if (bgImg && bgImg.naturalWidth > 0 && bgImg.naturalHeight > 0) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+
+    // Top-anchored cover framing so both Renaissance Master Jewelers stay visible in the top corners
+    const imgRatio = bgImg.naturalWidth / bgImg.naturalHeight;
+    const canvasRatio = width / Math.max(1, height);
+    let drawW = width;
+    let drawH = height;
+    let drawX = 0;
+    let drawY = 0;
+
+    if (canvasRatio > imgRatio) {
+      drawW = width;
+      drawH = width / imgRatio;
+      drawX = 0;
+      drawY = 0;
+    } else {
+      drawH = height;
+      drawW = height * imgRatio;
+      drawX = (width - drawW) * 0.5;
+      drawY = 0;
+    }
+
+    ctx.drawImage(bgImg, drawX, drawY, drawW, drawH);
+
+    // Subtle deep-sapphire atmospheric vignette so bright cards, nobles & white tokens pop cleanly
+    const vig = ctx.createRadialGradient(
+      width * 0.5,
+      height * 0.45,
+      Math.min(width, height) * 0.2,
+      width * 0.5,
+      height * 0.5,
+      Math.max(width, height) * 0.78
+    );
+    vig.addColorStop(0, "rgba(7, 16, 28, 0.14)");
+    vig.addColorStop(0.65, "rgba(7, 14, 24, 0.34)");
+    vig.addColorStop(1, "rgba(4, 8, 16, 0.62)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, width, height);
+
+    // Subtle warm golden Renaissance table filigree inner frame
+    const pad = 6;
+    ctx.strokeStyle = "rgba(234, 179, 8, 0.28)";
+    ctx.lineWidth = 1.5;
+    drawRoundedRect(ctx, pad, pad, width - pad * 2, height - pad * 2, 10);
+    ctx.stroke();
+
+    // Subtle corner golden diamond studs
+    ctx.fillStyle = "rgba(250, 204, 21, 0.55)";
+    for (const [cx, cy] of [
+      [pad + 6, pad + 6],
+      [width - pad - 6, pad + 6],
+      [pad + 6, height - pad - 6],
+      [width - pad - 6, height - pad - 6],
+    ] as const) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 3.5);
+      ctx.lineTo(cx + 3.5, cy);
+      ctx.lineTo(cx, cy + 3.5);
+      ctx.lineTo(cx - 3.5, cy);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.restore();
+    return;
+  }
+
   ctx.save();
   ctx.imageSmoothingEnabled = false;
 
@@ -180,6 +260,27 @@ export function drawSplendorPixelGemIcon2D(
 ) {
   ctx.save();
   ctx.imageSmoothingEnabled = false;
+
+  // Prefer high-detail 48x48 16-bit Pixel Art Faceted Gemstone Sprite from Splendor atlas
+  const gemAtlas = getSplendorGemPixelAtlas();
+  if (gemAtlas) {
+    const rect = SPLENDOR_GEM_ICON_RECTS[color];
+    const drawS = Math.max(8, Math.round(size * 1.24));
+    ctx.drawImage(
+      gemAtlas,
+      rect.sx,
+      rect.sy,
+      rect.sw,
+      rect.sh,
+      Math.round(cx - drawS / 2),
+      Math.round(cy - drawS / 2),
+      drawS,
+      drawS
+    );
+    ctx.restore();
+    return;
+  }
+
   const meta = SPLENDOR_GEM_META[color];
   const u = Math.max(1.2, size / 10);
   const ox = Math.round(cx - u * 5);
@@ -285,47 +386,78 @@ export function drawSplendorPixelGemToken2D(
     ctx.globalAlpha = 0.4;
   }
 
-  // Pixel-art drop shadow & stacked chip edge
-  const stackLayers = count !== undefined ? Math.min(3, Math.max(0, count - 1)) : 1;
-  for (let l = stackLayers; l >= 1; l--) {
-    ctx.fillStyle = "#090d16";
-    ctx.beginPath();
-    ctx.arc(cx, cy + l * 3 + 2, r, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = meta.darkHex;
-    ctx.beginPath();
-    ctx.arc(cx, cy + l * 3, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Selection pulsing pixel halo
-  if (selected) {
-    ctx.strokeStyle = "#fde047";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r + 4, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  // Prefer high-detail 48x48 16-bit Pixel Art Coin Sprite from token atlas
-  const tokenAtlas = getDuelTokenPixelAtlas();
-  if (tokenAtlas) {
-    const rect = DUEL_TOKEN_ATLAS_RECTS[color];
+  // Prefer high-detail 48x48 16-bit Pixel Art Official 3D Splendor Token Stack
+  const gemAtlas = getSplendorGemPixelAtlas();
+  if (gemAtlas) {
+    const rect = SPLENDOR_GEM_CHIP_RECTS[color];
     const drawS = Math.round(r * 2.38);
-    ctx.drawImage(
-      tokenAtlas,
-      rect.sx,
-      rect.sy,
-      rect.sw,
-      rect.sh,
-      Math.round(cx - drawS / 2),
-      Math.round(cy - drawS / 2 + r * 0.08),
-      drawS,
-      drawS
+    const chipStepY = Math.max(2.5, Math.round(r * 0.19));
+    const totalChips =
+      count !== undefined ? Math.min(4, Math.max(1, count)) : 1;
+    const baseOffsetY = ((totalChips - 1) * chipStepY) * 0.45;
+
+    // Soft elliptical table drop shadow under the bottom token in the stack
+    ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
+    ctx.beginPath();
+    ctx.ellipse(
+      cx + 1,
+      cy + baseOffsetY + r * 0.52,
+      r * 1.04,
+      r * 0.72,
+      0,
+      0,
+      Math.PI * 2
     );
+    ctx.fill();
+
+    // Draw stacked 3D Splendor tokens from bottom to top
+    const topChipCy = cy + baseOffsetY - (totalChips - 1) * chipStepY;
+    for (let l = 0; l < totalChips; l++) {
+      const ly = cy + baseOffsetY - l * chipStepY;
+      ctx.drawImage(
+        gemAtlas,
+        rect.sx,
+        rect.sy,
+        rect.sw,
+        rect.sh,
+        Math.round(cx - drawS / 2),
+        Math.round(ly - drawS / 2),
+        drawS,
+        drawS
+      );
+    }
+
+    // Selection glowing gold oval halo around top chip
+    if (selected) {
+      ctx.strokeStyle = "#fde047";
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.ellipse(cx, topChipCy - r * 0.04, r * 1.12, r * 0.96, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   } else {
-    // Fallback procedural chip
+    // Fallback procedural chip stack while atlas loads
+    const stackLayers = count !== undefined ? Math.min(3, Math.max(0, count - 1)) : 1;
+    for (let l = stackLayers; l >= 1; l--) {
+      ctx.fillStyle = "#090d16";
+      ctx.beginPath();
+      ctx.arc(cx, cy + l * 3 + 2, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = meta.darkHex;
+      ctx.beginPath();
+      ctx.arc(cx, cy + l * 3, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (selected) {
+      ctx.strokeStyle = "#fde047";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     ctx.fillStyle = color === "gold" ? "#ca8a04" : "#d6d3d1";
     ctx.strokeStyle = "#0f172a";
     ctx.lineWidth = 2;
@@ -373,7 +505,181 @@ export function drawSplendorPixelGemToken2D(
 }
 
 /**
- * Draws a 16-bit Pixel-Art Splendor Development Card at `(x, y, w, h)`.
+ * Draws an official 16-bit Pixel-Art calligraphic Splendor numeral (`1`..`9`, `10+`)
+ * centered at `(cx, cy)` with pixel height `size`.
+ */
+export function drawSplendorPixelDigit2D(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  value: number,
+  fallbackFill = "#0f172a"
+) {
+  const uiAtlas = getSplendorUiPixelAtlas();
+  const rect = getSplendorDigitRect(value);
+  if (uiAtlas && rect) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    const drawS = Math.max(8, Math.round(size * 1.18));
+    ctx.drawImage(
+      uiAtlas,
+      rect.sx,
+      rect.sy,
+      rect.sw,
+      rect.sh,
+      Math.round(cx - drawS / 2),
+      Math.round(cy - drawS / 2),
+      drawS,
+      drawS
+    );
+    ctx.restore();
+    return;
+  }
+
+  ctx.save();
+  ctx.font = `900 ${Math.max(8, Math.round(size * 0.9))}px ${getCanvasFontFamilies().mono}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+  ctx.strokeText(value >= 10 ? "10+" : String(value), cx, cy + 0.5);
+  ctx.fillStyle = fallbackFill;
+  ctx.fillText(value >= 10 ? "10+" : String(value), cx, cy + 0.5);
+  ctx.restore();
+}
+
+/**
+ * Draws an official 16-bit Pixel-Art glowing rectangular Splendor Bonus Badge
+ * (used on Noble requirements & player workbenches) with optional centered Splendor numeral.
+ */
+export function drawSplendorPixelBonusBadge2D(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: SplendorGemColor,
+  count?: number
+) {
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  const rw = Math.round(w);
+  const rh = Math.round(h);
+  const uiAtlas = getSplendorUiPixelAtlas();
+
+  // Subtle drop shadow
+  ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+  ctx.fillRect(rx + 1, ry + 1, rw, rh);
+
+  if (uiAtlas) {
+    const rect = SPLENDOR_BONUS_RECT_SPRITES[color];
+    // Source badge is 26x32 inside 36x36 cell (inset 5px left/right, 2px top/bottom)
+    ctx.drawImage(
+      uiAtlas,
+      rect.sx + 5,
+      rect.sy + 2,
+      26,
+      32,
+      rx,
+      ry,
+      rw,
+      rh
+    );
+    ctx.strokeStyle = color === "white" ? "#94a3b8" : "rgba(255, 255, 255, 0.65)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh - 1);
+  } else {
+    const gMeta = SPLENDOR_GEM_META[color];
+    ctx.fillStyle = gMeta.hex;
+    ctx.strokeStyle = "#f8fafc";
+    ctx.lineWidth = 1.1;
+    ctx.fillRect(rx, ry, rw, rh);
+    ctx.strokeRect(rx, ry, rw, rh);
+  }
+
+  if (count !== undefined && count > 0) {
+    drawSplendorPixelDigit2D(
+      ctx,
+      rx + rw / 2,
+      ry + rh / 2 + 0.5,
+      Math.min(rw, rh) * 0.86,
+      count,
+      SPLENDOR_GEM_META[color].textHex
+    );
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draws an official 16-bit Pixel-Art glossy spherical Splendor Cost Orb
+ * (used for Development Card costs & player bench held gems) with optional centered numeral.
+ */
+export function drawSplendorPixelCostOrb2D(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  r: number,
+  color: SplendorGemColor,
+  count?: number
+) {
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  const uiAtlas = getSplendorUiPixelAtlas();
+
+  // Soft drop shadow behind orb
+  ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
+  ctx.beginPath();
+  ctx.arc(cx + 1, cy + 1.2, r + 0.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (uiAtlas) {
+    const rect = SPLENDOR_COST_ORB_SPRITES[color];
+    // Source orb is 32x32 inside 36x36 cell (inset 2px)
+    const drawS = Math.max(10, Math.round(r * 2.18));
+    ctx.drawImage(
+      uiAtlas,
+      rect.sx + 2,
+      rect.sy + 2,
+      32,
+      32,
+      Math.round(cx - drawS / 2),
+      Math.round(cy - drawS / 2),
+      drawS,
+      drawS
+    );
+  } else {
+    const gMeta = SPLENDOR_GEM_META[color];
+    ctx.fillStyle = gMeta.hex;
+    ctx.strokeStyle = "#f8fafc";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  if (count !== undefined && count > 0) {
+    drawSplendorPixelDigit2D(
+      ctx,
+      cx,
+      cy + 0.5,
+      r * 1.42,
+      count,
+      SPLENDOR_GEM_META[color].textHex
+    );
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draws a 16-bit Pixel-Art Splendor Development Card at `(x, y, w, h)` using the
+ * official Renaissance pixel-art sprite atlas with frosted header, prestige numeral,
+ * permanent gem medallion, non-overlapping cost circles, and Splendor Duel style glints.
  */
 export function drawSplendorPixelCard2D(
   ctx: CanvasRenderingContext2D,
@@ -390,174 +696,179 @@ export function drawSplendorPixelCard2D(
 ) {
   ctx.save();
   ctx.imageSmoothingEnabled = false;
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  const rw = Math.round(w);
+  const rh = Math.round(h);
   const bonusMeta = SPLENDOR_GEM_META[card.bonus];
-  const radius = Math.max(4, Math.min(w, h) * 0.08);
+  const radius = Math.max(4, Math.min(rw, rh) * 0.075);
 
   if (options?.dimmed) {
     ctx.globalAlpha = 0.55;
   }
 
   // Pixel drop shadow
-  ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
-  drawRoundedRect(ctx, x + 3, y + 4, w, h, radius);
+  ctx.fillStyle = "rgba(0, 0, 0, 0.58)";
+  drawRoundedRect(ctx, rx + 2, ry + 3, rw, rh, radius);
   ctx.fill();
 
-  // Clip inside card
+  // Clip inside card frame
   ctx.save();
-  drawRoundedRect(ctx, x, y, w, h, radius);
+  drawRoundedRect(ctx, rx, ry, rw, rh, radius);
   ctx.clip();
 
-  // 1. 16-Bit Pixel-Art Renaissance Scene Background tailored by Tier (Mine / Ship / Palace)
-  const bgTop =
-    card.tier === 1
-      ? "#1b2824"
-      : card.tier === 2
-        ? "#1e293b"
-        : "#2a1b3d";
-  const bgBot =
-    card.tier === 1
-      ? "#0d1412"
-      : card.tier === 2
-        ? "#0f172a"
-        : "#120b1f";
-  ctx.fillStyle = bgTop;
-  ctx.fillRect(x, y, w, h);
-  ctx.fillStyle = bgBot;
-  ctx.fillRect(x, y + h * 0.52, w, h * 0.48);
-
-  const p = Math.max(2, Math.floor(w / 24));
-  const px = (gx: number, gy: number, gw: number, gh: number, col: string) => {
-    ctx.fillStyle = col;
-    ctx.fillRect(
-      Math.round(x + gx * p),
-      Math.round(y + gy * p),
-      Math.round(gw * p),
-      Math.round(gh * p)
+  // 1. Full-Bleed 16-bit Pixel-Art Renaissance Illustration from Official Splendor Atlas
+  const cardAtlas = getSplendorCardPixelAtlas();
+  if (cardAtlas) {
+    const artRect = getSplendorCardArtRect(card);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(
+      cardAtlas,
+      artRect.sx,
+      artRect.sy,
+      artRect.sw,
+      artRect.sh,
+      rx,
+      ry,
+      rw,
+      rh
     );
-  };
-
-  if (card.tier === 1) {
-    // Tier 1: Subterranean Gem Mine Tunnel + Glowing Ore Cart
-    px(4, 9, 16, 12, "#291d16");
-    px(6, 11, 12, 10, "#120d0a");
-    // Timber support beams
-    px(5, 9, 2, 12, "#78350f");
-    px(17, 9, 2, 12, "#78350f");
-    px(4, 9, 16, 2, "#92400e");
-    // Glowing gems embedded in cavern rock
-    px(9, 13, 2, 2, bonusMeta.hex);
-    px(13, 12, 2, 2, bonusMeta.highlightHex);
-    px(15, 16, 2, 2, bonusMeta.hex);
-    // Mine cart in lower right
-    px(11, 19, 8, 4, "#475569");
-    px(12, 17, 6, 2, bonusMeta.hex);
-    px(13, 16, 3, 1, bonusMeta.highlightHex);
-    px(12, 23, 2, 2, "#94a3b8");
-    px(16, 23, 2, 2, "#94a3b8");
-  } else if (card.tier === 2) {
-    // Tier 2: Renaissance Merchant Caravel Ship & Jeweler's Guildhall
-    px(0, 18, 26, 8, "#0c4a6e");
-    px(2, 20, 6, 1, "#38bdf8");
-    px(14, 22, 7, 1, "#38bdf8");
-    // Hull & mast
-    px(9, 17, 11, 4, "#78350f");
-    px(10, 19, 9, 2, "#451a03");
-    px(14, 9, 1, 8, "#d97706");
-    // Billowing Renaissance sail with gem crest
-    px(11, 10, 7, 6, "#fef3c7");
-    px(13, 12, 3, 3, bonusMeta.hex);
-    px(14, 12, 1, 1, bonusMeta.highlightHex);
   } else {
-    // Tier 3: Grand Renaissance Royal Palace & Stained Glass Dome
-    px(7, 10, 14, 15, "#3b2f2f");
-    px(8, 12, 12, 13, "#4b3b3b");
-    // Golden Renaissance dome
-    px(10, 7, 8, 3, "#d97706");
-    px(12, 5, 4, 2, "#fde047");
-    // Three glowing royal arched windows
-    for (const wx of [9, 13, 17]) {
-      px(wx, 14, 2, 5, bonusMeta.hex);
-      px(wx, 14, 1, 2, bonusMeta.highlightHex);
-    }
-    // Marble entrance steps
-    px(9, 22, 10, 3, "#cbd5e1");
+    // Fallback procedural scene while sprite atlas finishes loading
+    const bgTop =
+      card.tier === 1
+        ? "#1b2824"
+        : card.tier === 2
+          ? "#1e293b"
+          : "#2a1b3d";
+    const bgBot =
+      card.tier === 1
+        ? "#0d1412"
+        : card.tier === 2
+          ? "#0f172a"
+          : "#120b1f";
+    ctx.fillStyle = bgTop;
+    ctx.fillRect(rx, ry, rw, rh);
+    ctx.fillStyle = bgBot;
+    ctx.fillRect(rx, ry + rh * 0.52, rw, rh * 0.48);
   }
 
-  // 2. Top Translucent Header Band (Prestige Points Left + Permanent Gem Bonus Right)
-  const headerH = Math.max(18, Math.round(h * 0.25));
-  ctx.fillStyle = "rgba(248, 250, 252, 0.86)";
-  ctx.fillRect(x, y, w, headerH);
+  // Subtle dark lower-left vignette so cost badges stay 100% legible over bright snow/gold art
+  const scrimGrad = ctx.createLinearGradient(rx, ry + rh, rx + rw * 0.72, ry + rh * 0.32);
+  scrimGrad.addColorStop(0, "rgba(7, 10, 18, 0.62)");
+  scrimGrad.addColorStop(0.55, "rgba(7, 10, 18, 0.2)");
+  scrimGrad.addColorStop(1, "rgba(7, 10, 18, 0)");
+  ctx.fillStyle = scrimGrad;
+  ctx.fillRect(rx, ry, rw, rh);
+
+  // 2. Authentic Splendor Frosted Top Header Band (Prestige Points Left + Gem Bonus Right)
+  const headerH = Math.max(17, Math.round(rh * 0.24));
+  const hdrGrad = ctx.createLinearGradient(rx, ry, rx, ry + headerH);
+  hdrGrad.addColorStop(0, "rgba(252, 249, 242, 0.88)");
+  hdrGrad.addColorStop(1, "rgba(232, 224, 208, 0.76)");
+  ctx.fillStyle = hdrGrad;
+  ctx.fillRect(rx, ry, rw, headerH);
+
+  // Jewel-colored trim stripe along bottom of header band
   ctx.fillStyle = bonusMeta.hex;
-  ctx.fillRect(x, y + headerH - 2, w, 2);
+  ctx.fillRect(rx, ry + headerH - 2, rw, 2);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.52)";
+  ctx.fillRect(rx, ry + headerH, rw, 1);
 
   if (card.points > 0) {
-    ctx.fillStyle = "#0f172a";
-    ctx.font = `900 ${Math.max(13, Math.round(headerH * 0.78))}px ${getCanvasFontFamilies().mono}`;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.fillText(String(card.points), x + Math.max(5, w * 0.1), y + headerH * 0.52);
+    const ptH = Math.max(12, Math.round(headerH * 0.82));
+    const ptCx = rx + Math.max(9, Math.round(rw * 0.16));
+    const ptCy = ry + headerH * 0.5;
+    drawSplendorPixelDigit2D(ctx, ptCx, ptCy, ptH, card.points, "#0f172a");
   }
 
-  // Top-Right Permanent Gem Bonus Sprite
+  // Top-Right Permanent Gem Bonus Sprite (pure official faceted gemstone gleaming on header)
+  const gemSize = Math.max(13, Math.round(headerH * 0.78));
+  const gemCx = rx + rw - Math.max(10, Math.round(gemSize * 0.62)) - Math.max(2, Math.round(rw * 0.035));
+  const gemCy = ry + headerH * 0.48;
+  // Soft shadow underneath the cut gemstone so it lifts cleanly off the frosted header
+  ctx.fillStyle = "rgba(15, 23, 42, 0.22)";
+  ctx.beginPath();
+  ctx.ellipse(gemCx + 0.8, gemCy + gemSize * 0.34, gemSize * 0.42, gemSize * 0.16, 0, 0, Math.PI * 2);
+  ctx.fill();
+
   drawSplendorPixelGemIcon2D(
     ctx,
-    x + w - Math.max(11, headerH * 0.52),
-    y + headerH * 0.5,
-    headerH * 0.78,
+    gemCx,
+    gemCy,
+    gemSize,
     card.bonus
   );
 
-  // 3. Bottom-Left Gem Cost Circles Column
+  // 3. Bottom-Left Gem Cost Circles (auto-scales / 2-column wrap when 4 costs to prevent header overlap)
   const costEntries = SPLENDOR_GEMS.filter((g) => card.cost[g] > 0);
-  const circleR = Math.max(6.5, Math.min(10, w * 0.125));
-  const rowStep = circleR * 2 + 2.5;
-  const bottomY = y + h - circleR - 5;
+  const availH = Math.max(24, rh - headerH - 8);
+  const useTwoCols = costEntries.length >= 4 && availH < 56;
+  const maxRows = useTwoCols ? 2 : Math.max(1, costEntries.length);
+  const maxCircleR = (availH - (maxRows - 1) * 2) / (maxRows * 2);
+  const circleR = Math.max(
+    5.5,
+    Math.min(9.5, rw * 0.125, maxCircleR)
+  );
+  const rowStep = circleR * 2 + 2;
+  const bottomY = ry + rh - circleR - 4;
+  const baseCostX = rx + circleR + 4;
 
   costEntries.forEach((gem, idx) => {
-    const cyCost = bottomY - idx * rowStep;
-    const cxCost = x + circleR + 5;
-    const gMeta = SPLENDOR_GEM_META[gem];
-
-    ctx.fillStyle = gMeta.hex;
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(cxCost, cyCost, circleR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = gMeta.textHex;
-    ctx.font = `900 ${Math.max(8.5, Math.round(circleR * 1.25))}px ${getCanvasFontFamilies().mono}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(String(card.cost[gem]), cxCost, cyCost + 0.5);
+    const colIdx = useTwoCols ? Math.floor(idx / 2) : 0;
+    const rowIdx = useTwoCols ? idx % 2 : idx;
+    const cxCost = baseCostX + colIdx * (circleR * 2 + 2.5);
+    const cyCost = bottomY - rowIdx * rowStep;
+    drawSplendorPixelCostOrb2D(ctx, cxCost, cyCost, circleR, gem, card.cost[gem]);
   });
 
-  // Tiny tier dots in bottom-right corner
+  // Compact tier indicator dots inside tiny dark bottom-right pill
   const tierDotCol =
     card.tier === 1 ? "#4ade80" : card.tier === 2 ? "#facc15" : "#60a5fa";
+  const pillW = card.tier * 5 + 4;
+  const pillH = 7;
+  const pillX = rx + rw - pillW - 3;
+  const pillY = ry + rh - pillH - 3;
+  ctx.fillStyle = "rgba(9, 13, 24, 0.72)";
+  drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 3);
+  ctx.fill();
   for (let d = 0; d < card.tier; d++) {
     ctx.fillStyle = tierDotCol;
-    ctx.fillRect(Math.round(x + w - 7 - d * 5), Math.round(y + h - 7), 3, 3);
+    ctx.fillRect(Math.round(pillX + 2 + d * 5), Math.round(pillY + 2), 3, 3);
   }
+
+  // Subtle warm inner gold bevel
+  drawRoundedRect(ctx, rx + 1, ry + 1, rw - 2, rh - 2, Math.max(2, radius - 1));
+  ctx.strokeStyle = "rgba(254, 240, 138, 0.22)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
 
   ctx.restore(); // End clip
 
-  // 4. Outer Card Frame Border (Pulsing Emerald if Affordable, Bright Gold if Selected)
-  drawRoundedRect(ctx, x, y, w, h, radius);
+  // 4. Outer Card Frame Border + Splendor Duel Style 16-bit Interactive Corner Glints
+  drawRoundedRect(ctx, rx, ry, rw, rh, radius);
   ctx.strokeStyle = options?.selected
     ? "#fde047"
     : options?.affordable
       ? "#4ade80"
-      : "#64748b";
-  ctx.lineWidth = options?.selected ? 3 : options?.affordable ? 2.4 : 1.6;
+      : "#0f172a";
+  ctx.lineWidth = options?.selected ? 3 : options?.affordable ? 2.4 : 1.7;
   ctx.stroke();
+
+  if (options?.selected || options?.affordable) {
+    ctx.fillStyle = options.selected ? "#fef08a" : "#86efac";
+    const csz = Math.max(3, Math.round(rw * 0.055));
+    ctx.fillRect(rx + 2, ry + 2, csz, csz);
+    ctx.fillRect(rx + rw - csz - 2, ry + 2, csz, csz);
+    ctx.fillRect(rx + 2, ry + rh - csz - 2, csz, csz);
+    ctx.fillRect(rx + rw - csz - 2, ry + rh - csz - 2, csz, csz);
+  }
 
   ctx.restore();
 }
 
 /**
- * Draws a 16-bit Pixel-Art Development Deck Stack (Tier 1 Green, Tier 2 Gold, Tier 3 Blue).
+ * Draws a 16-bit Pixel-Art Development Deck Stack using official Splendor Tier 1 / 2 / 3 Card Backs.
  */
 export function drawSplendorPixelDeck2D(
   ctx: CanvasRenderingContext2D,
@@ -571,7 +882,11 @@ export function drawSplendorPixelDeck2D(
 ) {
   ctx.save();
   ctx.imageSmoothingEnabled = false;
-  const radius = Math.max(4, Math.min(w, h) * 0.08);
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  const rw = Math.round(w);
+  const rh = Math.round(h);
+  const radius = Math.max(4, Math.min(rw, rh) * 0.075);
   const bg =
     tier === 1 ? "#14532d" : tier === 2 ? "#78350f" : "#1e3a8a";
   const border =
@@ -579,7 +894,7 @@ export function drawSplendorPixelDeck2D(
 
   // Empty deck slot outline
   if (count <= 0) {
-    drawRoundedRect(ctx, x, y, w, h, radius);
+    drawRoundedRect(ctx, rx, ry, rw, rh, radius);
     ctx.strokeStyle = "rgba(148, 163, 184, 0.3)";
     ctx.lineWidth = 1.5;
     ctx.setLineDash([4, 4]);
@@ -592,7 +907,7 @@ export function drawSplendorPixelDeck2D(
   // Stacked depth offset
   const layers = Math.min(3, Math.ceil(count / 8));
   for (let l = layers; l >= 1; l--) {
-    drawRoundedRect(ctx, x - l * 2, y + l * 2, w, h, radius);
+    drawRoundedRect(ctx, rx - l * 2, ry + l * 2, rw, rh, radius);
     ctx.fillStyle = "#090d16";
     ctx.fill();
     ctx.strokeStyle = border;
@@ -600,15 +915,10 @@ export function drawSplendorPixelDeck2D(
     ctx.stroke();
   }
 
-  // Prefer high-detail 90x136 16-bit Pixel Art Card Back from atlas (`deck-1`, `deck-2`, `deck-3`)
-  const cardAtlas = getDuelCardPixelAtlas();
-  const backRect = DUEL_CARD_ATLAS_RECTS[`deck-${tier}`];
-  if (cardAtlas && backRect) {
-    const rx = Math.round(x);
-    const ry = Math.round(y);
-    const rw = Math.round(w);
-    const rh = Math.round(h);
-
+  // Official Splendor 16-bit Pixel-Art Card Back (Row 5 of splendor-cards-pixel.webp)
+  const cardAtlas = getSplendorCardPixelAtlas();
+  const backRect = getSplendorDeckBackRect(tier);
+  if (cardAtlas) {
     ctx.save();
     drawRoundedRect(ctx, rx, ry, rw, rh, radius);
     ctx.clip();
@@ -624,16 +934,30 @@ export function drawSplendorPixelDeck2D(
       rw,
       rh
     );
+    // Subtle inner gold filigree trim
+    drawRoundedRect(ctx, rx + 2, ry + 2, rw - 4, rh - 4, Math.max(2, radius - 2));
+    ctx.strokeStyle = "rgba(253, 224, 71, 0.35)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
     ctx.restore();
 
     drawRoundedRect(ctx, rx, ry, rw, rh, radius);
     ctx.strokeStyle = selected ? "#fde047" : "#0f172a";
-    ctx.lineWidth = selected ? 3 : 1.6;
+    ctx.lineWidth = selected ? 3 : 1.7;
     ctx.stroke();
 
+    if (selected) {
+      ctx.fillStyle = "#fef08a";
+      const csz = Math.max(3, Math.round(rw * 0.055));
+      ctx.fillRect(rx + 2, ry + 2, csz, csz);
+      ctx.fillRect(rx + rw - csz - 2, ry + 2, csz, csz);
+      ctx.fillRect(rx + 2, ry + rh - csz - 2, csz, csz);
+      ctx.fillRect(rx + rw - csz - 2, ry + rh - csz - 2, csz, csz);
+    }
+
     // Crisp remaining card count pill in bottom-right corner
-    const badgeW = Math.max(20, Math.round(rw * 0.42));
-    const badgeH = Math.max(13, Math.round(rh * 0.16));
+    const badgeW = Math.max(20, Math.round(rw * 0.38));
+    const badgeH = Math.max(13, Math.round(rh * 0.155));
     const bx = rx + rw - badgeW - 3;
     const by = ry + rh - badgeH - 3;
     drawRoundedRect(ctx, bx, by, badgeW, badgeH, 4);
@@ -653,7 +977,7 @@ export function drawSplendorPixelDeck2D(
     return;
   }
 
-  drawRoundedRect(ctx, x, y, w, h, radius);
+  drawRoundedRect(ctx, rx, ry, rw, rh, radius);
   ctx.fillStyle = bg;
   ctx.fill();
   ctx.strokeStyle = selected ? "#fde047" : border;
@@ -661,7 +985,7 @@ export function drawSplendorPixelDeck2D(
   ctx.stroke();
 
   // Inner pixel filigree frame
-  drawRoundedRect(ctx, x + 5, y + 5, w - 10, h - 10, Math.max(2, radius - 3));
+  drawRoundedRect(ctx, rx + 5, ry + 5, rw - 10, rh - 10, Math.max(2, radius - 3));
   ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
   ctx.lineWidth = 1;
   ctx.stroke();
@@ -670,30 +994,31 @@ export function drawSplendorPixelDeck2D(
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#fef08a";
-  ctx.font = `900 ${Math.max(12, Math.round(w * 0.24))}px ${getCanvasFontFamilies().mono}`;
+  ctx.font = `900 ${Math.max(12, Math.round(rw * 0.24))}px ${getCanvasFontFamilies().mono}`;
   ctx.fillText(
     tier === 1 ? "I" : tier === 2 ? "II" : "III",
-    x + w / 2,
-    y + h * 0.36
+    rx + rw / 2,
+    ry + rh * 0.36
   );
 
   // Pixel tier dots
   const dotGap = 8;
-  const startDotX = x + w / 2 - ((tier - 1) * dotGap) / 2;
+  const startDotX = rx + rw / 2 - ((tier - 1) * dotGap) / 2;
   for (let i = 0; i < tier; i++) {
     ctx.fillStyle = border;
-    ctx.fillRect(Math.round(startDotX + i * dotGap - 2), Math.round(y + h * 0.56), 4, 4);
+    ctx.fillRect(Math.round(startDotX + i * dotGap - 2), Math.round(ry + rh * 0.56), 4, 4);
   }
 
   ctx.fillStyle = "#e2e8f0";
-  ctx.font = `bold ${Math.max(9.5, Math.round(w * 0.16))}px ${getCanvasFontFamilies().mono}`;
-  ctx.fillText(`${count} lá`, x + w / 2, y + h * 0.78);
+  ctx.font = `bold ${Math.max(9.5, Math.round(rw * 0.16))}px ${getCanvasFontFamilies().mono}`;
+  ctx.fillText(`${count} lá`, rx + rw / 2, ry + rh * 0.78);
 
   ctx.restore();
 }
 
 /**
- * Draws a square 16-bit Pixel-Art Renaissance Noble Tile at `(x, y, size, size)`.
+ * Draws a square 16-bit Pixel-Art Renaissance Noble Tile at `(x, y, size, size)`
+ * using the official 10-Noble pixel-art portrait atlas.
  */
 export function drawSplendorPixelNoble2D(
   ctx: CanvasRenderingContext2D,
@@ -705,111 +1030,137 @@ export function drawSplendorPixelNoble2D(
 ) {
   ctx.save();
   ctx.imageSmoothingEnabled = false;
-  const radius = Math.max(5, size * 0.1);
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  const rs = Math.round(size);
+  const radius = Math.max(5, rs * 0.1);
 
   // Drop shadow
-  ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
-  drawRoundedRect(ctx, x + 2, y + 3, size, size, radius);
+  ctx.fillStyle = "rgba(0, 0, 0, 0.58)";
+  drawRoundedRect(ctx, rx + 2, ry + 3, rs, rs, radius);
   ctx.fill();
 
   ctx.save();
-  drawRoundedRect(ctx, x, y, size, size, radius);
+  drawRoundedRect(ctx, rx, ry, rs, rs, radius);
   ctx.clip();
 
-  // Renaissance Velvet Portrait Backdrop (varies per Noble portraitVariant)
-  const robeColors = [
-    "#7f1d1d",
-    "#1e3a8a",
-    "#581c87",
-    "#14532d",
-    "#78350f",
-    "#831843",
-    "#0f172a",
-    "#7c2d12",
-    "#312e81",
-    "#134e4a",
-  ];
-  const robeCol = robeColors[noble.portraitVariant % robeColors.length];
-  ctx.fillStyle = "#1c1917";
-  ctx.fillRect(x, y, size, size);
+  const stripW = Math.round(rs * 0.32);
 
-  // Right-side 16-bit Pixel-Art Renaissance Noble Portrait
-  const p = Math.max(2, Math.floor(size / 22));
-  const px = (gx: number, gy: number, gw: number, gh: number, col: string) => {
-    ctx.fillStyle = col;
-    ctx.fillRect(
-      Math.round(x + gx * p),
-      Math.round(y + gy * p),
-      Math.round(gw * p),
-      Math.round(gh * p)
+  // 1. Official 16-bit Pixel-Art Noble Portrait shifted slightly right so face sits unobstructed
+  const nobleAtlas = getSplendorNoblePixelAtlas();
+  if (nobleAtlas) {
+    const nRect = getSplendorNobleArtRect(noble);
+    ctx.fillStyle = "#1c1917";
+    ctx.fillRect(rx, ry, rs, rs);
+    ctx.imageSmoothingEnabled = false;
+    const shiftX = Math.round(rs * 0.12);
+    ctx.drawImage(
+      nobleAtlas,
+      nRect.sx,
+      nRect.sy,
+      nRect.sw,
+      nRect.sh,
+      rx + shiftX,
+      ry,
+      rs,
+      rs
     );
-  };
+  } else {
+    // Fallback procedural noble portrait while atlas finishes loading
+    const robeColors = [
+      "#7f1d1d",
+      "#1e3a8a",
+      "#581c87",
+      "#14532d",
+      "#78350f",
+      "#831843",
+      "#0f172a",
+      "#7c2d12",
+      "#312e81",
+      "#134e4a",
+    ];
+    const robeCol = robeColors[noble.portraitVariant % robeColors.length];
+    ctx.fillStyle = "#1c1917";
+    ctx.fillRect(rx, ry, rs, rs);
 
-  // Golden tapestry wall behind portrait
-  px(8, 0, 15, 22, "#29201a");
-  px(10, 2, 11, 18, "#382a20");
-  // Royal robe shoulders
-  px(9, 14, 12, 9, robeCol);
-  px(11, 14, 8, 9, "#eab308"); // Gold brocade trim
-  px(12, 15, 6, 8, robeCol);
-  // White pleated Renaissance ruff collar
-  px(10, 12, 10, 2, "#f8fafc");
-  // Face
-  px(12, 6, 6, 6, "#f5cba7");
-  px(13, 8, 1, 1, "#1c1917"); // Left eye
-  px(16, 8, 1, 1, "#1c1917"); // Right eye
-  px(14, 10, 2, 1, "#b45309"); // Mouth
-  // Golden Royal Crown / Renaissance Velvet Beret
-  px(11, 3, 8, 3, "#eab308");
-  px(11, 2, 2, 1, "#fef08a");
-  px(14, 2, 2, 1, "#fef08a");
-  px(17, 2, 2, 1, "#fef08a");
-  px(14, 4, 2, 1, "#ef4444"); // Ruby crown jewel
+    const p = Math.max(2, Math.floor(rs / 22));
+    const px = (gx: number, gy: number, gw: number, gh: number, col: string) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(
+        Math.round(rx + gx * p),
+        Math.round(ry + gy * p),
+        Math.round(gw * p),
+        Math.round(gh * p)
+      );
+    };
+    px(8, 0, 15, 22, "#29201a");
+    px(10, 2, 11, 18, "#382a20");
+    px(9, 14, 12, 9, robeCol);
+    px(11, 14, 8, 9, "#eab308");
+    px(12, 15, 6, 8, robeCol);
+    px(10, 12, 10, 2, "#f8fafc");
+    px(12, 6, 6, 6, "#f5cba7");
+    px(13, 8, 1, 1, "#1c1917");
+    px(16, 8, 1, 1, "#1c1917");
+    px(14, 10, 2, 1, "#b45309");
+    px(11, 3, 8, 3, "#eab308");
+    px(14, 4, 2, 1, "#ef4444");
+  }
 
-  // Left Vertical Cream Banner for Prestige `3` + Permanent Bonus Requirements
-  const stripW = Math.round(size * 0.36);
-  ctx.fillStyle = "rgba(248, 250, 252, 0.9)";
-  ctx.fillRect(x, y, stripW, size);
+  // 2. Left Vertical Frosted Parchment Strip (`3` Prestige + Permanent Bonus Requirements)
+  const stripGrad = ctx.createLinearGradient(rx, ry, rx + stripW, ry);
+  stripGrad.addColorStop(0, "rgba(252, 249, 242, 0.92)");
+  stripGrad.addColorStop(1, "rgba(232, 224, 208, 0.82)");
+  ctx.fillStyle = stripGrad;
+  ctx.fillRect(rx, ry, stripW, rs);
 
-  // Prestige Points `3` at top-left
-  ctx.fillStyle = "#0f172a";
-  ctx.font = `900 ${Math.max(12, Math.round(size * 0.26))}px ${getCanvasFontFamilies().mono}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(String(noble.points), x + stripW / 2, y + size * 0.19);
+  // Subtle golden vertical trim line separating strip from portrait
+  ctx.fillStyle = "#b45309";
+  ctx.fillRect(rx + stripW - 1, ry, 1, rs);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.45)";
+  ctx.fillRect(rx + stripW, ry, 1, rs);
 
-  // Required permanent bonus gem squares stacked below `3`
+  // Prestige Points `3` at top-left using official calligraphic Splendor numeral
+  const ptX = rx + stripW / 2;
+  const ptY = ry + rs * 0.19;
+  drawSplendorPixelDigit2D(ctx, ptX, ptY, Math.max(12, Math.round(rs * 0.27)), noble.points, "#0f172a");
+
+  // Required permanent bonus gem rectangles stacked below `3`
   const reqs = SPLENDOR_GEMS.filter((g) => noble.requirement[g] > 0);
-  const boxS = Math.max(10, Math.min(14, Math.floor((size * 0.62) / Math.max(2, reqs.length)) - 2));
+  const availReqH = Math.max(22, rs * 0.65);
+  const boxH = Math.max(
+    10,
+    Math.min(15, Math.floor(availReqH / Math.max(2, reqs.length)) - 2)
+  );
+  const boxW = Math.max(8, Math.round(boxH * 0.84));
   reqs.forEach((gem, idx) => {
-    const bx = x + (stripW - boxS) / 2;
-    const by = y + size - (idx + 1) * (boxS + 2) - 3;
-    const gMeta = SPLENDOR_GEM_META[gem];
-
-    ctx.fillStyle = gMeta.hex;
-    ctx.strokeStyle = "#0f172a";
-    ctx.lineWidth = 1;
-    ctx.fillRect(Math.round(bx), Math.round(by), boxS, boxS);
-    ctx.strokeRect(Math.round(bx), Math.round(by), boxS, boxS);
-
-    ctx.fillStyle = gMeta.textHex;
-    ctx.font = `900 ${Math.max(8, Math.round(boxS * 0.78))}px ${getCanvasFontFamilies().mono}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(
-      String(noble.requirement[gem]),
-      bx + boxS / 2,
-      by + boxS / 2 + 0.5
-    );
+    const bx = rx + (stripW - boxW) / 2;
+    const by = ry + rs - (idx + 1) * (boxH + 2) - 3;
+    drawSplendorPixelBonusBadge2D(ctx, bx, by, boxW, boxH, gem, noble.requirement[gem]);
   });
+
+  // Subtle warm inner gold bevel
+  drawRoundedRect(ctx, rx + 1, ry + 1, rs - 2, rs - 2, Math.max(2, radius - 1));
+  ctx.strokeStyle = "rgba(254, 240, 138, 0.28)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
 
   ctx.restore(); // End clip
 
-  // Outer Frame Border (Bright Gold if Eligible!)
-  drawRoundedRect(ctx, x, y, size, size, radius);
-  ctx.strokeStyle = eligible ? "#fde047" : "#d97706";
+  // Outer Frame Border (Bright Gold + 16-bit Pixel Corner Glints if Eligible!)
+  drawRoundedRect(ctx, rx, ry, rs, rs, radius);
+  ctx.strokeStyle = eligible ? "#fde047" : "#ca8a04";
   ctx.lineWidth = eligible ? 3.2 : 1.8;
   ctx.stroke();
+
+  if (eligible) {
+    ctx.fillStyle = "#fef08a";
+    const csz = Math.max(3, Math.round(rs * 0.06));
+    ctx.fillRect(rx + 2, ry + 2, csz, csz);
+    ctx.fillRect(rx + rs - csz - 2, ry + 2, csz, csz);
+    ctx.fillRect(rx + 2, ry + rs - csz - 2, csz, csz);
+    ctx.fillRect(rx + rs - csz - 2, ry + rs - csz - 2, csz, csz);
+  }
 
   ctx.restore();
 }

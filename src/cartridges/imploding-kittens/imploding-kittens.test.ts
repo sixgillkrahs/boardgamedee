@@ -708,14 +708,14 @@ describe("Imploding Kittens Cartridge (Core + 5 Expansions)", () => {
     expect(customInit.state.config.explodingKittenCount).toBe(7);
   });
 
-  it("opens a 3-second Nope window ONLY when an eligible opponent holds Nope/Super Nope and resolves immediately otherwise", () => {
+  it("opens an 8-second Nope window ONLY when an eligible opponent holds Nope/Super Nope and resolves immediately otherwise", () => {
     const init = implodingKittensCartridge.createInitialState({
       config: implodingKittensCartridge.defaultConfig(3),
       seats: SAMPLE_SEATS,
       nowMs: 1000,
       rng: () => 0,
     });
-    expect(init.state.config.timers.nopeSeconds).toBe(3);
+    expect(init.state.config.timers.nopeSeconds).toBe(8);
 
     // Case 1: NO opponent holds Nope (only actor & drawPile have Nope) -> resolves IMMEDIATELY (0ms, no lag!)
     init.state.seats[0].hand = [
@@ -735,7 +735,7 @@ describe("Imploding Kittens Cartridge (Core + 5 Expansions)", () => {
     expect(afterSkipNoOppNope.state.step).toBe("TurnPlayStep");
     expect(afterSkipNoOppNope.state.activeSeatNo).toBe(2);
 
-    // Case 2: Seat 3 holds Nope -> opens 3-second NopeWindowStep, ONLY Seat 3 sees canViewerNope=true!
+    // Case 2: Seat 3 holds Nope -> opens 8-second NopeWindowStep, ONLY Seat 3 sees canViewerNope=true!
     afterSkipNoOppNope.state.seats[2].hand.push({ id: "s3-nope", type: "nope" });
 
     const afterS2Skip = implodingKittensCartridge.reduce({
@@ -745,7 +745,7 @@ describe("Imploding Kittens Cartridge (Core + 5 Expansions)", () => {
       command: { type: "PLAY_CARD", cardId: "s2-skip" },
     });
     expect(afterS2Skip.state.step).toBe("NopeWindowStep");
-    expect(afterS2Skip.phaseDeadlineMs).toBe(9000); // exact 3000ms
+    expect(afterS2Skip.phaseDeadlineMs).toBe(14000); // exact 8000ms
     expect(
       implodingKittensCartridge.projectView({
         state: afterS2Skip.state,

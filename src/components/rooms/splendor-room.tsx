@@ -3,7 +3,9 @@
 import React, { useEffect, useState } from "react";
 import {
   SplendorCanvas,
+  SplendorCardPreviewCanvas,
   SplendorGemIconCanvas,
+  SplendorNoblePreviewCanvas,
   type SplendorSelection,
 } from "@/components/splendor-canvas";
 import {
@@ -305,40 +307,51 @@ export function SplendorRoom({
                           </div>
                         ) : selectedCard && selectedCardPay ? (
                           <div className="space-y-2">
-                            <div className="flex items-center justify-between text-xs bg-slate-900/90 rounded-lg px-2.5 py-1.5 border border-slate-800">
-                              <div className="flex items-center gap-1.5">
-                                <SplendorGemIconCanvas
-                                  color={selectedCard.bonus}
-                                  size={18}
-                                />
-                                <span className="font-bold text-slate-100">
-                                  Cấp {selectedCard.tier} •{" "}
-                                  {SPLENDOR_GEM_META[selectedCard.bonus].nameVi}
-                                </span>
-                              </div>
-                              <span className="font-mono font-extrabold text-amber-300">
-                                +{selectedCard.points}đ
-                              </span>
-                            </div>
-
-                            <div className="flex flex-wrap gap-1.5 text-[11px]">
-                              {SPLENDOR_GEMS.filter(
-                                (g) => selectedCard.cost[g] > 0
-                              ).map((g) => (
-                                <span
-                                  key={g}
-                                  className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono"
-                                >
-                                  <SplendorGemIconCanvas color={g} size={14} />
-                                  {selectedCard.cost[g]}
-                                </span>
-                              ))}
-                              {selectedCardPay.affordable &&
-                                selectedCardPay.goldNeeded > 0 && (
-                                  <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-amber-300 font-mono">
-                                    Dùng {selectedCardPay.goldNeeded} Vàng
+                            <div className="flex items-start gap-2.5 bg-slate-900/90 rounded-lg p-2 border border-slate-800">
+                              <SplendorCardPreviewCanvas
+                                card={selectedCard}
+                                width={72}
+                                height={100}
+                                affordable={selectedCardPay.affordable}
+                                className="rounded-md"
+                              />
+                              <div className="flex-1 min-w-0 space-y-1.5">
+                                <div className="flex items-center justify-between gap-1 text-xs">
+                                  <div className="flex items-center gap-1 min-w-0">
+                                    <SplendorGemIconCanvas
+                                      color={selectedCard.bonus}
+                                      size={16}
+                                    />
+                                    <span className="font-bold text-slate-100 truncate">
+                                      Cấp {selectedCard.tier} •{" "}
+                                      {SPLENDOR_GEM_META[selectedCard.bonus].nameVi}
+                                    </span>
+                                  </div>
+                                  <span className="font-mono font-extrabold text-amber-300 shrink-0">
+                                    +{selectedCard.points}đ
                                   </span>
-                                )}
+                                </div>
+
+                                <div className="flex flex-wrap gap-1 text-[11px]">
+                                  {SPLENDOR_GEMS.filter(
+                                    (g) => selectedCard.cost[g] > 0
+                                  ).map((g) => (
+                                    <span
+                                      key={g}
+                                      className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono"
+                                    >
+                                      <SplendorGemIconCanvas color={g} size={13} />
+                                      {selectedCard.cost[g]}
+                                    </span>
+                                  ))}
+                                  {selectedCardPay.affordable &&
+                                    selectedCardPay.goldNeeded > 0 && (
+                                      <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-amber-300 font-mono">
+                                        Dùng {selectedCardPay.goldNeeded} Vàng
+                                      </span>
+                                    )}
+                                </div>
+                              </div>
                             </div>
 
                             <button
@@ -566,9 +579,22 @@ export function SplendorRoom({
                               },
                             })
                           }
-                          className="w-full rounded-xl border border-amber-400/60 bg-amber-500/20 hover:bg-amber-500/35 px-3 py-2.5 text-xs font-bold text-amber-100 transition cursor-pointer"
+                          className="w-full flex items-center gap-3 rounded-xl border border-amber-400/60 bg-amber-500/20 hover:bg-amber-500/35 px-3 py-2 text-left text-xs font-bold text-amber-100 transition cursor-pointer"
                         >
-                          👑 Mời {noble.nameVi} (+3 điểm)
+                          <SplendorNoblePreviewCanvas
+                            noble={noble}
+                            size={52}
+                            eligible
+                            className="rounded-md"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="font-extrabold text-amber-200 truncate">
+                              {noble.nameVi}
+                            </p>
+                            <p className="text-[11px] font-mono text-amber-100/85">
+                              Mời ghé thăm (+{noble.points} điểm Uy Tín)
+                            </p>
+                          </div>
                         </button>
                       ))}
                   </div>
