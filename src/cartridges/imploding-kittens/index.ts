@@ -1212,12 +1212,15 @@ export interface IkLastAnim {
     | "IMPLODING_FACEUP"
     | "EXPLODE_DEATH"
     | "IMPLODE_DEATH"
+    | "BLACK_HOLE"
     | "COMBO_STEAL"
     | "CATOMIC_BOMB"
     | "REVERSE";
   actorSeatNo: number;
   targetSeatNo?: number;
   card?: IkCard;
+  /** The Exploding Kitten card drawn right before being Defused (for dramatic 2-beat Bomb -> Defuse FX) */
+  bombCard?: IkCard;
   /** Full list of cards played together (for 2/3/5-card Combos and Purrfect Boost pairs) */
   cards?: IkCard[];
   /** Combo / Boost category for dedicated multi-card Canvas VFX & Showcase banner */
@@ -1776,11 +1779,6 @@ function checkVictory(
   state.winnerSeatNos = [winner.seatNo];
   state.winReasonVi = `${winner.displayName} là người sống sót cuối cùng trong đại chiến Mèo Nổ & Mèo Hố Đen!`;
 
-  events.push({
-    eventType: "IK_MATCH_FINISHED",
-    message: state.winReasonVi,
-    visibleToSeatNos: "all",
-  });
   return true;
 }
 
@@ -1811,11 +1809,6 @@ function consumeOneTurnOrAdvanceSeat(
     state.turnsRemaining -= 1;
     state.step = "TurnPlayStep";
     state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-    events.push({
-      eventType: "IK_EXTRA_TURN_REMAINING",
-      message: `${active.displayName} hoàn thành 1 lượt — vẫn còn ${state.turnsRemaining} lượt phải đi tiếp!`,
-      visibleToSeatNos: "all",
-    });
     return;
   }
 
@@ -1894,18 +1887,8 @@ function checkExposedHandBomb(
       if (deadSeat) {
         deadSeat.alive = true;
         deadSeat.eliminatedBy = null;
-        events.push({
-          eventType: "IK_ZOMBIE_REVIVE",
-          message: `${seat.displayName} dùng Mèo Xác Sống (Zombie Kitten) gỡ bom VÀ HỒI SINH ${deadSeat.displayName} quay lại bàn đấu!`,
-          visibleToSeatNos: "all",
-        });
       }
     }
-    events.push({
-      eventType: "IK_STREAKING_LOST_DEFUSED",
-      message: `${seat.displayName} bị mất Mèo Chạy Rông khi đang giấu Mèo Nổ trên tay — buộc phải dùng ngay 1 lá ${defuseCard.type === "godcat" ? "Mèo Thần (Godcat — quay về Thảm đấu)" : defuseCard.type === "zombie_kitten" ? "Mèo Xác Sống (Zombie Kitten)" : "Tháo Ngòi (Defuse)"} và nhét lại bom vào bộ bài!`,
-      visibleToSeatNos: "all",
-    });
   } else {
     seat.alive = false;
     seat.eliminatedBy = "exploding";
@@ -1921,11 +1904,6 @@ function checkExposedHandBomb(
       },
       nowMs
     );
-    events.push({
-      eventType: "IK_PLAYER_EXPLODED",
-      message: `BÙM! ${seat.displayName} mất Mèo Chạy Rông khi đang ôm Mèo Nổ trên tay và không còn Defuse — bị nổ văng khỏi bàn!`,
-      visibleToSeatNos: "all",
-    });
     checkVictory(state, events, nowMs);
   }
 }
@@ -1955,22 +1933,12 @@ function resolveCardDrawnBySeat(
     drawerSeat.illTakeThatFromSeatNo = null;
     if (thief) {
       recipient = thief;
-      events.push({
-        eventType: "IK_ILL_TAKE_THAT_TRIGGER",
-        message: `Đưa Đây Cho Tôi! Lá bài ${drawerSeat.displayName} vừa rút được chuyển thẳng sang tay của ${thief.displayName}!`,
-        visibleToSeatNos: "all",
-      });
     }
   }
 
   // Clear Curse of the Cat Butt blindness upon drawing
   if (drawerSeat.isBlind) {
     drawerSeat.isBlind = false;
-    events.push({
-      eventType: "IK_BLIND_CLEARED",
-      message: `${drawerSeat.displayName} đã hóa giải Lời Nguyền Mông Mèo (hết bị mù bài).`,
-      visibleToSeatNos: "all",
-    });
   }
 
   // CASE 0: BLACK HOLE (Pokepri Expansion)
@@ -1993,15 +1961,11 @@ function resolveCardDrawnBySeat(
           kind: "IMPLODING_FACEUP",
           actorSeatNo: recipient.seatNo,
           card: drawnCard,
+          messageVi: `${recipient.displayName} bốc phải Hố Đen Vũ Trụ (lần đầu) — cài lại ở trạng thái Lật Ngửa!`,
         },
         nowMs
       );
 
-      events.push({
-        eventType: "IK_BLACK_HOLE_DRAWN_FIRST",
-        message: `${recipient.displayName} rút phải HỐ ĐEN VŨ TRỤ (Black Hole — lần đầu)! Lá bài đã LẬT NGỬA và đang được cài lại vào Bộ bài rút!`,
-        visibleToSeatNos: "all",
-      });
       return;
     } else {
       // Drawn face-up: shuffle ALL cards in recipient's hand back into draw pile (player survives!)
@@ -2024,18 +1988,14 @@ function resolveCardDrawnBySeat(
       setAnim(
         state,
         {
-          kind: "CATOMIC_BOMB",
+          kind: "BLACK_HOLE",
           actorSeatNo: recipient.seatNo,
           card: drawnCard,
+          messageVi: `${recipient.displayName} bốc phải Black Hole Lật Ngửa — hút sạch ${suckedCount} lá trên tay vào Bộ bài!`,
         },
         nowMs
       );
 
-      events.push({
-        eventType: "IK_BLACK_HOLE_TRIGGERED",
-        message: `HỐ ĐEN VŨ TRỤ (BLACK HOLE)! ${recipient.displayName} rút phải Black Hole đang Lật Ngửa — toàn bộ ${suckedCount} lá bài trên tay bị hút và xáo trộn trở lại vào Bộ bài rút!`,
-        visibleToSeatNos: "all",
-      });
 
       consumeOneTurnOrAdvanceSeat(state, events, nowMs);
       return;
@@ -2062,15 +2022,11 @@ function resolveCardDrawnBySeat(
           kind: "IMPLODING_FACEUP",
           actorSeatNo: recipient.seatNo,
           card: drawnCard,
+          messageVi: `${recipient.displayName} bốc phải Mèo Hố Đen (lần đầu) — cài lại Lật Ngửa!`,
         },
         nowMs
       );
 
-      events.push({
-        eventType: "IK_IMPLODING_DRAWN_FIRST",
-        message: `${recipient.displayName} rút phải MÈO HỐ ĐEN (lần đầu)! Chưa nổ, nhưng nó đã LẬT NGỬA và đang được cài lại vào Bộ bài rút!`,
-        visibleToSeatNos: "all",
-      });
       return;
     } else {
       // Drawn while FACE UP -> CANNOT BE DEFUSED! Instant elimination!
@@ -2086,15 +2042,11 @@ function resolveCardDrawnBySeat(
           kind: "IMPLODE_DEATH",
           actorSeatNo: recipient.seatNo,
           card: drawnCard,
+          messageVi: `${recipient.displayName} bốc phải Mèo Hố Đen Lật Ngửa — bị cuốn bay khỏi bàn!`,
         },
         nowMs
       );
 
-      events.push({
-        eventType: "IK_PLAYER_IMPLODED",
-        message: `SẬP HỐ ĐEN! ${recipient.displayName} buộc phải rút Mèo Hố Đen đang Lật Ngửa (không thể dùng Defuse) và bị cuốn bay khỏi ván đấu!`,
-        visibleToSeatNos: "all",
-      });
 
       consumeOneTurnOrAdvanceSeat(state, events, nowMs);
       return;
@@ -2121,16 +2073,6 @@ function resolveCardDrawnBySeat(
         },
         nowMs
       );
-      events.push({
-        eventType: "IK_STREAKING_SAVED",
-        message: `${recipient.displayName} đã rút bài an toàn và kết thúc lượt!`,
-        visibleToSeatNos: "all",
-      });
-      events.push({
-        eventType: "IK_STREAKING_SECRET",
-        message: `Bạn vừa rút phải Mèo Nổ nhưng nhờ có Mèo Chạy Rông trên tay nên bạn được phép GIẤU KÍN quả bom này trên tay mà không bị nổ!`,
-        visibleToSeatNos: [recipient.seatNo],
-      });
       consumeOneTurnOrAdvanceSeat(state, events, nowMs);
       return;
     }
@@ -2173,20 +2115,17 @@ function resolveCardDrawnBySeat(
           kind: "DEFUSE",
           actorSeatNo: recipient.seatNo,
           card: defuseCard,
+          bombCard: drawnCard,
+          messageVi:
+            defuseCard.type === "godcat"
+              ? `${recipient.displayName} bốc phải Mèo Nổ — hóa Mèo Thần (Godcat) gỡ bom!`
+              : defuseCard.type === "zombie_kitten"
+                ? `${recipient.displayName} bốc phải Mèo Nổ — dùng Mèo Xác Sống gỡ bom!${revivedMsg}`
+                : `${recipient.displayName} bốc phải Mèo Nổ — kịp thời dùng Tháo Ngòi (Defuse)!`,
         },
         nowMs
       );
 
-      events.push({
-        eventType: "IK_EXPLODING_DEFUSED",
-        message:
-          defuseCard.type === "godcat"
-            ? `PHÉP MÀU MÈO THẦN! ${recipient.displayName} hóa Mèo Thần (Godcat) thành Tháo Ngòi gỡ Mèo Nổ (Mèo Thần quay về Thảm đấu) — đang chọn vị trí gài lại bom!`
-            : defuseCard.type === "zombie_kitten"
-              ? `HÚ HỒN! ${recipient.displayName} rút phải MÈO NỔ nhưng tung lá Mèo Xác Sống (Zombie Kitten) gỡ bom — đang chọn vị trí gài lại bom!${revivedMsg}`
-              : `HÚ HỒN! ${recipient.displayName} rút phải MÈO NỔ nhưng kịp tung lá Tháo Ngòi (Defuse) — đang chọn vị trí gài lại bom vào Bộ bài!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -2203,15 +2142,11 @@ function resolveCardDrawnBySeat(
         kind: "EXPLODE_DEATH",
         actorSeatNo: recipient.seatNo,
         card: drawnCard,
+        messageVi: `${recipient.displayName} bốc phải Mèo Nổ khi không còn Tháo Ngòi — đã nổ tung!`,
       },
       nowMs
     );
 
-    events.push({
-      eventType: "IK_PLAYER_EXPLODED",
-      message: `BÙM! ${recipient.displayName} rút phải MÈO NỔ mà không còn lá Tháo Ngòi (Defuse) — chính thức bị nổ tung!`,
-      visibleToSeatNos: "all",
-    });
 
     consumeOneTurnOrAdvanceSeat(state, events, nowMs);
     return;
@@ -2241,13 +2176,6 @@ function resolveCardDrawnBySeat(
       nowMs
     );
   }
-  events.push({
-    eventType: "IK_CARD_DRAWN",
-    message: fromBottom
-      ? `${drawerSeat.displayName} rút 1 lá dưới ĐÁY Bộ bài an toàn.`
-      : `${drawerSeat.displayName} rút 1 lá từ Bộ bài an toàn.`,
-    visibleToSeatNos: "all",
-  });
 
   consumeOneTurnOrAdvanceSeat(state, events, nowMs);
 }
@@ -2268,11 +2196,6 @@ function executeResolvedAction(
   if (pending.nopeCount % 2 === 1) {
     state.step = "TurnPlayStep";
     state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-    events.push({
-      eventType: "IK_ACTION_NOPED_FINAL",
-      message: `Hành động của ${actor.displayName} đã bị vô hiệu hóa hoàn toàn bởi Nope!`,
-      visibleToSeatNos: "all",
-    });
     return;
   }
 
@@ -2300,11 +2223,6 @@ function executeResolvedAction(
         },
         nowMs
       );
-      events.push({
-        eventType: "IK_TOWER_INTERCEPT",
-        message: `Tháp Quyền Lực chắn đòn! ${actor.displayName} đánh Combo 2 Lá vào ${target.displayName} nhưng buộc phải rút mù 1 lá từ đỉnh Tháp (còn ${state.towerStashCards.length} lá trong Tháp)!`,
-        visibleToSeatNos: "all",
-      });
       state.step = "TurnPlayStep";
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
       return;
@@ -2321,11 +2239,6 @@ function executeResolvedAction(
         shuffledCardIds,
       };
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_COMBO_2_PICK_START",
-        message: `Combo 2 Lá! ${actor.displayName} đang chọn rút 1 lá bài (đã xáo trộn) từ tay của ${target.displayName}...`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
     state.step = "TurnPlayStep";
@@ -2359,11 +2272,6 @@ function executeResolvedAction(
         },
         nowMs
       );
-      events.push({
-        eventType: "IK_TOWER_INTERCEPT",
-        message: `Tháp Quyền Lực chắn đòn Combo 3 Lá! ${actor.displayName} buộc phải rút mù 1 lá từ đỉnh Tháp của ${target.displayName} thay vì lấy bài trên tay (còn ${state.towerStashCards.length} lá)!`,
-        visibleToSeatNos: "all",
-      });
       state.step = "TurnPlayStep";
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
       return;
@@ -2385,18 +2293,8 @@ function executeResolvedAction(
         },
         nowMs
       );
-      events.push({
-        eventType: "IK_COMBO_3_SUCCESS",
-        message: `Combo 3 Lá! ${actor.displayName} gọi đúng tên lá [${wantedMeta.shortVi}] và tịch thu nó từ tay ${target.displayName}!`,
-        visibleToSeatNos: "all",
-      });
       checkExposedHandBomb(state, target, events, nowMs);
     } else {
-      events.push({
-        eventType: "IK_COMBO_3_MISS",
-        message: `Combo 3 Lá! ${actor.displayName} đòi lá [${wantedMeta.shortVi}] nhưng ${target.displayName} không có lá nào trên tay!`,
-        visibleToSeatNos: "all",
-      });
     }
     state.step = "TurnPlayStep";
     state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
@@ -2410,11 +2308,6 @@ function executeResolvedAction(
     if (idx !== -1) {
       const [recovered] = state.discardPile.splice(idx, 1);
       actor.hand.push(recovered);
-      events.push({
-        eventType: "IK_COMBO_5_SUCCESS",
-        message: `Combo 5 Lá Khác Nhau! ${actor.displayName} trục vớt thành công 1 lá bài từ Chồng bài bỏ về tay!`,
-        visibleToSeatNos: "all",
-      });
     }
     state.step = "TurnPlayStep";
     state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
@@ -2430,25 +2323,12 @@ function executeResolvedAction(
       if (boost > 0 && state.turnsRemaining > 1) {
         state.turnsRemaining -= 1;
       }
-      events.push({
-        eventType: "IK_SKIP",
-        message:
-          boost > 0
-            ? `${actor.displayName} đánh Bỏ Lượt (Skip) + Purrfect Boost — bỏ qua tới 2 lượt mà không cần rút bài!`
-            : `${actor.displayName} đánh Bỏ Lượt (Skip) — kết thúc 1 lượt mà không cần rút bài!`,
-        visibleToSeatNos: "all",
-      });
       consumeOneTurnOrAdvanceSeat(state, events, nowMs);
       return;
     }
 
     case "super_skip": {
       state.turnsRemaining = 1;
-      events.push({
-        eventType: "IK_SUPER_SKIP",
-        message: `${actor.displayName} tung Siêu Bỏ Lượt (Super Skip) — xóa sạch toàn bộ các lượt đang nợ mà không cần rút bài!`,
-        visibleToSeatNos: "all",
-      });
       consumeOneTurnOrAdvanceSeat(state, events, nowMs);
       return;
     }
@@ -2463,11 +2343,6 @@ function executeResolvedAction(
         },
         nowMs
       );
-      events.push({
-        eventType: "IK_REVERSE",
-        message: `${actor.displayName} đánh Đảo Chiều (Reverse) — vòng chơi đổi sang ${state.direction === 1 ? "Chiều Kim Đồng Hồ ↻" : "Ngược Kim Đồng Hồ ↺"} và kết thúc 1 lượt không cần rút bài!`,
-        visibleToSeatNos: "all",
-      });
       consumeOneTurnOrAdvanceSeat(state, events, nowMs);
       return;
     }
@@ -2500,17 +2375,6 @@ function executeResolvedAction(
       state.step = "TurnPlayStep";
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
 
-      events.push({
-        eventType:
-          effType === "last_resort"
-            ? "IK_LAST_RESORT_RESOLVED"
-            : "IK_ATTACK_RESOLVED",
-        message:
-          effType === "last_resort"
-            ? `${actor.displayName} tung Đòn Quyết Tử (Last Resort)${boost > 0 ? " (+Purrfect Boost)" : ""} vào ${target.displayName} — ép đi liên tiếp ${nextTurns} lượt (KHÔNG THỂ đánh Attack hay Nope chồng lên)!`
-            : `${actor.displayName} tung ${IK_CARD_META[effType].nameVi}${boost > 0 ? " (+Purrfect Boost)" : ""} vào ${target.displayName} — ép ${target.displayName} phải đi liên tiếp ${nextTurns} lượt!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -2520,11 +2384,6 @@ function executeResolvedAction(
       state.turnsRemaining = extra;
       state.step = "TurnPlayStep";
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_PERSONAL_ATTACK",
-        message: `${actor.displayName} đánh Tự Tấn Công${boost > 0 ? " (+Purrfect Boost)" : ""} — tự nhận đi ${state.turnsRemaining} lượt liên tiếp!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -2547,14 +2406,6 @@ function executeResolvedAction(
       }
       state.step = "TurnPlayStep";
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_SHUFFLE",
-        message:
-          pending.effectiveType === "shuffle_now"
-            ? `${actor.displayName} tung Xáo Bài Ngay (Shuffle NOW) trộn tung toàn bộ Bộ bài rút!`
-            : `${actor.displayName} xáo trộn tung toàn bộ Bộ bài rút!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -2567,11 +2418,6 @@ function executeResolvedAction(
       }
       state.step = "TurnPlayStep";
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_SWAP_TOP_BOTTOM",
-        message: `${actor.displayName} hoán đổi vị trí lá trên Đỉnh và lá dưới Đáy của Bộ bài rút!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -2600,11 +2446,6 @@ function executeResolvedAction(
       };
       state.step = "TurnPlayStep";
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_SEE_FUTURE",
-        message: `${actor.displayName} dùng ${IK_CARD_META[effType].shortVi} soi bí mật ${topCards.length} lá đầu Bộ bài rút.`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -2641,11 +2482,6 @@ function executeResolvedAction(
       };
       state.step = "TurnPlayStep";
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_CLAIRVOYANCE",
-        message: `${actor.displayName} dùng Thấu Tâm (Clairvoyance) quét vị trí mọi quả Bom trong Bộ bài rút!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -2675,11 +2511,6 @@ function executeResolvedAction(
         cards: topCards,
       };
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_ALTER_FUTURE_START",
-        message: `${actor.displayName} đang xem và sắp xếp lại ${count} lá đầu của Bộ bài rút...`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -2714,11 +2545,6 @@ function executeResolvedAction(
         );
         state.step = "TurnPlayStep";
         state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-        events.push({
-          eventType: "IK_TOWER_INTERCEPT",
-          message: `Tháp Quyền Lực chắn đòn Xin Xỏ (Favor)! ${actor.displayName} buộc phải rút mù ${takeCount} lá từ đỉnh Tháp của ${target.displayName} (còn ${state.towerStashCards.length} lá)!`,
-          visibleToSeatNos: "all",
-        });
         return;
       }
       if (!target.alive || target.hand.length === 0) {
@@ -2734,11 +2560,6 @@ function executeResolvedAction(
         remainingCount: giveCount,
       };
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_FAVOR_ASKED",
-        message: `${actor.displayName} dùng Xin Xỏ (Favor)${boost > 0 ? " + Purrfect Boost" : ""} yêu cầu ${target.displayName} tự chọn ${giveCount} lá bài trên tay cống nạp!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -2757,11 +2578,6 @@ function executeResolvedAction(
         state.towerStashCards.length > 0 ? actor.seatNo : null;
       state.step = "TurnPlayStep";
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_TOWER_OF_POWER",
-        message: `${actor.displayName} đội Tháp Quyền Lực (Tower of Power) chứa ${state.towerStashCards.length} lá dự trữ lên đầu! Ai cướp bài đều phải rút mù từ đỉnh Tháp!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -2786,11 +2602,6 @@ function executeResolvedAction(
         },
         nowMs
       );
-      events.push({
-        eventType: "IK_CATOMIC_BOMB",
-        message: `BOM NGUYÊN TỬ MÈO! ${actor.displayName} kéo toàn bộ ${bombs.length} lá Mèo Nổ đặt thẳng lên ĐỈNH Bộ bài rút và kết thúc lượt không cần rút!`,
-        visibleToSeatNos: "all",
-      });
       consumeOneTurnOrAdvanceSeat(state, events, nowMs);
       return;
     }
@@ -2809,11 +2620,6 @@ function executeResolvedAction(
         endsTurnOnInsert: true,
       };
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_BURY_START",
-        message: `${actor.displayName} dùng Chôn Giấu (Bury): bí mật xem lá đầu Bộ bài và đang chọn vị trí chôn nó xuống...`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -2834,11 +2640,6 @@ function executeResolvedAction(
         secondCard,
       };
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_DIG_DEEPER_START",
-        message: `${actor.displayName} dùng Đào Sâu Hơn (Dig Deeper): đang xem lá đầu tiên để quyết định lấy lá #1 hay đào lá #2...`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -2860,14 +2661,6 @@ function executeResolvedAction(
         collectedCards: [],
       };
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_GROUP_SUBMIT_START",
-        message:
-          effType === "garbage_collection"
-            ? `Thu Gom Rác! Mọi người chơi phải chọn 1 lá bài trên tay trả vào Bộ bài rút để xáo lại!`
-            : `Góp Bài (Potluck)! Mọi người chơi phải chọn 1 lá bài trên tay đặt úp lên Đỉnh Bộ bài rút!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -2876,11 +2669,6 @@ function executeResolvedAction(
       if (!deadSeat) {
         state.step = "TurnPlayStep";
         state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-        events.push({
-          eventType: "IK_FEED_DEAD_NO_TARGET",
-          message: `${actor.displayName} đánh Feed the Dead nhưng chưa có người chơi nào chết trên bàn!`,
-          visibleToSeatNos: "all",
-        });
         return;
       }
       const eligible = getAliveSeats(state)
@@ -2899,11 +2687,6 @@ function executeResolvedAction(
         collectedCards: [],
       };
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_GROUP_SUBMIT_START",
-        message: `Feed the Dead! Tất cả người sống khác (trừ ${actor.displayName}) phải chọn 1 lá bài trên tay cống nạp cho người đã chết ${deadSeat.displayName}!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -2924,14 +2707,6 @@ function executeResolvedAction(
       }
       state.step = "TurnPlayStep";
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_GRAVE_ROBBER",
-        message:
-          takenCount > 0
-            ? `Kẻ Trộm Mộ (Grave Robber)! ${actor.displayName} thu ${takenCount} lá từ các người chơi đã chết và xáo trộn vào Bộ bài rút!`
-            : `${actor.displayName} đánh Kẻ Trộm Mộ (Grave Robber) nhưng không có người chết nào còn bài trên tay!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -2941,11 +2716,6 @@ function executeResolvedAction(
       target.hand = shuffle(target.hand, Math.random);
       state.step = "TurnPlayStep";
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_CURSE_CAT_BUTT",
-        message: `Lời Nguyền Mông Mèo! Bài trên tay của ${target.displayName} đã bị xáo trộn và ÚP MÙ cho đến khi rút bài thành công!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -2961,11 +2731,6 @@ function executeResolvedAction(
         markedNames.push(`[${IK_CARD_META[picked.type].nameVi}]`);
       }
       if (markedNames.length > 0) {
-        events.push({
-          eventType: "IK_MARK_REVEALED",
-          message: `Đánh Dấu! ${actor.displayName} bắn lộ diện ${markedNames.length} lá bài trên tay của ${target.displayName}: ${markedNames.join(", ")}!`,
-          visibleToSeatNos: "all",
-        });
       }
       state.step = "TurnPlayStep";
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
@@ -2977,11 +2742,6 @@ function executeResolvedAction(
       target.illTakeThatFromSeatNo = actor.seatNo;
       state.step = "TurnPlayStep";
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_ILL_TAKE_THAT_SET",
-        message: `${actor.displayName} gài lá [Đưa Đây Cho Tôi] trước mặt ${target.displayName} — lá bài rút tiếp theo của ${target.displayName} sẽ thuộc về ${actor.displayName}!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -3001,11 +2761,6 @@ function executeResolvedAction(
 
       if (!victim) {
         actor.barkingPlayedFaceUp = true;
-        events.push({
-          eventType: "IK_BARKING_WAITING",
-          message: `${actor.displayName} thả Mèo Sủa ra bàn trực chờ — ai giữ lá Mèo Sủa còn lại hãy coi chừng!`,
-          visibleToSeatNos: "all",
-        });
       } else {
         if (victimCardIdx !== -1) {
           const [otherBark] = victim.hand.splice(victimCardIdx, 1);
@@ -3030,11 +2785,6 @@ function executeResolvedAction(
             },
             nowMs
           );
-          events.push({
-            eventType: "IK_BARKING_DEFUSED",
-            message: `MÈO SỦA KÍCH NỔ! ${victim.displayName} bị ${actor.displayName} kích nổ Mèo Sủa và buộc phải dùng 1 lá ${defCard.type === "godcat" ? "Mèo Thần (Godcat)" : "Tháo Ngòi (Defuse)"} để thoát chết!`,
-            visibleToSeatNos: "all",
-          });
         } else {
           victim.alive = false;
           victim.eliminatedBy = "barking";
@@ -3049,11 +2799,6 @@ function executeResolvedAction(
             },
             nowMs
           );
-          events.push({
-            eventType: "IK_BARKING_KILLED",
-            message: `MÈO SỦA ĐOẠT MẠNG! ${victim.displayName} bị kích nổ Mèo Sủa khi không có Defuse và bị loại khỏi cuộc chơi!`,
-            visibleToSeatNos: "all",
-          });
           checkVictory(state, events, nowMs);
         }
       }
@@ -3079,11 +2824,6 @@ function executeResolvedAction(
         godcatGivenToTarget: null,
       };
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_ARMAGEDDON_START",
-        message: `TẬN THẾ (ARMAGEDDON)! ${actor.displayName} cầm Mèo Thần & Mèo Quỷ lên và thách đấu tâm lý với ${target.displayName}!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -3099,11 +2839,6 @@ function executeResolvedAction(
         bottomCard,
       };
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_RAISING_HECK_START",
-        message: `${actor.displayName} đánh Quậy Tưng Bừng (Raising Heck) — đang bí mật xem lá dưới ĐÁY Bộ bài để chọn lấy về tay hay đặt lên ĐỈNH!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -3139,11 +2874,6 @@ function executeResolvedAction(
       }
       state.step = "TurnPlayStep";
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_REVEAL_FUTURE",
-        message: `${actor.displayName} đánh Tiết Lộ Tương Lai — lật mở công khai ${topCards.length} lá đầu Bộ bài rút cho TẤT CẢ mọi người cùng thấy!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -3188,14 +2918,6 @@ function executeResolvedAction(
 
       state.step = "TurnPlayStep";
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_BACK_FROM_THE_DEAD",
-        message:
-          drawnCards.length > 0 && deadSeat
-            ? `Từ Cõi Chết Trở Về (Back From The Dead)! ${actor.displayName} thu hồi ${drawnCards.length} lá bài từ ${deadSeat.displayName} (người vừa nổ)!`
-            : `${actor.displayName} đánh Từ Cõi Chết Trở Về nhưng chưa có lá bài nào từ người vừa nổ để rút!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -3236,17 +2958,7 @@ function executeResolvedAction(
         for (const s of state.seats) {
           s.privateVision = null;
         }
-        events.push({
-          eventType: "IK_FOSSIL_RESTORATION",
-          message: `Phục Hồi Hóa Thạch (Fossil Restoration)! ${actor.displayName} đưa lá [${IK_CARD_META[restored.type].nameVi}] từ Chồng bài bỏ xáo vào Bộ bài rút và kết thúc lượt không cần rút!`,
-          visibleToSeatNos: "all",
-        });
       } else {
-        events.push({
-          eventType: "IK_FOSSIL_RESTORATION",
-          message: `${actor.displayName} đánh Phục Hồi Hóa Thạch (Fossil Restoration) và kết thúc lượt không cần rút!`,
-          visibleToSeatNos: "all",
-        });
       }
 
       consumeOneTurnOrAdvanceSeat(state, events, nowMs);
@@ -3283,11 +2995,6 @@ function executeResolvedAction(
       };
       state.step = "TurnPlayStep";
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
-      events.push({
-        eventType: "IK_SNEAK_PEEK",
-        message: `${actor.displayName} dùng Nhìn Trộm (Sneak Peek)${boost > 0 ? " (+Purrfect Boost)" : ""} xem bí mật ${picked.length} lá ngẫu nhiên trên tay ${target.displayName}!`,
-        visibleToSeatNos: "all",
-      });
       return;
     }
 
@@ -3898,13 +3605,7 @@ export const implodingKittensCartridge: GameCartridge<
       .map((id) => IK_EXPANSION_META[id].shortVi)
       .join(", ");
 
-    const events: MatchEventRecord[] = [
-      {
-        eventType: "IK_MATCH_STARTED",
-        message: `Đại chiến Imploding Kittens bắt đầu (${seats.length} người chơi • ${startingSeat.displayName} đi trước • Mở rộng: ${enabledNames || "Cơ bản"} • ${explodingCount} Mèo Nổ + ${implodingCount} Mèo Hố Đen trong Bộ bài rút)!`,
-        visibleToSeatNos: "all",
-      },
-    ];
+    const events: MatchEventRecord[] = [];
 
     return {
       state,
@@ -3964,13 +3665,6 @@ export const implodingKittensCartridge: GameCartridge<
           nowMs
         );
 
-        events.push({
-          eventType: isYup ? "IK_YUP_PLAYED" : "IK_NOPE_PLAYED",
-          message: isYup
-            ? `YUP! ${actor.displayName} đánh chồng Nope thứ ${pa.nopeCount} — khôi phục lại hiệu lực hành động!`
-            : `NOPE! ${actor.displayName} tung lá Phủ Quyết chặn đứng hành động vừa đánh!`,
-          visibleToSeatNos: "all",
-        });
 
         // Re-open 3s Nope window ONLY if another eligible player holds Nope / Super Nope; otherwise resolve immediately!
         if (getEligibleNopeHolders(state, pa).length === 0) {
@@ -4012,13 +3706,6 @@ export const implodingKittensCartridge: GameCartridge<
           nowMs
         );
 
-        events.push({
-          eventType: isYup ? "IK_SUPER_YUP_PLAYED" : "IK_SUPER_NOPE_PLAYED",
-          message: isYup
-            ? `SUPER YUP! ${actor.displayName} tung Siêu Phủ Quyết khóa chặt hiệu lực hành động — không ai có thể Nope chồng lên!`
-            : `SUPER NOPE! ${actor.displayName} tung Siêu Phủ Quyết chặn đứng tuyệt đối hành động — không ai được đánh Nope chồng lên!`,
-          visibleToSeatNos: "all",
-        });
 
         // Official Pokepri Super Nope rule: NO other player may play a Nope on top -> resolve immediately!
         executeResolvedAction(state, pa, events, nowMs);
@@ -4073,24 +3760,7 @@ export const implodingKittensCartridge: GameCartridge<
             ? "dưới ĐÁY CÙNG"
             : `ở vị trí #${clampedFromTop + 1} từ đỉnh`;
 
-      events.push({
-        eventType: "IK_CARD_INSERTED",
-        message:
-          reason === "INSERT_IMPLODING_FACEUP"
-            ? `${actor.displayName} đã cài Mèo Hố Đen (LẬT NGỬA) trở lại vào Bộ bài rút!`
-            : reason === "INSERT_BLACK_HOLE_FACEUP"
-              ? `${actor.displayName} đã cài Hố Đen Vũ Trụ (Black Hole — LẬT NGỬA) trở lại vào Bộ bài rút!`
-              : reason === "BURY_CARD"
-                ? `${actor.displayName} đã chôn giấu lá bài trở lại vào Bộ bài rút!`
-                : `${actor.displayName} đã bí mật gài lại Mèo Nổ vào Bộ bài rút!`,
-        visibleToSeatNos: "all",
-      });
 
-      events.push({
-        eventType: "IK_CARD_INSERTED_SECRET",
-        message: `Bạn đã cài [$${IK_CARD_META[inserted.type].shortVi}] ${posLabel} của Bộ bài rút.`,
-        visibleToSeatNos: [actor.seatNo],
-      });
 
       if (endsTurn) {
         consumeOneTurnOrAdvanceSeat(state, events, nowMs);
@@ -4152,14 +3822,6 @@ export const implodingKittensCartridge: GameCartridge<
       state.step = "TurnPlayStep";
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
 
-      events.push({
-        eventType: "IK_ALTER_FUTURE_DONE",
-        message:
-          pf.shareWithNextSeatNo !== null
-            ? `${actor.displayName} đã sắp xếp lại ${pf.count} lá đầu Bộ bài rút và chia sẻ cho người kế tiếp!`
-            : `${actor.displayName} đã thay đổi thứ tự ${pf.count} lá đầu của Bộ bài rút!`,
-        visibleToSeatNos: "all",
-      });
 
       return { state, events, phaseDeadlineMs: state.phaseDeadlineMs };
     }
@@ -4196,14 +3858,6 @@ export const implodingKittensCartridge: GameCartridge<
         nowMs
       );
 
-      events.push({
-        eventType: "IK_FAVOR_GIVEN",
-        message:
-          remainingAfter > 0 && actor.hand.length > 0
-            ? `${actor.displayName} đã đưa 1 lá bài cho ${recipient.displayName} (vẫn còn phải đưa thêm ${remainingAfter} lá nữa)!`
-            : `${actor.displayName} đã đưa 1 lá bài trên tay cho ${recipient.displayName}.`,
-        visibleToSeatNos: "all",
-      });
 
       checkExposedHandBomb(state, actor, events, nowMs);
 
@@ -4274,11 +3928,6 @@ export const implodingKittensCartridge: GameCartridge<
         nowMs
       );
 
-      events.push({
-        eventType: "IK_COMBO_2_RESOLVED",
-        message: `Combo 2 Lá! ${actor.displayName} đã chọn rút lá #${safeSlotIdx + 1} từ tay của ${target.displayName}!`,
-        visibleToSeatNos: "all",
-      });
       checkExposedHandBomb(state, target, events, nowMs);
 
       if (state.step === "Combo2PickStep") {
@@ -4306,11 +3955,6 @@ export const implodingKittensCartridge: GameCartridge<
         const topCard = state.drawPile.pop()!;
         const secondCard = state.drawPile.pop()!;
         state.drawPile.push(topCard);
-        events.push({
-          eventType: "IK_DIG_DEEPER_SECOND",
-          message: `${actor.displayName} bỏ qua lá đầu tiên và đào lấy lá thứ 2 bên dưới (trả lá đầu tiên lên lại Đỉnh Bộ bài)!`,
-          visibleToSeatNos: "all",
-        });
         resolveCardDrawnBySeat(state, actor, secondCard, false, events, nowMs);
       }
 
@@ -4348,11 +3992,6 @@ export const implodingKittensCartridge: GameCartridge<
             }
           }
           state.drawPile = shuffle(state.drawPile, Math.random);
-          events.push({
-            eventType: "IK_GARBAGE_DONE",
-            message: `Đã thu gom ${pg.collectedCards.length} lá bài từ mọi người chơi và xáo trộn lại toàn bộ Bộ bài rút!`,
-            visibleToSeatNos: "all",
-          });
         } else if (pg.mode === "FEED_THE_DEAD" && pg.recipientSeatNo) {
           const deadRecipient = getSeat(state, pg.recipientSeatNo);
           for (const item of pg.collectedCards) {
@@ -4362,11 +4001,6 @@ export const implodingKittensCartridge: GameCartridge<
               deadRecipient.hand.push(item.card);
             }
           }
-          events.push({
-            eventType: "IK_FEED_DEAD_DONE",
-            message: `${deadRecipient.displayName} đã nhận ${pg.collectedCards.length} lá bài cống nạp từ những người chơi còn sống!`,
-            visibleToSeatNos: "all",
-          });
         } else {
           // Potluck: place collected cards on TOP of drawPile in turn order without shuffling
           for (const item of pg.collectedCards) {
@@ -4376,11 +4010,6 @@ export const implodingKittensCartridge: GameCartridge<
               state.drawPile.push(item.card);
             }
           }
-          events.push({
-            eventType: "IK_POTLUCK_DONE",
-            message: `Đã xếp ${pg.collectedCards.length} lá bài góp từ mọi người chơi thẳng lên Đỉnh Bộ bài rút!`,
-            visibleToSeatNos: "all",
-          });
         }
         state.pendingGroupSubmit = null;
         state.step = "TurnPlayStep";
@@ -4407,11 +4036,6 @@ export const implodingKittensCartridge: GameCartridge<
         pa.stage = "TARGET_CHOOSE";
         state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
         const target = getSeat(state, pa.targetSeatNo);
-        events.push({
-          eventType: "IK_ARMAGEDDON_PLACED",
-          message: `${actor.displayName} đã đặt úp 2 lá bài! Đến lượt ${target.displayName} quyết định GIỮ hay ĐỔI mà không được xem!`,
-          visibleToSeatNos: "all",
-        });
         return { state, events, phaseDeadlineMs: state.phaseDeadlineMs };
       }
 
@@ -4481,11 +4105,6 @@ export const implodingKittensCartridge: GameCartridge<
             },
             nowMs
           );
-          events.push({
-            eventType: "IK_ARMAGEDDON_RESOLVED",
-            message: outcomeMsg,
-            visibleToSeatNos: "all",
-          });
         } else {
           devilcatVictim.alive = false;
           devilcatVictim.eliminatedBy = "devilcat";
@@ -4504,11 +4123,6 @@ export const implodingKittensCartridge: GameCartridge<
             },
             nowMs
           );
-          events.push({
-            eventType: "IK_ARMAGEDDON_KILLED",
-            message: outcomeMsg,
-            visibleToSeatNos: "all",
-          });
         }
 
         // Playing Armageddon ends the actor's turn without drawing a card!
@@ -4540,11 +4154,6 @@ export const implodingKittensCartridge: GameCartridge<
       } else {
         // Put the bottom card directly on TOP of Draw Pile without exploding, and end 1 turn!
         state.drawPile.push(bottomCard);
-        events.push({
-          eventType: "IK_RAISING_HECK_TOP",
-          message: `${actor.displayName} xem lá dưới Đáy rồi đặt thẳng nó lên ĐỈNH Bộ bài rút và kết thúc lượt!`,
-          visibleToSeatNos: "all",
-        });
         consumeOneTurnOrAdvanceSeat(state, events, nowMs);
       }
 
@@ -4584,14 +4193,6 @@ export const implodingKittensCartridge: GameCartridge<
       state.towerHolderSeatNo = null;
       state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
 
-      events.push({
-        eventType: "IK_TOWER_CLAIMED",
-        message:
-          remainingCount > 0
-            ? `${actor.displayName} tháo Tháp Quyền Lực: rút 1 lá bí mật về tay và xáo ${remainingCount} lá còn lại vào Bộ bài rút!`
-            : `${actor.displayName} rút lá cuối cùng từ Tháp Quyền Lực về tay!`,
-        visibleToSeatNos: "all",
-      });
       return { state, events, phaseDeadlineMs: state.phaseDeadlineMs };
     }
 
@@ -4676,11 +4277,6 @@ export const implodingKittensCartridge: GameCartridge<
             },
             nowMs
           );
-          events.push({
-            eventType: "IK_BLIND_WASTED",
-            message: `${actor.displayName} đánh mù trúng lá [${meta.nameVi}] — không thể dùng đơn lẻ nên bị mất bài vô tác dụng!`,
-            visibleToSeatNos: "all",
-          });
           state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
           return { state, events, phaseDeadlineMs: state.phaseDeadlineMs };
         }
@@ -4754,11 +4350,6 @@ export const implodingKittensCartridge: GameCartridge<
             },
             nowMs
           );
-          events.push({
-            eventType: "IK_BLIND_WASTED",
-            message: `${actor.displayName} đánh mù trúng lá [${meta.nameVi}] khi đang bị khóa Attack bởi Last Resort — mất bài vô tác dụng!`,
-            visibleToSeatNos: "all",
-          });
           state.phaseDeadlineMs = nowMs + state.config.timers.turnSeconds * 1000;
           return { state, events, phaseDeadlineMs: state.phaseDeadlineMs };
         }
@@ -4845,15 +4436,6 @@ export const implodingKittensCartridge: GameCartridge<
       const targetName = resolvedTargetSeatNo
         ? ` nhắm vào ${getSeat(state, resolvedTargetSeatNo).displayName}`
         : "";
-      events.push({
-        eventType: "IK_CARD_PLAYED",
-        message: isGodcatPlay
-          ? `${actor.displayName} tung Mèo Thần (Godcat) hóa thân thành [${effMeta.nameVi}]${targetName} (Mèo Thần quay về Thảm đấu)!`
-          : card.type === "clone" || card.type === "copycat"
-            ? `${actor.displayName} đánh ${card.type === "copycat" ? "Copycat" : "Nhân Bản (Clone)"} sao chép lá [${effMeta.nameVi}]${targetName}!`
-            : `${actor.displayName} đánh lá [${meta.nameVi}]${targetName}!`,
-        visibleToSeatNos: "all",
-      });
 
       maybeOpenNopeWindowOrExecute(
         state,
@@ -4947,11 +4529,6 @@ export const implodingKittensCartridge: GameCartridge<
       const targetName = resolvedTargetSeatNo
         ? ` nhắm vào ${getSeat(state, resolvedTargetSeatNo).displayName}`
         : "";
-      events.push({
-        eventType: "IK_BOOSTED_CARD_PLAYED",
-        message: `${actor.displayName} đánh [${targetMeta.nameVi}] kết hợp Purrfect Boost (+1 hiệu ứng)${targetName}!`,
-        visibleToSeatNos: "all",
-      });
 
       maybeOpenNopeWindowOrExecute(
         state,
@@ -5071,16 +4648,6 @@ export const implodingKittensCartridge: GameCartridge<
         nowMs
       );
 
-      events.push({
-        eventType: "IK_COMBO_PLAYED",
-        message:
-          command.type === "PLAY_COMBO_2"
-            ? `${actor.displayName} đánh Combo 2 Lá nhắm vào ${getSeat(state, command.targetSeatNo).displayName}!`
-            : command.type === "PLAY_COMBO_3"
-              ? `${actor.displayName} đánh Combo 3 Lá đòi lá [${IK_CARD_META[command.wantedCardType].shortVi}] từ ${getSeat(state, command.targetSeatNo).displayName}!`
-              : `${actor.displayName} đánh Combo 5 Lá Khác Nhau để trục vớt 1 lá bài từ Chồng bài bỏ!`,
-        visibleToSeatNos: "all",
-      });
 
       checkExposedHandBomb(state, actor, events, nowMs);
 
@@ -5300,7 +4867,7 @@ export const implodingKittensCartridge: GameCartridge<
             });
             result = {
               state: next.state,
-              events: [...result.events, ...next.events],
+              events: [],
               phaseDeadlineMs: next.phaseDeadlineMs,
             };
             acted = true;
@@ -5326,7 +4893,7 @@ export const implodingKittensCartridge: GameCartridge<
             });
             result = {
               state: next.state,
-              events: [...result.events, ...next.events],
+              events: [],
               phaseDeadlineMs: next.phaseDeadlineMs,
             };
             continue;
@@ -5366,7 +4933,7 @@ export const implodingKittensCartridge: GameCartridge<
           });
           result = {
             state: next.state,
-            events: [...result.events, ...next.events],
+            events: [],
             phaseDeadlineMs: next.phaseDeadlineMs,
           };
           continue;

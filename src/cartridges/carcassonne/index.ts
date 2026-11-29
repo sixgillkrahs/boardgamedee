@@ -1426,7 +1426,6 @@ function autoActBots(input: {
       nowMs: input.nowMs,
     });
     state = res.state;
-    allEvents.push(...res.events);
   }
 
   return { state, events: allEvents, phaseDeadlineMs: null };

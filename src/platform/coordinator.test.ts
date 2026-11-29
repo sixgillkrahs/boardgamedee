@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { rooms } from "@/db/schema";
 import {
   addBotSeat,
   checkAndAdvanceExpiredMatch,
+  cleanupStaleRooms,
   createOrUpdateGuestActor,
   createRoom,
+  findRoomByCode,
   getRoomSnapshotForActor,
   joinRoom,
   leaveRoom,
@@ -235,5 +240,57 @@ describe("Platform Core Coordinator - Seam 2 (PostgreSQL Integration)", () => {
     expect(kickedView.viewerSeatNo).toBeNull();
     expect(kickedView.seats.map((s) => s.actorId)).toEqual([host.id, guestB.id]);
     expect(kickedView.seats.map((s) => s.seatNo)).toEqual([1, 2]);
+  });
+
+  it("deletes empty/bot-only lobby rooms on leave and sweeps stale idle rooms via TTL cleanup", async () => {
+    const host = await createOrUpdateGuestActor({ displayName: "Chủ Dọn Phòng" });
+
+    // 1. Lobby room with 1 human + 1 bot -> when the last human leaves, room is deleted immediately!
+    const botOnlyRoom = await createRoom({
+      hostActorId: host.id,
+      cartridgeId: "imploding-kittens",
+    });
+    await addBotSeat({ code: botOnlyRoom.code, hostActorId: host.id });
+    await leaveRoom({ code: botOnlyRoom.code, actorId: host.id });
+    expect(await findRoomByCode(botOnlyRoom.code)).toBeNull();
+
+    // 2. TTL cleanup: deletes lobby rooms idle > 2h and active rooms idle > 24h, while keeping fresh rooms!
+    const staleLobby = await createRoom({
+      hostActorId: host.id,
+      cartridgeId: "coup",
+    });
+    const freshLobby = await createRoom({
+      hostActorId: host.id,
+      cartridgeId: "coup",
+    });
+    const staleActive = await createRoom({
+      hostActorId: host.id,
+      cartridgeId: "coup",
+    });
+
+    const threeHoursAgo = new Date(Date.now() - 3 * 60 * 60 * 1000);
+    const twentySixHoursAgo = new Date(Date.now() - 26 * 60 * 60 * 1000);
+
+    await db
+      .update(rooms)
+      .set({ updatedAt: threeHoursAgo })
+      .where(eq(rooms.id, staleLobby.id));
+    await db
+      .update(rooms)
+      .set({ status: "in_match", updatedAt: twentySixHoursAgo })
+      .where(eq(rooms.id, staleActive.id));
+
+    const res = await cleanupStaleRooms({ force: true });
+    expect(res.deletedCodes).toContain(staleLobby.code);
+    expect(res.deletedCodes).toContain(staleActive.code);
+    expect(res.deletedCodes).not.toContain(freshLobby.code);
+
+    expect(await findRoomByCode(staleLobby.code)).toBeNull();
+    expect(await findRoomByCode(staleActive.code)).toBeNull();
+    expect(await findRoomByCode(freshLobby.code)).not.toBeNull();
+
+    // Clean up test's fresh room
+    await leaveRoom({ code: freshLobby.code, actorId: host.id });
+    expect(await findRoomByCode(freshLobby.code)).toBeNull();
   });
 });

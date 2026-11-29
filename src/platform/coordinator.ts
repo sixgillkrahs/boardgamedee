@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, lt, ne, or } from "drizzle-orm";
 import { db } from "@/db";
 import {
   actors,
@@ -17,6 +17,53 @@ import type {
 import { publishRoomUpdate } from "@/platform/event-bus";
 
 const ROOM_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const LOBBY_IDLE_TTL_MS = 2 * 60 * 60 * 1000; // 2 giờ không hoạt động ở sảnh chờ
+const ACTIVE_IDLE_TTL_MS = 24 * 60 * 60 * 1000; // 24 giờ không hoạt động khi đang/đã chơi
+const CLEANUP_THROTTLE_MS = 15 * 60 * 1000; // Chạy dọn tự động tối đa 1 lần mỗi 15 phút
+let lastStaleCleanupMs = 0;
+
+/**
+ * Dọn các phòng bỏ hoang quá hạn (CASCADE tự xóa seats, matches, match_events, channel_messages).
+ * Mặc định tự throttle mỗi 15 phút để tránh tốn tài nguyên DB; truyền `force: true` khi cần chạy ngay.
+ */
+export async function cleanupStaleRooms(options?: {
+  nowMs?: number;
+  lobbyMaxIdleMs?: number;
+  activeMaxIdleMs?: number;
+  force?: boolean;
+}): Promise<{ deletedCount: number; deletedCodes: string[] }> {
+  const nowMs = options?.nowMs ?? Date.now();
+  if (!options?.force && nowMs - lastStaleCleanupMs < CLEANUP_THROTTLE_MS) {
+    return { deletedCount: 0, deletedCodes: [] };
+  }
+  lastStaleCleanupMs = nowMs;
+
+  const lobbyCutoff = new Date(
+    nowMs - (options?.lobbyMaxIdleMs ?? LOBBY_IDLE_TTL_MS)
+  );
+  const activeCutoff = new Date(
+    nowMs - (options?.activeMaxIdleMs ?? ACTIVE_IDLE_TTL_MS)
+  );
+
+  const deleted = await db
+    .delete(rooms)
+    .where(
+      or(
+        and(eq(rooms.status, "lobby"), lt(rooms.updatedAt, lobbyCutoff)),
+        and(ne(rooms.status, "lobby"), lt(rooms.updatedAt, activeCutoff))
+      )
+    )
+    .returning({ id: rooms.id, code: rooms.code });
+
+  for (const r of deleted) {
+    publishRoomUpdate(r.code);
+  }
+
+  return {
+    deletedCount: deleted.length,
+    deletedCodes: deleted.map((r) => r.code),
+  };
+}
 const BOT_NAMES = [
   "Sói Xám (Bot)",
   "Già Làng (Bot)",
@@ -224,6 +271,8 @@ export async function createRoom(input: {
   });
 
   publishRoomUpdate(code);
+  // Lazy-cleanup nhẹ các phòng bỏ hoang quá hạn (tối đa 1 lần / 15 phút, không chặn response)
+  void cleanupStaleRooms().catch(() => {});
   return room;
 }
 
@@ -385,6 +434,14 @@ export async function leaveRoom(input: { code: string; actorId: string }) {
     .where(eq(seats.roomId, room.id))
     .orderBy(asc(seats.seatNo));
 
+  // Nếu ở sảnh chờ không còn bất kỳ người chơi thật nào (trống hoàn toàn hoặc chỉ còn Bot) -> xóa luôn phòng!
+  const remainingHumans = remaining.filter((s) => !s.isBot);
+  if (remainingHumans.length === 0) {
+    await db.delete(rooms).where(eq(rooms.id, room.id));
+    publishRoomUpdate(room.code);
+    return;
+  }
+
   for (let idx = 0; idx < remaining.length; idx++) {
     const desiredNo = idx + 1;
     if (remaining[idx].seatNo !== desiredNo) {
@@ -397,8 +454,8 @@ export async function leaveRoom(input: { code: string; actorId: string }) {
 
   const cartridge = getCartridge(room.cartridgeId);
   const nextHostActorId =
-    room.hostActorId === input.actorId && remaining.length > 0
-      ? (remaining.find((s) => !s.isBot) ?? remaining[0]).actorId
+    room.hostActorId === input.actorId
+      ? remainingHumans[0].actorId
       : room.hostActorId;
 
   const updatedFields: Partial<typeof rooms.$inferInsert> = {
@@ -664,6 +721,12 @@ async function executeMatchCommandCore(input: {
   if (updatedRows.length === 0) {
     throw new Error("Trạng thái bàn chơi vừa thay đổi, vui lòng thử lại.");
   }
+
+  // Cập nhật mốc hoạt động gần nhất của phòng để TTL cleanup không bao giờ xóa phòng đang chơi
+  await db
+    .update(rooms)
+    .set({ updatedAt: new Date(nowMs) })
+    .where(eq(rooms.id, room.id));
 
   return {
     room,

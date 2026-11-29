@@ -750,11 +750,6 @@ function continueResolutionPipeline(
 
     if (head.power === "EXTRA_TURN") {
       state = { ...state, extraTurnQueued: true };
-      events.push({
-        eventType: "POWER_EXTRA_TURN",
-        message: `🔄 Quyền năng kích hoạt: ${active.displayName} được nhận THÊM 1 LƯỢT ĐI ngay sau lượt này!`,
-        visibleToSeatNos: "all",
-      });
       continue;
     }
 
@@ -762,11 +757,6 @@ function continueResolutionPipeline(
       const granted = grantPrivilegeScroll(state, active.seatNo);
       state = granted.state;
       if (granted.granted) {
-        events.push({
-          eventType: "POWER_PRIVILEGE",
-          message: `📜 Quyền năng kích hoạt: ${active.displayName} nhận thêm 1 Cuộn Đặc Quyền!`,
-          visibleToSeatNos: "all",
-        });
       }
       continue;
     }
@@ -781,14 +771,7 @@ function continueResolutionPipeline(
             pendingPowerQueue: [head, ...rest], // keep color context at index 0
             phaseDeadlineMs: subDeadline,
           },
-          events: [
-            ...events,
-            {
-              eventType: "POWER_TAKE_MATCHING",
-              message: `➕ ${active.displayName} được lấy miễn phí 1 viên ${SPLENDOR_GEM_META[head.matchColor].nameVi} trên bàn 5×5!`,
-              visibleToSeatNos: "all",
-            },
-          ],
+          events: [],
           phaseDeadlineMs: subDeadline,
         };
       }
@@ -824,11 +807,6 @@ function continueResolutionPipeline(
             bannerVi: `🎯 Cướp 1 ${DUEL_TOKEN_META[col].nameVi}!`,
           },
         };
-        events.push({
-          eventType: "POWER_STEAL_RESOLVED",
-          message: `🎯 ${active.displayName} cướp 1 ${DUEL_TOKEN_META[col].nameVi} từ ${opp.displayName}!`,
-          visibleToSeatNos: "all",
-        });
         continue;
       } else if (stealableColors.length > 1) {
         return {
@@ -837,14 +815,7 @@ function continueResolutionPipeline(
             step: "StealTokenStep",
             phaseDeadlineMs: subDeadline,
           },
-          events: [
-            ...events,
-            {
-              eventType: "POWER_STEAL_REQUIRED",
-              message: `🎯 ${active.displayName} hãy chọn 1 viên đá quý (không phải Vàng) để cướp từ ${opp.displayName}!`,
-              visibleToSeatNos: "all",
-            },
-          ],
+          events: [],
           phaseDeadlineMs: subDeadline,
         };
       }
@@ -862,14 +833,7 @@ function continueResolutionPipeline(
         step: "DiscardTokensStep",
         phaseDeadlineMs: subDeadline,
       },
-      events: [
-        ...events,
-        {
-          eventType: "TOKENS_OVER_LIMIT",
-          message: `${activeSeat.displayName} đang cầm ${countDuelTokens(activeSeat.tokens)}/10 xu — cần trả lại ${excess} xu vào túi.`,
-          visibleToSeatNos: "all",
-        },
-      ],
+      events: [],
       phaseDeadlineMs: subDeadline,
     };
   }
@@ -888,14 +852,7 @@ function continueResolutionPipeline(
         step: "RoyalPickStep",
         phaseDeadlineMs: subDeadline,
       },
-      events: [
-        ...events,
-        {
-          eventType: "ROYAL_THRESHOLD_REACHED",
-          message: `👑 ${activeSeat.displayName} chạm mốc ${threshold} Vương Miện! Hãy chọn 1 Thẻ Hoàng Gia!`,
-          visibleToSeatNos: "all",
-        },
-      ],
+      events: [],
       phaseDeadlineMs: subDeadline,
     };
   }
@@ -912,14 +869,7 @@ function continueResolutionPipeline(
     };
     return {
       state: finished,
-      events: [
-        ...events,
-        {
-          eventType: "MATCH_FINISHED",
-          message: victory.reasonVi ?? "Ván đấu đã kết thúc!",
-          visibleToSeatNos: "all",
-        },
-      ],
+      events: [],
       phaseDeadlineMs: null,
     };
   }
@@ -943,14 +893,7 @@ function continueResolutionPipeline(
     };
     return {
       state: nextState,
-      events: [
-        ...events,
-        {
-          eventType: "EXTRA_TURN_STARTED",
-          message: `🔄 ${activeSeat.displayName} bắt đầu lượt đi thêm!`,
-          visibleToSeatNos: "all",
-        },
-      ],
+      events: [],
       phaseDeadlineMs: turnDeadline,
     };
   }
@@ -968,14 +911,7 @@ function continueResolutionPipeline(
 
   return {
     state: nextState,
-    events: [
-      ...events,
-      {
-        eventType: "TURN_STARTED",
-        message: `Lượt ${nextState.turnNumber} • Đến lượt ${nextSeat.displayName}.`,
-        visibleToSeatNos: "all",
-      },
-    ],
+    events: [],
     phaseDeadlineMs: turnDeadline,
   };
 }
@@ -1087,13 +1023,7 @@ export const splendorDuelCartridge: GameCartridge<
 
     return {
       state,
-      events: [
-        {
-          eventType: "MATCH_STARTED",
-          message: `⚔️ Trận đối kháng Splendor Duel bắt đầu! ${matchSeats[1].displayName} (đi sau) nhận sẵn 1 Cuộn Đặc Quyền. Lượt đầu thuộc về ${matchSeats[0].displayName}.`,
-          visibleToSeatNos: "all",
-        },
-      ],
+      events: [],
       phaseDeadlineMs: deadline,
     };
   },
@@ -1136,13 +1066,7 @@ export const splendorDuelCartridge: GameCartridge<
           pendingWildCard: null,
         },
         nowMs,
-        [
-          {
-            eventType: "WILD_COLOR_ATTACHED",
-            message: `🌈 ${actor.displayName} gắn thẻ Đa Sắc vào màu ${SPLENDOR_GEM_META[col].nameVi}!`,
-            visibleToSeatNos: "all",
-          },
-        ]
+        []
       );
     }
 
@@ -1202,13 +1126,7 @@ export const splendorDuelCartridge: GameCartridge<
           },
         },
         nowMs,
-        [
-          {
-            eventType: "MATCHING_GEM_TAKEN",
-            message: `➕ ${actor.displayName} lấy miễn phí 1 viên ${SPLENDOR_GEM_META[matchColor].nameVi} từ bàn 5×5!`,
-            visibleToSeatNos: "all",
-          },
-        ]
+        []
       );
     }
 
@@ -1243,13 +1161,7 @@ export const splendorDuelCartridge: GameCartridge<
           },
         },
         nowMs,
-        [
-          {
-            eventType: "POWER_STEAL_RESOLVED",
-            message: `🎯 ${actor.displayName} cướp 1 ${DUEL_TOKEN_META[col].nameVi} từ ${opp.displayName}!`,
-            visibleToSeatNos: "all",
-          },
-        ]
+        []
       );
     }
 
@@ -1287,13 +1199,7 @@ export const splendorDuelCartridge: GameCartridge<
           bag: [...state.bag, ...returnedToBag],
         },
         nowMs,
-        [
-          {
-            eventType: "TOKENS_DISCARDED",
-            message: `${actor.displayName} đã trả ${dropTotal} xu thừa vào túi.`,
-            visibleToSeatNos: "all",
-          },
-        ]
+        []
       );
     }
 
@@ -1339,13 +1245,7 @@ export const splendorDuelCartridge: GameCartridge<
           },
         },
         nowMs,
-        [
-          {
-            eventType: "ROYAL_CLAIMED",
-            message: `👑 ${actor.displayName} chiêu mộ ${royal.nameVi} (+${royal.points} điểm Uy Tín)!`,
-            visibleToSeatNos: "all",
-          },
-        ]
+        []
       );
     }
 
@@ -1396,13 +1296,7 @@ export const splendorDuelCartridge: GameCartridge<
             bannerVi: `📜 Dùng Đặc Quyền lấy ${DUEL_TOKEN_META[tok].shortVi}`,
           },
         },
-        events: [
-          {
-            eventType: "PRIVILEGE_USED",
-            message: `📜 ${actor.displayName} dùng 1 Cuộn Đặc Quyền lấy ${DUEL_TOKEN_META[tok].nameVi} trên bàn 5×5.`,
-            visibleToSeatNos: "all",
-          },
-        ],
+        events: [],
         phaseDeadlineMs: state.phaseDeadlineMs,
       };
     }
@@ -1437,13 +1331,7 @@ export const splendorDuelCartridge: GameCartridge<
       // Stays in TurnActionStep so player still performs their mandatory action!
       return {
         state: nextState,
-        events: [
-          {
-            eventType: "BOARD_REPLENISHED",
-            message: `🌀 ${actor.displayName} nạp ${filled.placed} viên đá quý lên bàn 5×5 theo hình xoắn ốc! ${opp.displayName} nhận 1 Cuộn Đặc Quyền.`,
-            visibleToSeatNos: "all",
-          },
-        ],
+        events: [],
         phaseDeadlineMs: state.phaseDeadlineMs,
       };
     }
@@ -1491,25 +1379,12 @@ export const splendorDuelCartridge: GameCartridge<
         },
       };
 
-      const evs: MatchEventRecord[] = [
-        {
-          eventType: "LINE_TAKEN",
-          message: `💎 ${actor.displayName} lấy ${check.tokens.length} viên thẳng hàng: ${check.tokens.map((t) => DUEL_TOKEN_META[t].nameVi).join(", ")}.`,
-          visibleToSeatNos: "all",
-        },
-      ];
-
       if (tookThreeSame || tookBothPearls) {
         const granted = grantPrivilegeScroll(nextState, oppNo);
         nextState = granted.state;
-        evs.push({
-          eventType: "OPPONENT_PRIVILEGE_AWARDED",
-          message: `📜 Vì ${actor.displayName} lấy ${tookBothPearls ? "cả 2 viên Ngọc Trai" : "3 viên cùng màu"}, ${opp.displayName} được nhận 1 Cuộn Đặc Quyền!`,
-          visibleToSeatNos: "all",
-        });
       }
 
-      return continueResolutionPipeline(nextState, nowMs, evs);
+      return continueResolutionPipeline(nextState, nowMs, []);
     }
 
     // Mandatory Action 2a: Reserve Pyramid Card + Take 1 Gold from 5x5 board
@@ -1570,13 +1445,7 @@ export const splendorDuelCartridge: GameCartridge<
           },
         },
         nowMs,
-        [
-          {
-            eventType: "CARD_RESERVED",
-            message: `🔒 ${actor.displayName} lấy 1 viên Vàng trên bàn và đặt cọc 1 thẻ Cấp ${command.tier}.`,
-            visibleToSeatNos: "all",
-          },
-        ]
+        []
       );
     }
 
@@ -1627,13 +1496,7 @@ export const splendorDuelCartridge: GameCartridge<
           },
         },
         nowMs,
-        [
-          {
-            eventType: "CARD_RESERVED_BLIND",
-            message: `🔒 ${actor.displayName} lấy 1 viên Vàng và rút úp đặt cọc 1 thẻ Cấp ${command.tier}.`,
-            visibleToSeatNos: "all",
-          },
-        ]
+        []
       );
     }
 
@@ -1737,13 +1600,7 @@ export const splendorDuelCartridge: GameCartridge<
           },
         },
         nowMs,
-        [
-          {
-            eventType: "CARD_PURCHASED",
-            message: `✨ ${actor.displayName} mua thẻ Cấp ${card.tier} (+${card.points}đ${card.crowns > 0 ? `, +${card.crowns} 👑` : ""})!`,
-            visibleToSeatNos: "all",
-          },
-        ]
+        []
       );
     }
 
@@ -1946,7 +1803,6 @@ export const splendorDuelCartridge: GameCartridge<
         nowMs,
       });
       state = res.state;
-      events.push(...res.events);
       phaseDeadlineMs = res.phaseDeadlineMs;
     }
 

@@ -865,11 +865,6 @@ function checkVictory(
       },
       nowMs
     );
-    events.push({
-      eventType: "KOT_VICTORY",
-      message: `👑 ${reason}`,
-      visibleToSeatNos: "all",
-    });
     return true;
   }
 
@@ -959,11 +954,6 @@ function applyBuzzSlotEffect(
     }
   }
 
-  events.push({
-    eventType: "KOT_BUZZ_TRIGGERED",
-    message: `✨ Token Buzz **${tileNameVi}** kích hoạt! ${actor.displayName} nhận: ${describeBuzzEffectVi(effect)}`,
-    visibleToSeatNos: "all",
-  });
 }
 
 function pullTrack(
@@ -1026,11 +1016,6 @@ function pullTrack(
         if (track === "fame") state.famePos = extra;
         else state.destructionPos = extra;
       }
-      events.push({
-        eventType: "KOT_BUZZ_TRIGGERED",
-        message: `✨ Token Buzz kích hoạt! ${actor.displayName} nhận thưởng: ${buzz.labelVi}`,
-        visibleToSeatNos: "all",
-      });
     }
   }
 
@@ -1082,11 +1067,6 @@ function beginTurnRoll(
     nowMs
   );
 
-  events.push({
-    eventType: "KOT_TURN_START",
-    message: `🎲 Lượt ${state.turnNumber}: ${actor.displayName} tung ${totalDice} xúc xắc Kaiju!`,
-    visibleToSeatNos: "all",
-  });
 }
 
 function refillMarketSlot(state: KotMatchState) {
@@ -1304,13 +1284,7 @@ export const kingOfTokyoDuelCartridge: GameCartridge<
       phaseDeadlineMs: nowMs + (config?.timers?.turnSeconds ?? 60) * 1000,
     };
 
-    const events: MatchEventRecord[] = [
-      {
-        eventType: "KOT_MATCH_STARTED",
-        message: `🦖 Đại Chiến King of Tokyo: Duel bắt đầu! ${kotSeats[0]?.displayName} hãy chọn Quái Vật Kaiju của mình trước!`,
-        visibleToSeatNos: "all",
-      },
-    ];
+    const events: MatchEventRecord[] = [];
 
     return {
       state,
@@ -1348,11 +1322,6 @@ export const kingOfTokyoDuelCartridge: GameCartridge<
         actor.maxHp = meta.maxHp;
         actor.hp = meta.maxHp;
 
-        events.push({
-          eventType: "KOT_MONSTER_PICKED",
-          message: `${meta.emoji} ${actor.displayName} đã chọn **${meta.name}** (${meta.maxHp} HP — ${meta.powerNameVi})!`,
-          visibleToSeatNos: "all",
-        });
 
         const nextUnpicked = state.seats.find((s) => s.monsterId === null);
         if (nextUnpicked) {
@@ -1404,11 +1373,6 @@ export const kingOfTokyoDuelCartridge: GameCartridge<
           },
           nowMs
         );
-        events.push({
-          eventType: "KOT_DICE_TOKEN_USED",
-          message: `🎲 ${actor.displayName} bỏ 1 Token Xúc Xắc để tung thêm 1 Xúc Xắc Trắng (${state.dice.length}/8)!`,
-          visibleToSeatNos: "all",
-        });
         break;
       }
 
@@ -1559,11 +1523,6 @@ export const kingOfTokyoDuelCartridge: GameCartridge<
         if (fameMoved > 0) parts.push(`⭐ kéo +${fameMoved}`);
         if (destMoved > 0) parts.push(`🏢 kéo +${destMoved}`);
 
-        events.push({
-          eventType: "KOT_DICE_RESOLVED",
-          message: `🎲 ${actor.displayName} chốt xúc xắc: ${parts.length > 0 ? parts.join(" • ") : "không kích hoạt hiệu ứng"}${monsterPowerMsg ? ` (${monsterPowerMsg})` : ""}`,
-          visibleToSeatNos: "all",
-        });
 
         setAnim(
           state,
@@ -1663,11 +1622,6 @@ export const kingOfTokyoDuelCartridge: GameCartridge<
           }
         }
 
-        events.push({
-          eventType: "KOT_CARD_BOUGHT",
-          message: `${card.emoji} ${actor.displayName} mua thẻ **${card.nameVi}** (${cost} ⚡) — ${card.descVi}`,
-          visibleToSeatNos: "all",
-        });
 
         setAnim(
           state,
@@ -1702,11 +1656,6 @@ export const kingOfTokyoDuelCartridge: GameCartridge<
             state.destructionPos
           );
           if (isPinned) {
-            events.push({
-              eventType: "KOT_BUZZ_PINNED",
-              message: `Token Buzz **${def.nameVi}** đang có quân cờ đứng trên nên bị khóa, không thể di chuyển!`,
-              visibleToSeatNos: "all",
-            });
           } else {
             const validSpots = getValidBuzzPlacements(
               state.placedBuzzTiles,
@@ -1719,11 +1668,6 @@ export const kingOfTokyoDuelCartridge: GameCartridge<
               );
               state.pendingBuzzTileId = card.buzzTileId;
               state.step = "PlaceBuzzStep";
-              events.push({
-                eventType: "KOT_BUZZ_PENDING",
-                message: `${actor.displayName} được ${alreadyPlaced ? "di chuyển" : "đặt"} Token Buzz **${def.nameVi}** (${def.summaryVi}) lên bàn đấu!`,
-                visibleToSeatNos: "all",
-              });
             }
           }
         }
@@ -1777,11 +1721,6 @@ export const kingOfTokyoDuelCartridge: GameCartridge<
 
         const trackLabel =
           command.track === "fame" ? "Danh Vọng" : "Phá Hủy";
-        events.push({
-          eventType: "KOT_BUZZ_PLACED",
-          message: `${actor.displayName} đã ${wasMoved ? "di chuyển" : "đặt"} Token Buzz **${def.nameVi}** lên thanh ${trackLabel}!`,
-          visibleToSeatNos: "all",
-        });
 
         setAnim(
           state,
@@ -1836,11 +1775,6 @@ export const kingOfTokyoDuelCartridge: GameCartridge<
           },
           nowMs
         );
-        events.push({
-          eventType: "KOT_MARKET_FLUSHED",
-          message: `🔄 ${actor.displayName} trả 2 ⚡ làm mới 3 Thẻ Sức Mạnh trên chợ!`,
-          visibleToSeatNos: "all",
-        });
         state.phaseDeadlineMs = makeDeadline(state, nowMs);
         break;
       }
@@ -1919,7 +1853,6 @@ export const kingOfTokyoDuelCartridge: GameCartridge<
         nowMs: nowMs + guard * 40,
       });
       state = next.state;
-      events.push(...next.events);
     }
 
     return {

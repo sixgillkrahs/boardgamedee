@@ -547,10 +547,417 @@ export function drawExplodingKittensTitle2D(
   ctx.restore();
 }
 
+interface IkCachedStaticBg {
+  key: string;
+  canvas: HTMLCanvasElement;
+}
+
+let cachedIkStaticBg: IkCachedStaticBg | null = null;
+
 /**
- * Draws the 2D tabletop arena background for Imploding Kittens,
- * matching the deep crimson radial cover texture with subtle cat-icon pattern,
- * rotating Cone of Shame direction ring, and black-hole warning aura when Imploding Kitten is face-up.
+ * Builds a crisp 96x96 seamless neoprene wallpaper motif featuring
+ * embossed Exploding Kittens silhouettes: Cat Head, Round Bomb with Fuse, Paw Print & Comic Star.
+ */
+function buildIkPlaymatMotifPattern(
+  ctx: CanvasRenderingContext2D,
+  faceUpImplodingInDeck: boolean
+): CanvasPattern | null {
+  if (typeof document === "undefined") return null;
+  const tile = document.createElement("canvas");
+  const s = 96;
+  tile.width = s;
+  tile.height = s;
+  const t = tile.getContext("2d");
+  if (!t) return null;
+
+  // Fine subtle neoprene cloth cross-weave
+  t.strokeStyle = faceUpImplodingInDeck
+    ? "rgba(255, 255, 255, 0.022)"
+    : "rgba(255, 235, 210, 0.024)";
+  t.lineWidth = 1;
+  for (let i = 0; i < s; i += 8) {
+    t.beginPath();
+    t.moveTo(0, i + 0.5);
+    t.lineTo(s, i + 0.5);
+    t.stroke();
+    t.beginPath();
+    t.moveTo(i + 0.5, 0);
+    t.lineTo(i + 0.5, s);
+    t.stroke();
+  }
+
+  const inkDark = faceUpImplodingInDeck
+    ? "rgba(8, 2, 20, 0.24)"
+    : "rgba(24, 2, 4, 0.22)";
+  const inkLight = faceUpImplodingInDeck
+    ? "rgba(216, 180, 254, 0.065)"
+    : "rgba(254, 215, 170, 0.06)";
+
+  // 1. Top-left: Cartoon Cat Head silhouette with pointy ears & tiny whiskers
+  t.save();
+  t.translate(24, 26);
+  t.rotate(-0.14);
+  t.fillStyle = inkDark;
+  t.beginPath();
+  t.arc(0, 2, 9.5, 0, Math.PI * 2);
+  t.moveTo(-8.5, -2);
+  t.lineTo(-9.5, -13);
+  t.lineTo(-1.5, -6.5);
+  t.moveTo(8.5, -2);
+  t.lineTo(9.5, -13);
+  t.lineTo(1.5, -6.5);
+  t.fill();
+  t.strokeStyle = inkLight;
+  t.lineWidth = 1.1;
+  // Tiny whiskers
+  t.beginPath();
+  t.moveTo(-11, 1);
+  t.lineTo(-16, 0);
+  t.moveTo(-11, 4);
+  t.lineTo(-15.5, 5.5);
+  t.moveTo(11, 1);
+  t.lineTo(16, 0);
+  t.moveTo(11, 4);
+  t.lineTo(15.5, 5.5);
+  t.stroke();
+  t.restore();
+
+  // 2. Bottom-right: Classic Round Bomb with curved fuse & spark
+  t.save();
+  t.translate(72, 72);
+  t.rotate(0.18);
+  t.fillStyle = inkDark;
+  t.beginPath();
+  t.arc(0, 3, 9, 0, Math.PI * 2);
+  t.fill();
+  t.fillRect(-3.2, -8, 6.4, 3.8);
+  t.strokeStyle = inkLight;
+  t.lineWidth = 1.4;
+  t.beginPath();
+  t.moveTo(0, -8);
+  t.quadraticCurveTo(3, -14, 9, -12.5);
+  t.stroke();
+  // Little 4-point spark at tip of fuse
+  t.fillStyle = inkLight;
+  t.beginPath();
+  t.moveTo(9, -16);
+  t.lineTo(10.2, -13.5);
+  t.lineTo(12.8, -12.5);
+  t.lineTo(10.2, -11.3);
+  t.lineTo(9, -8.8);
+  t.lineTo(7.8, -11.3);
+  t.lineTo(5.2, -12.5);
+  t.lineTo(7.8, -13.5);
+  t.closePath();
+  t.fill();
+  t.restore();
+
+  // 3. Top-right: Cat Paw Print
+  t.save();
+  t.translate(72, 24);
+  t.rotate(0.24);
+  t.fillStyle = inkDark;
+  t.beginPath();
+  t.ellipse(0, 4, 6.2, 4.8, 0, 0, Math.PI * 2);
+  t.fill();
+  const toes = [
+    [-6.5, -2.5],
+    [-2.4, -5.8],
+    [2.4, -5.8],
+    [6.5, -2.5],
+  ];
+  for (const [tx, ty] of toes) {
+    t.beginPath();
+    t.ellipse(tx, ty, 2.3, 3.0, 0, 0, Math.PI * 2);
+    t.fill();
+  }
+  t.restore();
+
+  // 4. Bottom-left: Comic 4-point Burst Star
+  t.save();
+  t.translate(24, 72);
+  t.fillStyle = inkLight;
+  t.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const r = i % 2 === 0 ? 7.2 : 2.6;
+    const a = (i * Math.PI) / 4;
+    const px = Math.cos(a) * r;
+    const py = Math.sin(a) * r;
+    if (i === 0) t.moveTo(px, py);
+    else t.lineTo(px, py);
+  }
+  t.closePath();
+  t.fill();
+  t.restore();
+
+  return ctx.createPattern(tile, "repeat");
+}
+
+/**
+ * Renders the static wooden table frame, stitched neoprene Exploding Kittens playmat,
+ * embossed motif wallpaper, subtle center battle-zone stadium, and overhead lighting onto an offscreen canvas.
+ * Re-renders ONLY when viewport size, arena center Y, or Imploding Kitten alert state changes -> 60 FPS!
+ */
+function getOrBuildIkStaticBg(
+  width: number,
+  height: number,
+  faceUpImplodingInDeck: boolean,
+  arenaCy: number
+): HTMLCanvasElement | null {
+  if (typeof document === "undefined") return null;
+  const rw = Math.max(1, Math.round(width));
+  const rh = Math.max(1, Math.round(height));
+  const rCy = Math.round(arenaCy);
+  const key = `${rw}x${rh}:${faceUpImplodingInDeck ? 1 : 0}:${rCy}`;
+  if (cachedIkStaticBg && cachedIkStaticBg.key === key) {
+    return cachedIkStaticBg.canvas;
+  }
+
+  const canvas = cachedIkStaticBg?.canvas ?? document.createElement("canvas");
+  canvas.width = rw;
+  canvas.height = rh;
+  const c = canvas.getContext("2d");
+  if (!c) return null;
+
+  const cx = rw * 0.5;
+  const cy = rCy;
+
+  // 1. OUTER DARK BOARD-GAME WOODEN TABLE PERIMETER
+  const woodGrad = c.createLinearGradient(0, 0, rw, rh);
+  if (faceUpImplodingInDeck) {
+    woodGrad.addColorStop(0, "#120c1f");
+    woodGrad.addColorStop(0.5, "#0b0714");
+    woodGrad.addColorStop(1, "#160d24");
+  } else {
+    woodGrad.addColorStop(0, "#24140d");
+    woodGrad.addColorStop(0.5, "#150b07");
+    woodGrad.addColorStop(1, "#22120b");
+  }
+  c.fillStyle = woodGrad;
+  c.fillRect(0, 0, rw, rh);
+
+  // Subtle horizontal woodgrain lines on outer table rim
+  c.strokeStyle = faceUpImplodingInDeck
+    ? "rgba(192, 132, 252, 0.045)"
+    : "rgba(251, 191, 36, 0.04)";
+  c.lineWidth = 1;
+  for (let y = 3; y < rh; y += 7) {
+    c.beginPath();
+    c.moveTo(0, y);
+    c.lineTo(rw, y + Math.sin(y * 0.08) * 1.5);
+    c.stroke();
+  }
+
+  // 2. BEVELED NEOPRENE PLAYMAT SURFACE
+  const pad = Math.max(6, Math.min(16, Math.round(Math.min(rw, rh) * 0.02)));
+  const matX = pad;
+  const matY = pad;
+  const matW = Math.max(40, rw - pad * 2);
+  const matH = Math.max(40, rh - pad * 2);
+  const matR = Math.max(12, Math.min(24, Math.round(Math.min(rw, rh) * 0.035)));
+
+  // Soft outer drop shadow of the thick neoprene mat on the wooden table
+  c.save();
+  c.shadowColor = "rgba(0, 0, 0, 0.72)";
+  c.shadowBlur = 16;
+  c.shadowOffsetY = 4;
+  drawRoundedRect(c, matX, matY, matW, matH, matR);
+  c.fillStyle = "#09040a";
+  c.fill();
+  c.restore();
+
+  // Clip inside playmat for radial felt, embossed wallpaper motif, arena zone & lighting
+  c.save();
+  drawRoundedRect(c, matX, matY, matW, matH, matR);
+  c.clip();
+
+  // Rich radial neoprene felt illumination centered on the arena
+  const feltGrad = c.createRadialGradient(
+    cx,
+    cy,
+    Math.min(rw, rh) * 0.04,
+    cx,
+    cy,
+    Math.max(rw, rh) * 0.76
+  );
+  if (faceUpImplodingInDeck) {
+    feltGrad.addColorStop(0, "#4c1d95");
+    feltGrad.addColorStop(0.38, "#311068");
+    feltGrad.addColorStop(0.75, "#1b0938");
+    feltGrad.addColorStop(1, "#0b0418");
+  } else {
+    feltGrad.addColorStop(0, "#9f1d24");
+    feltGrad.addColorStop(0.36, "#741118");
+    feltGrad.addColorStop(0.74, "#47080e");
+    feltGrad.addColorStop(1, "#220307");
+  }
+  c.fillStyle = feltGrad;
+  c.fillRect(matX, matY, matW, matH);
+
+  // Seamless Exploding Kittens embossed wallpaper motif (Cat, Bomb, Paw, Star)
+  const motif = buildIkPlaymatMotifPattern(c, faceUpImplodingInDeck);
+  if (motif) {
+    c.fillStyle = motif;
+    c.fillRect(matX, matY, matW, matH);
+  }
+
+  // Subtle warm top-down tabletop spotlight glow over the Draw/Discard arena
+  const spotR = Math.max(140, Math.min(rw * 0.44, rh * 0.38));
+  const spotGrad = c.createRadialGradient(cx, cy, 8, cx, cy, spotR);
+  if (faceUpImplodingInDeck) {
+    spotGrad.addColorStop(0, "rgba(216, 180, 254, 0.16)");
+    spotGrad.addColorStop(0.55, "rgba(168, 85, 247, 0.06)");
+    spotGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+  } else {
+    spotGrad.addColorStop(0, "rgba(254, 240, 138, 0.14)");
+    spotGrad.addColorStop(0.55, "rgba(251, 146, 60, 0.05)");
+    spotGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+  }
+  c.fillStyle = spotGrad;
+  c.fillRect(matX, matY, matW, matH);
+
+  // 3. CENTER BATTLE-ZONE PLAYMAT STADIUM & EMBOSSED CAT-BOMB CREST
+  const arenaRx = Math.max(96, Math.min(matW * 0.42, 340));
+  const arenaRy = Math.max(54, Math.min(matH * 0.24, 152));
+
+  // Faint darkened inner arena felt bed so cards & piles pop with crisp contrast
+  c.save();
+  c.beginPath();
+  c.ellipse(cx, cy, arenaRx, arenaRy, 0, 0, Math.PI * 2);
+  c.fillStyle = faceUpImplodingInDeck
+    ? "rgba(15, 5, 36, 0.34)"
+    : "rgba(32, 3, 7, 0.28)";
+  c.fill();
+
+  // Outer arena rim line
+  c.strokeStyle = faceUpImplodingInDeck
+    ? "rgba(216, 180, 254, 0.26)"
+    : "rgba(253, 224, 71, 0.22)";
+  c.lineWidth = 2;
+  c.stroke();
+
+  // Inner concentric fine gold/violet ring
+  c.beginPath();
+  c.ellipse(cx, cy, Math.max(20, arenaRx - 7), Math.max(16, arenaRy - 6), 0, 0, Math.PI * 2);
+  c.strokeStyle = faceUpImplodingInDeck
+    ? "rgba(192, 132, 252, 0.14)"
+    : "rgba(251, 191, 36, 0.13)";
+  c.lineWidth = 1;
+  c.stroke();
+  c.restore();
+
+  // Subtle embossed Center Crest (Pointy-eared Cat Bomb emblem watermark)
+  const crestR = Math.max(26, Math.min(arenaRy * 0.56, 58));
+  c.save();
+  c.translate(cx, cy);
+  c.fillStyle = faceUpImplodingInDeck
+    ? "rgba(216, 180, 254, 0.065)"
+    : "rgba(254, 240, 138, 0.065)";
+  c.strokeStyle = faceUpImplodingInDeck
+    ? "rgba(216, 180, 254, 0.11)"
+    : "rgba(253, 186, 116, 0.10)";
+  c.lineWidth = 2;
+  // Emblem ring
+  c.beginPath();
+  c.arc(0, 0, crestR, 0, Math.PI * 2);
+  c.stroke();
+  // Cat-ear bomb silhouette inside emblem
+  c.beginPath();
+  c.arc(0, crestR * 0.1, crestR * 0.46, 0, Math.PI * 2);
+  c.moveTo(-crestR * 0.42, -crestR * 0.08);
+  c.lineTo(-crestR * 0.46, -crestR * 0.58);
+  c.lineTo(-crestR * 0.08, -crestR * 0.30);
+  c.moveTo(crestR * 0.42, -crestR * 0.08);
+  c.lineTo(crestR * 0.46, -crestR * 0.58);
+  c.lineTo(crestR * 0.08, -crestR * 0.30);
+  c.fill();
+  // Two bright pinpoint eyes inside crest
+  c.fillStyle = faceUpImplodingInDeck
+    ? "rgba(15, 5, 36, 0.42)"
+    : "rgba(38, 4, 8, 0.36)";
+  c.beginPath();
+  c.arc(-crestR * 0.16, crestR * 0.06, crestR * 0.09, 0, Math.PI * 2);
+  c.arc(crestR * 0.16, crestR * 0.06, crestR * 0.09, 0, Math.PI * 2);
+  c.fill();
+  c.restore();
+
+  // Gentle edge vignette inside playmat for rich depth
+  const vigGrad = c.createRadialGradient(
+    cx,
+    cy,
+    Math.min(rw, rh) * 0.32,
+    cx,
+    cy,
+    Math.max(rw, rh) * 0.72
+  );
+  vigGrad.addColorStop(0, "rgba(0, 0, 0, 0)");
+  vigGrad.addColorStop(1, "rgba(5, 2, 6, 0.48)");
+  c.fillStyle = vigGrad;
+  c.fillRect(matX, matY, matW, matH);
+
+  // Stitched inner border seam around the neoprene playmat
+  const stitchInset = 7;
+  c.save();
+  drawRoundedRect(
+    c,
+    matX + stitchInset,
+    matY + stitchInset,
+    matW - stitchInset * 2,
+    matH - stitchInset * 2,
+    Math.max(8, matR - 5)
+  );
+  c.strokeStyle = faceUpImplodingInDeck
+    ? "rgba(216, 180, 254, 0.28)"
+    : "rgba(251, 191, 36, 0.26)";
+  c.lineWidth = 1.4;
+  c.setLineDash([7, 6]);
+  c.stroke();
+  c.setLineDash([]);
+  c.restore();
+
+  // Decorative brass/violet corner L-brackets inside the playmat
+  const brLen = Math.max(14, Math.min(26, Math.round(Math.min(rw, rh) * 0.032)));
+  const brOff = 13;
+  c.save();
+  c.strokeStyle = faceUpImplodingInDeck
+    ? "rgba(216, 180, 254, 0.42)"
+    : "rgba(253, 224, 71, 0.36)";
+  c.lineWidth = 2;
+  c.lineCap = "round";
+  const corners: [number, number, number, number][] = [
+    [matX + brOff, matY + brOff, 1, 1],
+    [matX + matW - brOff, matY + brOff, -1, 1],
+    [matX + brOff, matY + matH - brOff, 1, -1],
+    [matX + matW - brOff, matY + matH - brOff, -1, -1],
+  ];
+  for (const [bx, by, dx, dy] of corners) {
+    c.beginPath();
+    c.moveTo(bx + dx * brLen, by);
+    c.lineTo(bx, by);
+    c.lineTo(bx, by + dy * brLen);
+    c.stroke();
+  }
+  c.restore();
+
+  c.restore(); // End playmat clip
+
+  // Crisp outer matte piping stroke around the playmat edge
+  drawRoundedRect(c, matX, matY, matW, matH, matR);
+  c.strokeStyle = faceUpImplodingInDeck
+    ? "rgba(192, 132, 252, 0.45)"
+    : "rgba(217, 119, 6, 0.42)";
+  c.lineWidth = 2;
+  c.stroke();
+
+  cachedIkStaticBg = { key, canvas };
+  return canvas;
+}
+
+/**
+ * Draws the detailed 2D Imploding Kittens tabletop playmat background:
+ * - Offscreen-cached dark wood table frame + stitched neoprene mat + embossed Cat/Bomb/Paw motif
+ *   + central battle-zone crest (single fast drawImage blit per frame!)
+ * - Lightweight live animated Cone of Shame direction compass & gentle ambient embers/stardust.
  */
 export function drawIkBackground2D(
   ctx: CanvasRenderingContext2D,
@@ -558,82 +965,117 @@ export function drawIkBackground2D(
   height: number,
   now: number,
   direction: 1 | -1,
-  faceUpImplodingInDeck: boolean
+  faceUpImplodingInDeck: boolean,
+  arenaCenterY?: number
 ) {
   getIkLogoImage();
   const cx = width * 0.5;
-  const cy = height * 0.43;
+  const cy = arenaCenterY ?? height * 0.43;
 
-  // Deep crimson radial felt matching the uploaded cover wallpaper!
-  const bg = ctx.createRadialGradient(
-    cx,
-    cy,
-    24,
-    cx,
-    cy,
-    Math.max(width, height) * 0.78
+  const staticLayer = getOrBuildIkStaticBg(
+    width,
+    height,
+    faceUpImplodingInDeck,
+    cy
   );
-  if (faceUpImplodingInDeck) {
-    bg.addColorStop(0, "#4c1d95");
-    bg.addColorStop(0.55, "#2e1065");
-    bg.addColorStop(1, "#090414");
+  if (staticLayer) {
+    ctx.drawImage(staticLayer, 0, 0, width, height);
   } else {
-    bg.addColorStop(0, "#991b1b");
-    bg.addColorStop(0.52, "#65090d");
-    bg.addColorStop(1, "#260205");
+    ctx.fillStyle = faceUpImplodingInDeck ? "#1b0938" : "#47080e";
+    ctx.fillRect(0, 0, width, height);
   }
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, width, height);
 
-  // Subtle tiled wallpaper pattern of faint cat & bomb silhouettes (just like the uploaded crimson background!)
+  // Subtle ambient drifting embers (normal) or cosmic stardust (Imploding Face-Up alert!)
   ctx.save();
-  ctx.fillStyle = "rgba(0, 0, 0, 0.12)";
-  const tileStep = 44;
-  for (let py = 20; py < height; py += tileStep) {
-    for (let px = 20; px < width; px += tileStep) {
-      ctx.beginPath();
-      ctx.arc(px, py, 6, 0, Math.PI * 2);
-      ctx.fill();
-    }
+  const moteCount = 10;
+  for (let i = 0; i < moteCount; i++) {
+    const speed = 0.014 + (i % 4) * 0.004;
+    const prog = ((now * speed) / 100 + i * 0.17) % 1;
+    const angle = i * 0.628 + now * 0.00025 * direction;
+    const mx = faceUpImplodingInDeck
+      ? cx + Math.cos(angle) * (Math.min(width, height) * (0.18 + (i % 3) * 0.09))
+      : ((i * 157.3 + width * 0.13) % width) + Math.sin(now / 1100 + i) * 14;
+    const my = faceUpImplodingInDeck
+      ? cy + Math.sin(angle) * (Math.min(width, height) * (0.11 + (i % 3) * 0.05))
+      : height * (0.86 - prog * 0.72);
+    const alpha = faceUpImplodingInDeck
+      ? 0.22 + Math.sin(now / 520 + i) * 0.14
+      : Math.sin(prog * Math.PI) * 0.34;
+    const r = 1.4 + (i % 3) * 0.75;
+    ctx.fillStyle = faceUpImplodingInDeck
+      ? i % 2 === 0
+        ? `rgba(232, 121, 249, ${alpha})`
+        : `rgba(192, 132, 252, ${alpha})`
+      : i % 2 === 0
+        ? `rgba(254, 240, 138, ${alpha})`
+        : `rgba(251, 146, 60, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(mx, my, r, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
 
-  // Rotating Cone of Shame Direction Ring around center arena
-  const ringR = Math.min(width * 0.28, height * 0.22, 168);
-  const rotSpeed = (now / 2600) * direction;
+  // Rotating Cone of Shame Turn-Direction Compass Ring centered on the Arena
+  const ringR = Math.max(54, Math.min(width * 0.27, height * 0.21, 162));
+  const rotSpeed = (now / 2800) * direction;
 
   ctx.save();
   ctx.translate(cx, cy);
+
+  // Soft pulsing aura when Imploding Kitten is face-up in deck
+  if (faceUpImplodingInDeck) {
+    const pulse = 0.5 + 0.5 * Math.sin(now / 420);
+    ctx.strokeStyle = `rgba(232, 121, 249, ${0.14 + pulse * 0.14})`;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, 0, ringR + 5, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
   ctx.rotate(rotSpeed);
 
+  // Primary dashed direction orbit
   ctx.strokeStyle = faceUpImplodingInDeck
-    ? "rgba(216, 180, 254, 0.35)"
-    : "rgba(253, 186, 116, 0.3)";
-  ctx.lineWidth = 3;
-  ctx.setLineDash([16, 12]);
+    ? "rgba(216, 180, 254, 0.38)"
+    : "rgba(253, 186, 116, 0.30)";
+  ctx.lineWidth = 2.4;
+  ctx.setLineDash([18, 12]);
   ctx.beginPath();
   ctx.arc(0, 0, ringR, 0, Math.PI * 2);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // 4 Directional arrowheads along the ring
+  // Secondary inner fine counter-accent ring
+  ctx.strokeStyle = faceUpImplodingInDeck
+    ? "rgba(192, 132, 252, 0.2)"
+    : "rgba(254, 240, 138, 0.16)";
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([4, 10]);
+  ctx.beginPath();
+  ctx.arc(0, 0, ringR - 8, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 4 Crisp Directional Chevrons along the ring
   for (let i = 0; i < 4; i++) {
     const a = (i * Math.PI) / 2;
     ctx.save();
     ctx.rotate(a);
     ctx.translate(0, -ringR);
     ctx.fillStyle = faceUpImplodingInDeck
-      ? "rgba(216, 180, 254, 0.65)"
-      : "rgba(253, 186, 116, 0.6)";
+      ? "rgba(232, 121, 249, 0.72)"
+      : "rgba(253, 224, 71, 0.65)";
     ctx.beginPath();
     if (direction === 1) {
-      ctx.moveTo(8, 0);
-      ctx.lineTo(-5, -5);
-      ctx.lineTo(-5, 5);
+      ctx.moveTo(9, 0);
+      ctx.lineTo(-4, -5.5);
+      ctx.lineTo(-1.5, 0);
+      ctx.lineTo(-4, 5.5);
     } else {
-      ctx.moveTo(-8, 0);
-      ctx.lineTo(5, -5);
-      ctx.lineTo(5, 5);
+      ctx.moveTo(-9, 0);
+      ctx.lineTo(4, -5.5);
+      ctx.lineTo(1.5, 0);
+      ctx.lineTo(4, 5.5);
     }
     ctx.closePath();
     ctx.fill();

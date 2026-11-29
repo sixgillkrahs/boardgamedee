@@ -913,11 +913,6 @@ function startPlacementRound(
     starterRole === "pilot" ? "Cơ trưởng (Xanh)" : "Cơ phó (Cam)"
   } đặt trước. Giữ im lặng vô tuyến!`;
 
-  events.push({
-    eventType: "ROUND_ROLL",
-    message: summary,
-    visibleToSeatNos: "all",
-  });
 
   return {
     ...state,
@@ -1019,13 +1014,7 @@ function createInitialState(input: {
 
   return {
     state,
-    events: [
-      {
-        eventType: "MATCH_STARTED",
-        message: summary,
-        visibleToSeatNos: "all",
-      },
-    ],
+    events: [],
     phaseDeadlineMs: null,
   };
 }
@@ -1068,11 +1057,6 @@ function reduce(input: {
         phaseDeadlineMs: null,
       };
     }
-    events.push({
-      eventType: "PLAYER_READY",
-      message: updated.lastActionSummaryVi,
-      visibleToSeatNos: "all",
-    });
     return { state: updated, events, phaseDeadlineMs: null };
   }
 
@@ -1103,11 +1087,6 @@ function reduce(input: {
     newDice.sort((a, b) => a - b);
 
     const summary = `${actorSeat.displayName} dùng 1 token Tung Lại cho ${uniqueIndices.length} viên xúc xắc!`;
-    events.push({
-      eventType: "USE_REROLL",
-      message: summary,
-      visibleToSeatNos: "all",
-    });
 
     return {
       state: {
@@ -1285,11 +1264,6 @@ function reduce(input: {
           outcomeReasonVi: failReason,
           lastActionSummaryVi: failReason,
         };
-        events.push({
-          eventType: "CRASH_AXIS",
-          message: failReason,
-          visibleToSeatNos: "all",
-        });
         return { state: nextState, events, phaseDeadlineMs: null };
       }
     }
@@ -1333,11 +1307,6 @@ function reduce(input: {
               outcomeReasonVi: failReason,
               lastActionSummaryVi: failReason,
             };
-            events.push({
-              eventType: "CRASH_TRAFFIC",
-              message: failReason,
-              visibleToSeatNos: "all",
-            });
             return { state: nextState, events, phaseDeadlineMs: null };
           }
           nextApproachPos += 1;
@@ -1352,11 +1321,6 @@ function reduce(input: {
               outcomeReasonVi: failReason,
               lastActionSummaryVi: failReason,
             };
-            events.push({
-              eventType: "CRASH_OVERSHOOT",
-              message: failReason,
-              visibleToSeatNos: "all",
-            });
             return { state: nextState, events, phaseDeadlineMs: null };
           }
         }
@@ -1376,11 +1340,6 @@ function reduce(input: {
       lastActionSummaryVi: notes.join(" • "),
     };
 
-    events.push({
-      eventType: "DIE_PLACED",
-      message: nextState.lastActionSummaryVi,
-      visibleToSeatNos: "all",
-    });
 
     // Check if all 8 dice have been placed -> End of Round!
     const allDicePlaced = nextSeats.every((s) => s.dice.length === 0);
@@ -1399,11 +1358,6 @@ function reduce(input: {
             outcomeReasonVi: failReason,
             lastActionSummaryVi: failReason,
           };
-          events.push({
-            eventType: "CRASH_FUEL",
-            message: failReason,
-            visibleToSeatNos: "all",
-          });
           return { state: nextState, events, phaseDeadlineMs: null };
         }
       }
@@ -1418,11 +1372,6 @@ function reduce(input: {
           outcomeReasonVi: result.reasonVi,
           lastActionSummaryVi: result.reasonVi,
         };
-        events.push({
-          eventType: result.victory ? "LANDING_VICTORY" : "LANDING_DEFEAT",
-          message: result.reasonVi,
-          visibleToSeatNos: "all",
-        });
         return { state: nextState, events, phaseDeadlineMs: null };
       }
 
@@ -1444,11 +1393,6 @@ function reduce(input: {
           outcomeReasonVi: failReason,
           lastActionSummaryVi: failReason,
         };
-        events.push({
-          eventType: "CRASH_SHORT",
-          message: failReason,
-          visibleToSeatNos: "all",
-        });
         return { state: nextState, events, phaseDeadlineMs: null };
       }
 
@@ -1465,11 +1409,6 @@ function reduce(input: {
               nextAlt * 1000
             } ft.${bonusReroll ? " Nhận thêm +1 token Tung Lại!" : ""} Mở kênh thảo luận trước khi tung xúc xắc.`;
 
-      events.push({
-        eventType: "ROUND_DESCEND",
-        message: roundEndMsg,
-        visibleToSeatNos: "all",
-      });
 
       nextState = {
         ...nextState,
@@ -1696,7 +1635,6 @@ function autoActBots(input: {
         nowMs: input.nowMs,
       });
       state = res.state;
-      allEvents.push(...res.events);
       continue;
     }
 
@@ -1713,7 +1651,6 @@ function autoActBots(input: {
         nowMs: input.nowMs,
       });
       state = res.state;
-      allEvents.push(...res.events);
       continue;
     }
 

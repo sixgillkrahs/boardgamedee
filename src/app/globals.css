@@ -30,3 +30,107 @@ body {
   font-family: var(--font-game-pixel), "VT323", monospace;
   letter-spacing: 0.03em;
 }
+
+@keyframes ik-explode-rocket-in {
+  0% {
+    transform: translate3d(-118%, 0, 0) scale(0.9) skewX(-9deg);
+    opacity: 0;
+  }
+  32% {
+    transform: translate3d(20px, -2px, 0) scale(1.04) skewX(3deg);
+    opacity: 1;
+  }
+  48% {
+    transform: translate3d(-8px, 2px, 0) scale(0.99) skewX(-1.5deg);
+    opacity: 1;
+  }
+  64% {
+    transform: translate3d(5px, -1px, 0) scale(1.01) skewX(0.6deg);
+    opacity: 1;
+  }
+  80% {
+    transform: translate3d(-2px, 0, 0) scale(1) skewX(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) skewX(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes ik-explode-cat-vibe {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  25% {
+    transform: translate3d(2px, -2px, 0) rotate(1.6deg) scale(1.02);
+  }
+  50% {
+    transform: translate3d(-1.5px, 1.5px, 0) rotate(-1.2deg) scale(0.99);
+  }
+  75% {
+    transform: translate3d(1.5px, 1px, 0) rotate(1deg) scale(1.01);
+  }
+}
+
+@keyframes ik-explode-shine {
+  0% {
+    transform: translate3d(-130%, 0, 0) skewX(-24deg);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(260%, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes ik-explode-fuse {
+  0% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes ik-alert-slide-in-left {
+  0% {
+    transform: translate3d(-110%, 0, 0) scale(0.96);
+    opacity: 0;
+  }
+  65% {
+    transform: translate3d(8px, 0, 0) scale(1.01);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+.animate-ik-explode-rocket-in {
+  animation: ik-explode-rocket-in 540ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-ik-explode-cat-vibe {
+  animation: ik-explode-cat-vibe 210ms ease-in-out infinite;
+  will-change: transform;
+}
+
+.animate-ik-explode-shine {
+  animation: ik-explode-shine 640ms ease-out 120ms forwards;
+  will-change: transform, opacity;
+}
+
+.animate-ik-explode-fuse {
+  transform-origin: left center;
+  animation: ik-explode-fuse 4600ms linear forwards;
+  will-change: transform;
+}
+
+.animate-ik-alert-slide-in-left {
+  animation: ik-alert-slide-in-left 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}

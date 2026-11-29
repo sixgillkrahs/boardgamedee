@@ -491,7 +491,6 @@ export function CoupRoom({
 
         <SidebarDrawerButtons
           messagesCount={snapshot?.messages.length ?? 0}
-          eventsCount={snapshot?.events.length ?? 0}
           onOpenDrawer={onOpenDrawer}
         />
       </aside>

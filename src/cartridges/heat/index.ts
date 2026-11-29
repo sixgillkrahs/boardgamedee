@@ -881,11 +881,6 @@ function beginActiveSeatSequentialTurn(
 
     const stressSuffix =
       stressNotes.length > 0 ? ` (${stressNotes.join(", ")})` : "";
-    events.push({
-      eventType: "HEAT_REVEAL_MOVE",
-      message: `🏎️ ${seat.displayName} (Số ${seat.gear}) lật bài đạt tốc độ ${totalSpeed}${stressSuffix} — tiến lên ô #${seat.progress + 1}${seat.hasAdrenaline ? " ⚡ [Có Adrenaline cuối đoàn!]" : ""}.`,
-      visibleToSeatNos: "all",
-    });
 
     state.step = "ReactAndSlipstreamStep";
     state.phaseDeadlineMs = nowMs + state.config.timers.reactSeconds * 1000;
@@ -917,11 +912,6 @@ function completeActiveSeatTurn(
   for (const corner of crossedCorners) {
     const excess = Math.max(0, seat.turnSpeed - corner.speedLimit);
     if (excess === 0) {
-      events.push({
-        eventType: "HEAT_CORNER_CLEAN",
-        message: `🟢 ${seat.displayName} ôm gọn ${corner.nameVi} (Tốc độ ${seat.turnSpeed}/${corner.speedLimit}).`,
-        visibleToSeatNos: "all",
-      });
       continue;
     }
 
@@ -941,11 +931,6 @@ function completeActiveSeatTurn(
         },
         nowMs
       );
-      events.push({
-        eventType: "HEAT_CORNER_OVERSPEED",
-        message: `🔥 ${seat.displayName} vượt tốc qua ${corner.nameVi} (${seat.turnSpeed}/${corner.speedLimit}) — đốt ${excess} Heat từ Động cơ!`,
-        visibleToSeatNos: "all",
-      });
     } else {
       // SPIN OUT!
       spunOut = true;
@@ -986,11 +971,6 @@ function completeActiveSeatTurn(
         nowMs
       );
 
-      events.push({
-        eventType: "HEAT_SPIN_OUT",
-        message: `💥 VĂNG XE (SPIN OUT)! ${seat.displayName} quá nhiệt tại ${corner.nameVi} (Tốc độ ${seat.turnSpeed}/${corner.speedLimit}, chỉ còn ${paidAll} Heat) — lùi về trước vạch cua, về Số 1 và nhận +${penaltyStressCount} lá Áp Lực!`,
-        visibleToSeatNos: "all",
-      });
       break;
     }
   }
@@ -1005,11 +985,6 @@ function completeActiveSeatTurn(
   ) {
     const gravelHeat = seat.enginePile.pop();
     if (gravelHeat) seat.discardPile.push(gravelHeat);
-    events.push({
-      eventType: "HEAT_GRAVEL_PENALTY",
-      message: `🪨 Bẫy Sỏi Đá (Gravel)! ${seat.displayName} dừng xe trên mặt đường sỏi — tốn 1 Heat từ Động cơ.`,
-      visibleToSeatNos: "all",
-    });
   }
 
   // Check if car crossed the Finish Line at the end of its turn!
@@ -1025,11 +1000,6 @@ function completeActiveSeatTurn(
       },
       nowMs
     );
-    events.push({
-      eventType: "HEAT_FINISH_CROSSED",
-      message: `🏁 ${seat.displayName} đã cán Vạch Đích (vượt vạch +${seat.progress - finishProgress} ô)!`,
-      visibleToSeatNos: "all",
-    });
   }
 
   // Step 8: Move played cards to Discard Pile, plus any optional discardable cards from hand (never Heat or Stress!)
@@ -1056,11 +1026,6 @@ function completeActiveSeatTurn(
     }
     seat.hand = keptHand;
     if (discardedCount > 0) {
-      events.push({
-        eventType: "HEAT_OPTIONAL_DISCARD",
-        message: `🗑️ ${seat.displayName} chủ động bỏ ${discardedCount} lá bài trên tay để lọc bài mới.`,
-        visibleToSeatNos: "all",
-      });
     }
   }
 
@@ -1119,11 +1084,6 @@ function finishRoundAndCheckVictory(
     const extraSpaces = Math.max(0, champion.progress - finishProgress);
     state.winReasonVi = `🏆 ${champion.displayName} vô địch chặng đua ${track.shortNameVi} sau ${state.roundNumber} vòng lượt (vượt đích +${extraSpaces} ô)!`;
 
-    events.push({
-      eventType: "HEAT_MATCH_FINISHED",
-      message: state.winReasonVi,
-      visibleToSeatNos: "all",
-    });
     return;
   }
 
@@ -1163,11 +1123,6 @@ function checkAllPlannedAndStartSequential(
     if (diff === 2 && s.enginePile.length > 0) {
       const heatCard = s.enginePile.pop();
       if (heatCard) s.discardPile.push(heatCard);
-      events.push({
-        eventType: "HEAT_GEAR_OVERDRIVE",
-        message: `⚙️🔥 ${s.displayName} ép số từ Số ${s.gear} → Số ${s.plannedGear} (đốt 1 Heat từ Động cơ).`,
-        visibleToSeatNos: "all",
-      });
     }
     s.gear = s.plannedGear;
   }
@@ -1456,13 +1411,7 @@ export const heatCartridge: GameCartridge<
       phaseDeadlineMs: nowMs + normalizedConfig.timers.planSeconds * 1000,
     };
 
-    const events: MatchEventRecord[] = [
-      {
-        eventType: "HEAT_MATCH_STARTED",
-        message: `🏁 Xuất phát Grand Prix ${track.nameVi} (${normalizedConfig.laps} vòng • ${track.totalSpaces} ô/vòng • ${track.startingHeat} Heat trong Động cơ)! Tất cả tay đua hãy chọn Số (Gear) và đánh bài úp.`,
-        visibleToSeatNos: "all",
-      },
-    ];
+    const events: MatchEventRecord[] = [];
 
     return {
       state,
@@ -1550,11 +1499,6 @@ export const heatCartridge: GameCartridge<
         nowMs
       );
 
-      events.push({
-        eventType: "HEAT_TURN_PLANNED",
-        message: `⚙️ ${actor.displayName} đã chốt hộp số và úp bài cho Vòng ${state.roundNumber}.`,
-        visibleToSeatNos: "all",
-      });
 
       checkAllPlannedAndStartSequential(state, events, nowMs);
 
@@ -1599,11 +1543,6 @@ export const heatCartridge: GameCartridge<
           nowMs
         );
 
-        events.push({
-          eventType: "HEAT_COOLDOWN",
-          message: `❄️ ${actor.displayName} làm mát động cơ: chuyển 1 lá Heat từ tay về lại Engine (Engine: ${actor.enginePile.length} Heat).`,
-          visibleToSeatNos: "all",
-        });
         break;
       }
 
@@ -1628,11 +1567,6 @@ export const heatCartridge: GameCartridge<
           nowMs
         );
 
-        events.push({
-          eventType: "HEAT_ADRENALINE_SPEED",
-          message: `⚡ Adrenaline! ${actor.displayName} bứt tốc thêm +1 ô (Tốc độ lượt: ${actor.turnSpeed}).`,
-          visibleToSeatNos: "all",
-        });
         break;
       }
 
@@ -1670,11 +1604,6 @@ export const heatCartridge: GameCartridge<
           nowMs
         );
 
-        events.push({
-          eventType: "HEAT_BOOST",
-          message: `🚀 BOOST! ${actor.displayName} đốt 1 Heat, lật được lá Tốc Độ +${boostVal} — vọt lên ô #${actor.progress + 1} (Tổng tốc độ lượt: ${actor.turnSpeed})!`,
-          visibleToSeatNos: "all",
-        });
         break;
       }
 
@@ -1701,11 +1630,6 @@ export const heatCartridge: GameCartridge<
           nowMs
         );
 
-        events.push({
-          eventType: "HEAT_SLIPSTREAM",
-          message: `💨 NÚP GIÓ (SLIPSTREAM)! ${actor.displayName} lướt thêm +2 ô miễn phí lên ô #${actor.progress + 1} mà không tăng tốc độ qua cua!`,
-          visibleToSeatNos: "all",
-        });
         break;
       }
 
@@ -1803,7 +1727,7 @@ export const heatCartridge: GameCartridge<
         });
         result = {
           state: next.state,
-          events: [...result.events, ...next.events],
+          events: [],
           phaseDeadlineMs: next.phaseDeadlineMs,
         };
         continue;
@@ -1824,7 +1748,7 @@ export const heatCartridge: GameCartridge<
         });
         result = {
           state: next.state,
-          events: [...result.events, ...next.events],
+          events: [],
           phaseDeadlineMs: next.phaseDeadlineMs,
         };
         continue;

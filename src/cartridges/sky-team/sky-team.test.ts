@@ -346,6 +346,6 @@ describe("skyTeamCartridge", () => {
     });
 
     expect(res.state.actionSeq).toBeGreaterThan(2);
-    expect(res.events.length).toBeGreaterThan(1);
+    expect(res.events).toEqual([]);
   });
 });

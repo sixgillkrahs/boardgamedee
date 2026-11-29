@@ -86,6 +86,7 @@ export function ImplodingKittensRoom({
   snapshot,
   isLobby,
   busy,
+  soundEnabled,
   isExpanded,
   sendRoomAction,
 }: GameRoomModuleProps) {
@@ -378,6 +379,7 @@ export function ImplodingKittensRoom({
           playerView={ikView}
           selectedCardIds={selectedCardIds}
           selectedTargetSeatNo={selectedTargetSeatNo}
+          soundEnabled={soundEnabled}
           onToggleCard={handleToggleCard}
           onSelectTargetSeat={setSelectedTargetSeatNo}
           onDispatchCommand={(cmd) =>
@@ -434,9 +436,7 @@ export function ImplodingKittensRoom({
                         <span>{meta.shortVi}</span>
                         <span>{enabled ? "✓ BẬT" : "TẮT"}</span>
                       </div>
-                      <p className="text-[9.5px] text-slate-400 truncate mt-0.5">
-                        {meta.badgeVi}
-                      </p>
+                    
                     </button>
                   );
                 })}

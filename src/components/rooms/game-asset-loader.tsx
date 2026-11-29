@@ -92,6 +92,7 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
       { url: "/sprites/ik-atlas-streaking.webp", labelVi: "Bản mở rộng Streaking" },
       { url: "/sprites/ik-atlas-pokepri.webp", labelVi: "Bản mở rộng Pokepri" },
       { url: "/sprites/ik-lobby-bg.webp", labelVi: "Ảnh nền sảnh Mèo Nổ" },
+      { url: "/sprites/ik-explode-rocket-cat.webp", labelVi: "Hiệu ứng Mèo Nổ lao ra" },
       { url: "/sprites/imploding-kittens-logo.jpg", labelVi: "Biểu tượng trò chơi" },
     ],
   },

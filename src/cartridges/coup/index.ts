@@ -280,15 +280,7 @@ function advanceToNextTurn(
     };
     return {
       state: finished,
-      events: [
-        ...events,
-        {
-          eventType: "MATCH_FINISHED",
-          message: win.winReasonVi ?? "Ván đấu đã kết thúc!",
-          visibleToSeatNos: "all",
-          payload: { winnerSeatNo: win.winnerSeatNo },
-        },
-      ],
+      events: [],
       phaseDeadlineMs: null,
     };
   }
@@ -321,15 +313,7 @@ function advanceToNextTurn(
 
   return {
     state: nextState,
-    events: [
-      ...events,
-      {
-        eventType: "TURN_STARTED",
-        message: `Lượt thứ ${nextState.turnNumber}: Đến lượt của ${nextSeat?.displayName ?? ""}!`,
-        visibleToSeatNos: "all",
-        payload: { activeSeatNo: nextSeatNo, turnNumber: nextState.turnNumber },
-      },
-    ],
+    events: [],
     phaseDeadlineMs: deadline,
   };
 }
@@ -380,12 +364,6 @@ function processPendingLossesOrContinue(
         };
       });
 
-      events.push({
-        eventType: "INFLUENCE_LOST",
-        message: `${seat.displayName} mất lá bài cuối cùng: ${COUP_CHARACTER_META[lostChar].nameVi} (${headLoss.reasonVi}) và bị loại khỏi cuộc chơi!`,
-        visibleToSeatNos: "all",
-        payload: { seatNo: seat.seatNo, character: lostChar },
-      });
 
       curState = {
         ...curState,
@@ -456,11 +434,6 @@ function executeApprovedAction(
     const updatedSeats = state.seats.map((s) =>
       s.seatNo === actor.seatNo ? { ...s, coins: s.coins + 2 } : s
     );
-    events.push({
-      eventType: "FOREIGN_AID_RESOLVED",
-      message: `${actor.displayName} nhận 2 xu Viện Trợ từ Kho Bạc.`,
-      visibleToSeatNos: "all",
-    });
     return advanceToNextTurn(
       {
         ...state,
@@ -482,11 +455,6 @@ function executeApprovedAction(
     const updatedSeats = state.seats.map((s) =>
       s.seatNo === actor.seatNo ? { ...s, coins: s.coins + 3 } : s
     );
-    events.push({
-      eventType: "TAX_RESOLVED",
-      message: `Công Tước ${actor.displayName} thu thuế +3 xu từ Kho Bạc.`,
-      visibleToSeatNos: "all",
-    });
     return advanceToNextTurn(
       {
         ...state,
@@ -515,11 +483,6 @@ function executeApprovedAction(
       if (s.seatNo === target.seatNo) return { ...s, coins: s.coins - stolen };
       return s;
     });
-    events.push({
-      eventType: "STEAL_RESOLVED",
-      message: `Thuyền Trưởng ${actor.displayName} đã cướp ${stolen} xu từ ${target.displayName}!`,
-      visibleToSeatNos: "all",
-    });
     return advanceToNextTurn(
       {
         ...state,
@@ -542,11 +505,6 @@ function executeApprovedAction(
     if (!target || !target.alive) {
       return advanceToNextTurn(state, nowMs, events);
     }
-    events.push({
-      eventType: "ASSASSINATE_RESOLVED",
-      message: `Sát Thủ ${actor.displayName} ra đòn Ám Sát buộc ${target.displayName} mất 1 lá bài!`,
-      visibleToSeatNos: "all",
-    });
     const nextState: CoupMatchState = {
       ...state,
       pendingLosses: [
@@ -573,11 +531,6 @@ function executeApprovedAction(
     const pool = [...aliveChars, ...drawn];
     const deadline = nowMs + state.config.timers.exchangeSeconds * 1000;
 
-    events.push({
-      eventType: "EXCHANGE_STARTED",
-      message: `Đại Sứ ${actor.displayName} rút 2 lá bài từ Bộ bài Triều đình để chọn đổi bài...`,
-      visibleToSeatNos: "all",
-    });
 
     return {
       state: {
@@ -741,13 +694,7 @@ export const coupCartridge: GameCartridge<
 
     return {
       state,
-      events: [
-        {
-          eventType: "MATCH_STARTED",
-          message: `Ván đấu Coup: Đảo Chính bắt đầu! Mỗi người chơi nhận 2 lá bài Nhân vật và 2 xu vàng. Lượt đầu tiên thuộc về ${matchSeats[0].displayName}.`,
-          visibleToSeatNos: "all",
-        },
-      ],
+      events: [],
       phaseDeadlineMs: deadline,
     };
   },
@@ -798,13 +745,7 @@ export const coupCartridge: GameCartridge<
             },
           },
           nowMs,
-          [
-            {
-              eventType: "ACTION_INCOME",
-              message: `${actor.displayName} chọn Thu Nhập (+1 xu).`,
-              visibleToSeatNos: "all",
-            },
-          ]
+          []
         );
       }
 
@@ -841,13 +782,7 @@ export const coupCartridge: GameCartridge<
           ],
           afterLossContinuation: "NEXT_TURN",
         };
-        return processPendingLossesOrContinue(nextState, nowMs, [
-          {
-            eventType: "ACTION_COUP",
-            message: `⚡ ${actor.displayName} chi 7 xu phát động ĐẢO CHÍNH nhắm vào ${target.displayName}!`,
-            visibleToSeatNos: "all",
-          },
-        ]);
+        return processPendingLossesOrContinue(nextState, nowMs, []);
       }
 
       // Actions that open ReactionWindowStep: FOREIGN_AID, TAX, ASSASSINATE, STEAL, EXCHANGE
@@ -904,13 +839,7 @@ export const coupCartridge: GameCartridge<
 
       return {
         state: nextState,
-        events: [
-          {
-            eventType: "ACTION_DECLARED",
-            message: `📢 ${actor.displayName} thực hiện ${ACTION_LABEL_VI[actionType]}${targetPart}${claimPart}. Đang chờ phản ứng (Bắt bài / Chặn)...`,
-            visibleToSeatNos: "all",
-          },
-        ],
+        events: [],
         phaseDeadlineMs: deadline,
       };
     }
@@ -981,13 +910,7 @@ export const coupCartridge: GameCartridge<
             afterLossContinuation: "EXECUTE_ACTION",
           };
 
-          return processPendingLossesOrContinue(afterTruth, nowMs, [
-            {
-              eventType: "CHALLENGE_FAILED",
-              message: banner,
-              visibleToSeatNos: "all",
-            },
-          ]);
+          return processPendingLossesOrContinue(afterTruth, nowMs, []);
         } else {
           // Actor BLUFFED! Refund 3 coins if ASSASSINATE was bluffed and caught immediately
           const refundedSeats =
@@ -1015,13 +938,7 @@ export const coupCartridge: GameCartridge<
             afterLossContinuation: "NEXT_TURN",
           };
 
-          return processPendingLossesOrContinue(afterBluffCaught, nowMs, [
-            {
-              eventType: "CHALLENGE_SUCCEEDED",
-              message: banner,
-              visibleToSeatNos: "all",
-            },
-          ]);
+          return processPendingLossesOrContinue(afterBluffCaught, nowMs, []);
         }
       }
 
@@ -1066,13 +983,7 @@ export const coupCartridge: GameCartridge<
 
         return {
           state: nextState,
-          events: [
-            {
-              eventType: "BLOCK_DECLARED",
-              message: `🛡️ ${actor.displayName} tuyên bố có ${COUP_CHARACTER_META[blockChar].nameVi} để CHẶN ${actionActor.displayName}! Ai muốn Bắt bài cú chặn này?`,
-              visibleToSeatNos: "all",
-            },
-          ],
+          events: [],
           phaseDeadlineMs: deadline,
         };
       }
@@ -1115,13 +1026,7 @@ export const coupCartridge: GameCartridge<
               lastChallengeBannerVi: msg,
             },
             nowMs,
-            [
-              {
-                eventType: "BLOCK_SUCCEEDED",
-                message: msg,
-                visibleToSeatNos: "all",
-              },
-            ]
+            []
           );
         }
 
@@ -1161,13 +1066,7 @@ export const coupCartridge: GameCartridge<
             afterLossContinuation: "NEXT_TURN",
           };
 
-          return processPendingLossesOrContinue(afterTruth, nowMs, [
-            {
-              eventType: "BLOCK_CHALLENGE_FAILED",
-              message: banner,
-              visibleToSeatNos: "all",
-            },
-          ]);
+          return processPendingLossesOrContinue(afterTruth, nowMs, []);
         } else {
           // Blocker BLUFFED! Blocker loses 1 Influence AND the original action still executes!
           const banner = `💥 ${actor.displayName} LẬT TẨY CÚ CHẶN THÀNH CÔNG! ${blocker.displayName} nói dối có ${COUP_CHARACTER_META[claimed].nameVi}! ${blocker.displayName} mất 1 lá bài và đòn của ${actionActor.displayName} vẫn giáng xuống!`;
@@ -1185,13 +1084,7 @@ export const coupCartridge: GameCartridge<
             afterLossContinuation: "EXECUTE_ACTION",
           };
 
-          return processPendingLossesOrContinue(afterBluffBlock, nowMs, [
-            {
-              eventType: "BLOCK_CHALLENGE_SUCCEEDED",
-              message: banner,
-              visibleToSeatNos: "all",
-            },
-          ]);
+          return processPendingLossesOrContinue(afterBluffBlock, nowMs, []);
         }
       }
     }
@@ -1230,14 +1123,7 @@ export const coupCartridge: GameCartridge<
         pendingLosses: restLosses,
       };
 
-      return processPendingLossesOrContinue(nextState, nowMs, [
-        {
-          eventType: "INFLUENCE_LOST",
-          message: `💔 ${actor.displayName} đã lật bỏ lá ${COUP_CHARACTER_META[targetCard.character].nameVi} (${currentLoss.reasonVi}).`,
-          visibleToSeatNos: "all",
-          payload: { seatNo: actorSeatNo, character: targetCard.character },
-        },
-      ]);
+      return processPendingLossesOrContinue(nextState, nowMs, []);
     }
 
     // 5. ExchangePickStep: Ambassador chooses which cards from exchangePool to keep
@@ -1288,13 +1174,7 @@ export const coupCartridge: GameCartridge<
           },
         },
         nowMs,
-        [
-          {
-            eventType: "EXCHANGE_COMPLETED",
-            message: `🔄 Đại Sứ ${actor.displayName} đã hoàn tất đổi bài với Bộ bài Triều đình.`,
-            visibleToSeatNos: "all",
-          },
-        ]
+        []
       );
     }
 
@@ -1305,12 +1185,6 @@ export const coupCartridge: GameCartridge<
     if (state.step === "Finished") {
       return { state, events: [], phaseDeadlineMs: null };
     }
-
-    const timeoutEvent: MatchEventRecord = {
-      eventType: "PHASE_TIMEOUT",
-      message: "Hết thời gian đếm ngược, hệ thống tự động xử lý bước hiện tại.",
-      visibleToSeatNos: "all",
-    };
 
     if (state.step === "TurnActionStep") {
       const actor = state.seats.find((s) => s.seatNo === state.activeSeatNo);
@@ -1340,24 +1214,17 @@ export const coupCartridge: GameCartridge<
     }
 
     if (state.step === "ReactionWindowStep") {
-      return executeApprovedAction(state, nowMs, [timeoutEvent]);
+      return executeApprovedAction(state, nowMs, []);
     }
 
     if (state.step === "BlockChallengeStep") {
-      return advanceToNextTurn(state, nowMs, [
-        timeoutEvent,
-        {
-          eventType: "BLOCK_SUCCEEDED",
-          message: "Hết thời gian bắt bài! Cú chặn đã thành công.",
-          visibleToSeatNos: "all",
-        },
-      ]);
+      return advanceToNextTurn(state, nowMs, []);
     }
 
     if (state.step === "LoseInfluenceStep") {
       const currentLoss = state.pendingLosses[0];
       if (!currentLoss) {
-        return advanceToNextTurn(state, nowMs, [timeoutEvent]);
+        return advanceToNextTurn(state, nowMs, []);
       }
       const seat = state.seats.find((s) => s.seatNo === currentLoss.seatNo);
       const firstAliveIdx =
@@ -1452,7 +1319,6 @@ export const coupCartridge: GameCartridge<
           nowMs,
         });
         state = res.state;
-        events.push(...res.events);
         phaseDeadlineMs = res.phaseDeadlineMs;
         acted = true;
       } else if (state.step === "ReactionWindowStep" && state.pendingAction) {
@@ -1478,7 +1344,6 @@ export const coupCartridge: GameCartridge<
               nowMs,
             });
             state = res.state;
-            events.push(...res.events);
             phaseDeadlineMs = res.phaseDeadlineMs;
             acted = true;
           } else if (
@@ -1502,7 +1367,6 @@ export const coupCartridge: GameCartridge<
               nowMs,
             });
             state = res.state;
-            events.push(...res.events);
             phaseDeadlineMs = res.phaseDeadlineMs;
             acted = true;
           } else {
@@ -1513,7 +1377,6 @@ export const coupCartridge: GameCartridge<
               nowMs,
             });
             state = res.state;
-            events.push(...res.events);
             phaseDeadlineMs = res.phaseDeadlineMs;
             acted = true;
           }
@@ -1534,7 +1397,6 @@ export const coupCartridge: GameCartridge<
             nowMs,
           });
           state = res.state;
-          events.push(...res.events);
           phaseDeadlineMs = res.phaseDeadlineMs;
           acted = true;
         }
@@ -1553,7 +1415,6 @@ export const coupCartridge: GameCartridge<
             nowMs,
           });
           state = res.state;
-          events.push(...res.events);
           phaseDeadlineMs = res.phaseDeadlineMs;
           acted = true;
         }
@@ -1571,7 +1432,6 @@ export const coupCartridge: GameCartridge<
           nowMs,
         });
         state = res.state;
-        events.push(...res.events);
         phaseDeadlineMs = res.phaseDeadlineMs;
         acted = true;
       }

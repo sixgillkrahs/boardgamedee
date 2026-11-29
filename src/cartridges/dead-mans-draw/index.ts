@@ -444,11 +444,6 @@ function finalizeMatchIfDeckEmpty(
       ? `🏆 Hòa kho báu! ${winnerNames} cùng đạt ${top.score} điểm.`
       : `🏴‍☠️ ${winnerNames} chiến thắng với kho báu ${top.score} điểm (${top.cardCount} lá)!`;
 
-  events.push({
-    eventType: "DMD_MATCH_FINISHED",
-    message: state.winReasonVi,
-    visibleToSeatNos: "all",
-  });
 
   return true;
 }
@@ -506,11 +501,6 @@ function bankCardsIntoSeat(
     const summary = bonusCards
       .map((c) => `${DMD_SUIT_META[c.suit].emoji}${c.value}`)
       .join(" ");
-    events.push({
-      eventType: "DMD_CHEST_KEY_BONUS",
-      message: `🗝️🧰 Combo Chìa Khóa + Rương Báu! ${seat.displayName} mở Mộ bài nhận thêm ${bonusCount} lá kho báu: ${summary}`,
-      visibleToSeatNos: "all",
-    });
     setAnim(
       state,
       {
@@ -583,14 +573,6 @@ function resolveCardPlayedIntoArea(
       nowMs
     );
 
-    events.push({
-      eventType: "DMD_BUST",
-      message:
-        protectedCards.length > 0
-          ? `💥 CHÁY BÀI! ${actor.displayName} trùng lá ${meta.emoji} ${meta.nameVi} ${card.value} — mất ${lostCards.length} lá, nhưng ⚓ Mỏ Neo kịp cứu ${protectedCards.length} lá về kho!`
-          : `💥 CHÁY BÀI! ${actor.displayName} trùng lá ${meta.emoji} ${meta.nameVi} ${card.value} — toàn bộ ${lostCards.length} lá trên bàn rơi xuống Mộ bài!`,
-      visibleToSeatNos: "all",
-    });
 
     advanceTurn(state, events, nowMs);
     return;
@@ -636,11 +618,6 @@ function resolveCardPlayedIntoArea(
         nowMs
       );
       if (mustDraw > 0) {
-        events.push({
-          eventType: "DMD_KRAKEN",
-          message: `🐙 Kraken trỗi dậy! ${actor.displayName} bắt buộc rút tiếp ${state.forcedDrawsRemaining} lá!`,
-          visibleToSeatNos: "all",
-        });
       }
       break;
     }
@@ -657,11 +634,6 @@ function resolveCardPlayedIntoArea(
           },
           nowMs
         );
-        events.push({
-          eventType: "DMD_ORACLE",
-          message: `🔮 ${actor.displayName} dùng Tiên Tri soi bí mật lá tiếp theo của Bộ bài rút.`,
-          visibleToSeatNos: "all",
-        });
       }
       state.step = "DrawOrBankStep";
       break;
@@ -671,11 +643,6 @@ function resolveCardPlayedIntoArea(
       if (hasAnyOpponentBankCards(state, actor.seatNo)) {
         state.step = "CannonTargetStep";
       } else {
-        events.push({
-          eventType: "DMD_ABILITY_SKIP",
-          message: `💣 Đại Bác không có mục tiêu vì kho báu đối thủ đang trống.`,
-          visibleToSeatNos: "all",
-        });
         state.step = "DrawOrBankStep";
       }
       break;
@@ -685,11 +652,6 @@ function resolveCardPlayedIntoArea(
       if (hasAnyOpponentBankCards(state, actor.seatNo)) {
         state.step = "SwordTargetStep";
       } else {
-        events.push({
-          eventType: "DMD_ABILITY_SKIP",
-          message: `⚔️ Kiếm Hải Tặc không có mục tiêu vì kho báu đối thủ đang trống.`,
-          visibleToSeatNos: "all",
-        });
         state.step = "DrawOrBankStep";
       }
       break;
@@ -699,11 +661,6 @@ function resolveCardPlayedIntoArea(
       if (countBankCards(actor.bank) > 0) {
         state.step = "HookPickStep";
       } else {
-        events.push({
-          eventType: "DMD_ABILITY_SKIP",
-          message: `🪝 Móc Sắt không kéo được gì vì kho báu của ${actor.displayName} đang trống.`,
-          visibleToSeatNos: "all",
-        });
         state.step = "DrawOrBankStep";
       }
       break;
@@ -721,11 +678,6 @@ function resolveCardPlayedIntoArea(
         state.mapChoices = choices;
         state.step = "MapPickStep";
       } else {
-        events.push({
-          eventType: "DMD_ABILITY_SKIP",
-          message: `🗺️ Bản Đồ không tìm thấy lá nào vì Mộ bài đang trống.`,
-          visibleToSeatNos: "all",
-        });
         state.step = "DrawOrBankStep";
       }
       break;
@@ -951,13 +903,7 @@ export const deadMansDrawCartridge: GameCartridge<
       phaseDeadlineMs: nowMs + (config?.timers?.turnSeconds ?? 45) * 1000,
     };
 
-    const events: MatchEventRecord[] = [
-      {
-        eventType: "DMD_MATCH_STARTED",
-        message: `🏴‍☠️ Cuộc săn kho báu Dead Man's Draw bắt đầu! 50 lá trên Bộ bài rút, 10 lá thấp nhất đặt sẵn vào Mộ bài. Lượt của ${dmdSeats[0]?.displayName}.`,
-        visibleToSeatNos: "all",
-      },
-    ];
+    const events: MatchEventRecord[] = [];
 
     return {
       state,
@@ -995,11 +941,6 @@ export const deadMansDrawCartridge: GameCartridge<
         }
 
         const meta = DMD_SUIT_META[drawn.suit];
-        events.push({
-          eventType: "DMD_DRAW",
-          message: `🃏 ${actor.displayName} rút lá ${meta.emoji} ${meta.nameVi} (${drawn.value}).`,
-          visibleToSeatNos: "all",
-        });
 
         resolveCardPlayedIntoArea(state, drawn, "DRAW", events, nowMs);
         break;
@@ -1043,11 +984,6 @@ export const deadMansDrawCartridge: GameCartridge<
           );
         }
 
-        events.push({
-          eventType: "DMD_BANK",
-          message: `💰 ${actor.displayName} dừng đúng lúc, thu ${collectedCount} lá vào kho báu (${collectedSummary}). Tổng điểm: ${computeBankScore(actor.bank)}!`,
-          visibleToSeatNos: "all",
-        });
 
         advanceTurn(state, events, nowMs);
         break;
@@ -1080,11 +1016,6 @@ export const deadMansDrawCartridge: GameCartridge<
         );
 
         const meta = DMD_SUIT_META[destroyed.suit];
-        events.push({
-          eventType: "DMD_CANNON_HIT",
-          message: `💣 BÙM! ${actor.displayName} bắn nát lá ${meta.emoji} ${meta.nameVi} (${destroyed.value}) của ${target.displayName} xuống Mộ bài!`,
-          visibleToSeatNos: "all",
-        });
 
         state.step = "DrawOrBankStep";
         if (state.drawPile.length === 0) {
@@ -1109,11 +1040,6 @@ export const deadMansDrawCartridge: GameCartridge<
         }
         const stolen = stack.pop()!;
         const meta = DMD_SUIT_META[stolen.suit];
-        events.push({
-          eventType: "DMD_SWORD_STEAL",
-          message: `⚔️ ${actor.displayName} cướp lá ${meta.emoji} ${meta.nameVi} (${stolen.value}) từ kho báu của ${target.displayName}!`,
-          visibleToSeatNos: "all",
-        });
 
         resolveCardPlayedIntoArea(
           state,
@@ -1136,11 +1062,6 @@ export const deadMansDrawCartridge: GameCartridge<
         }
         const hooked = stack.pop()!;
         const meta = DMD_SUIT_META[hooked.suit];
-        events.push({
-          eventType: "DMD_HOOK_PLAY",
-          message: `🪝 ${actor.displayName} dùng Móc Sắt kéo lá ${meta.emoji} ${meta.nameVi} (${hooked.value}) từ kho báu ra bàn!`,
-          visibleToSeatNos: "all",
-        });
 
         resolveCardPlayedIntoArea(state, hooked, "HOOK", events, nowMs);
         break;
@@ -1162,11 +1083,6 @@ export const deadMansDrawCartridge: GameCartridge<
         state.mapChoices = [];
 
         const meta = DMD_SUIT_META[picked.suit];
-        events.push({
-          eventType: "DMD_MAP_PICK",
-          message: `🗺️ ${actor.displayName} dùng Bản Đồ đào được lá ${meta.emoji} ${meta.nameVi} (${picked.value}) từ Mộ bài!`,
-          visibleToSeatNos: "all",
-        });
 
         resolveCardPlayedIntoArea(state, picked, "MAP", events, nowMs);
         break;
@@ -1213,7 +1129,6 @@ export const deadMansDrawCartridge: GameCartridge<
         nowMs: nowMs + guard * 50,
       });
       state = next.state;
-      events.push(...next.events);
     }
 
     return {

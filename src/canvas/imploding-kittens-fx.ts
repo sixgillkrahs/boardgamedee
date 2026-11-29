@@ -115,6 +115,15 @@ export interface ReverseSwirlFx {
   durationMs: number;
 }
 
+export interface ComicBlastFx {
+  kind: "explode" | "implode" | "black_hole" | "defuse_alert";
+  x: number;
+  y: number;
+  maxRadius: number;
+  startMs: number;
+  durationMs: number;
+}
+
 export interface FavorCatPawFx {
   actorSeatNo: number;
   fromBottom: boolean;
@@ -131,6 +140,7 @@ export class ImplodingKittensFxEngine {
   particles: IkParticle[] = [];
   flyingCards: FlyingIkCardFx[] = [];
   rings: ShockwaveRingFx[] = [];
+  blasts: ComicBlastFx[] = [];
   beams: BeamFx[] = [];
   activeFavorPaw: FavorCatPawFx | null = null;
   stamps: ComicStampFx[] = [];
@@ -191,6 +201,24 @@ export class ImplodingKittensFxEngine {
       endR,
       color,
       lineWidth,
+      startMs: nowMs,
+      durationMs,
+    });
+  }
+
+  spawnBlast(
+    nowMs: number,
+    kind: ComicBlastFx["kind"],
+    x: number,
+    y: number,
+    maxRadius = 155,
+    durationMs = 950
+  ) {
+    this.blasts.push({
+      kind,
+      x,
+      y,
+      maxRadius,
       startMs: nowMs,
       durationMs,
     });
@@ -365,6 +393,33 @@ export class ImplodingKittensFxEngine {
     }
   }
 
+  spawnLeftBlastStream(
+    y: number,
+    palette = ["#fef08a", "#fb923c", "#ef4444", "#ffffff"],
+    count = 28
+  ) {
+    for (let i = 0; i < count; i++) {
+      const spreadY = (Math.random() - 0.5) * 66;
+      const vx = 260 + Math.random() * 440;
+      const vy = (Math.random() - 0.5) * 95;
+      const isSpark = i % 2 === 0;
+      this.particles.push({
+        kind: isSpark ? "spark" : "fire",
+        x: -10 + Math.random() * 28,
+        y: y + spreadY,
+        vx,
+        vy,
+        radius: isSpark ? 2.4 + Math.random() * 2.6 : 5 + Math.random() * 6,
+        growRate: isSpark ? -1.4 : 4,
+        color: palette[i % palette.length],
+        rot: Math.atan2(vy, vx),
+        vrot: (Math.random() - 0.5) * 5,
+        life: 0.48 + Math.random() * 0.44,
+        maxLife: 0.92,
+      });
+    }
+  }
+
   spawnBlackHoleImplosion(x: number, y: number, count = 65) {
     const palette = ["#f0abfc", "#c084fc", "#a855f7", "#6b21a8", "#ffffff"];
     for (let i = 0; i < count; i++) {
@@ -471,12 +526,59 @@ export class ImplodingKittensFxEngine {
 
     switch (anim.kind) {
       case "EXPLODE_DEATH": {
-        this.triggerShake(nowMs, 18, 680);
-        this.spawnFlash(nowMs, "#fb923c", 0.55, 480);
-        this.spawnExplosion(actorPos.x, actorPos.y, 72);
-        this.spawnExplosion(anchors.center.x, anchors.center.y, 44);
-        this.spawnRing(nowMs, actorPos.x, actorPos.y, 16, 220, "#ef4444", 6, 650);
-        this.spawnRing(nowMs + 80, actorPos.x, actorPos.y, 12, 165, "#fde047", 4, 540);
+        // Dramatic 2-beat comic detonation + left-edge rocket-cat ember stream
+        this.triggerShake(nowMs, 24, 900);
+        this.spawnFlash(nowMs, "#ef4444", 0.52, 260);
+        this.spawnFlash(nowMs + 240, "#fb923c", 0.62, 520);
+        this.spawnBlast(nowMs + 180, "explode", anchors.center.x, anchors.center.y, 175, 1080);
+        this.spawnBlast(nowMs + 260, "explode", actorPos.x, actorPos.y, 145, 980);
+        this.spawnExplosion(actorPos.x, actorPos.y, 88);
+        this.spawnExplosion(anchors.center.x, anchors.center.y, 64);
+        this.spawnLeftBlastStream(
+          Math.max(82, Math.min(130, anchors.height * 0.19)),
+          ["#fef08a", "#fb923c", "#ef4444", "#ffffff"],
+          32
+        );
+        this.spawnRing(nowMs + 120, actorPos.x, actorPos.y, 18, 250, "#ffffff", 7, 680);
+        this.spawnRing(nowMs + 200, actorPos.x, actorPos.y, 16, 220, "#ef4444", 6, 720);
+        this.spawnRing(nowMs + 280, anchors.center.x, anchors.center.y, 16, 240, "#fde047", 5, 680);
+        if (anim.card) {
+          this.spawnFlyingCard({
+            card: anim.card,
+            fromX: drawCenter.x,
+            fromY: drawCenter.y,
+            ctrlX: anchors.center.x,
+            ctrlY: anchors.center.y - 82,
+            toX: actorPos.x,
+            toY: actorPos.y,
+            w: cardW,
+            h: cardH,
+            startMs: nowMs,
+            durationMs: 680,
+            startRot: -0.25,
+            endRot: 0.18,
+            peakScale: 1.72,
+            flip3D: true,
+            glowColor: "#ef4444",
+          });
+        }
+        break;
+      }
+
+      case "IMPLODE_DEATH": {
+        this.triggerShake(nowMs, 24, 920);
+        this.spawnFlash(nowMs, "#a855f7", 0.6, 620);
+        this.spawnBlast(nowMs + 80, "implode", anchors.center.x, anchors.center.y, 170, 1150);
+        this.spawnBlast(nowMs + 160, "implode", actorPos.x, actorPos.y, 150, 1080);
+        this.spawnBlackHoleImplosion(actorPos.x, actorPos.y, 92);
+        this.spawnBlackHoleImplosion(anchors.center.x, anchors.center.y, 48);
+        this.spawnLeftBlastStream(
+          Math.max(82, Math.min(130, anchors.height * 0.19)),
+          ["#f0abfc", "#c084fc", "#fb923c", "#ffffff"],
+          30
+        );
+        this.spawnRing(nowMs, actorPos.x, actorPos.y, 260, 8, "#f0abfc", 6.5, 760);
+        this.spawnRing(nowMs + 130, actorPos.x, actorPos.y, 200, 6, "#a855f7", 5, 680);
         if (anim.card) {
           this.spawnFlyingCard({
             card: anim.card,
@@ -489,85 +591,132 @@ export class ImplodingKittensFxEngine {
             w: cardW,
             h: cardH,
             startMs: nowMs,
-            durationMs: 520,
-            startRot: -0.25,
-            endRot: 0.14,
-            peakScale: 1.45,
-            flip3D: true,
-            glowColor: "#ef4444",
+            durationMs: 680,
+            startRot: 0,
+            endRot: Math.PI * 0.65,
+            peakScale: 1.65,
+            glowColor: "#c084fc",
           });
         }
-        this.spawnStamp(
-          nowMs,
-          "BÙM! MÈO NỔ!",
-          "#fca5a5",
-          anchors.center.x,
-          anchors.center.y - 36,
-          {
-            subtitle: anim.messageVi ?? "Không có Tháo Ngòi — Đã bay màu!",
-            bgHex: "rgba(69, 10, 10, 0.95)",
-            durationMs: 2000,
-          }
-        );
         break;
       }
 
-      case "IMPLODE_DEATH": {
-        this.triggerShake(nowMs, 20, 760);
-        this.spawnFlash(nowMs, "#a855f7", 0.58, 560);
-        this.spawnBlackHoleImplosion(actorPos.x, actorPos.y, 80);
-        this.spawnRing(nowMs, actorPos.x, actorPos.y, 240, 8, "#d8b4fe", 6, 680);
-        this.spawnRing(nowMs + 110, actorPos.x, actorPos.y, 180, 6, "#a855f7", 4, 560);
+      case "BLACK_HOLE": {
+        this.triggerShake(nowMs, 16, 680);
+        this.spawnFlash(nowMs, "#6366f1", 0.45, 500);
+        this.spawnBlast(nowMs, "black_hole", drawCenter.x, drawCenter.y, 160, 1080);
+        this.spawnBlackHoleImplosion(drawCenter.x, drawCenter.y, 75);
+        this.spawnRing(nowMs, drawCenter.x, drawCenter.y, 220, 12, "#818cf8", 5, 700);
+        this.spawnRing(nowMs + 110, actorPos.x, actorPos.y, 14, 165, "#a5b4fc", 4, 620);
+        this.shuffleRiffle = { startMs: nowMs + 280, durationMs: 760 };
+        // Visual card-backs sucked from victim's seat back into the Draw Pile!
+        for (let k = 0; k < 4; k++) {
+          this.spawnFlyingCard({
+            card: null,
+            fromX: actorPos.x + (k - 1.5) * 20,
+            fromY: actorPos.y,
+            ctrlX: anchors.center.x + (k - 1.5) * 35,
+            ctrlY: anchors.center.y - 60,
+            toX: drawCenter.x,
+            toY: drawCenter.y,
+            w: Math.round(cardW * 0.72),
+            h: Math.round(cardH * 0.72),
+            startMs: nowMs + k * 70,
+            durationMs: 480,
+            startRot: (k - 1.5) * 0.25,
+            endRot: Math.PI * 0.8,
+            peakScale: 1.05,
+            glowColor: "#818cf8",
+          });
+        }
         if (anim.card) {
           this.spawnFlyingCard({
             card: anim.card,
             fromX: drawCenter.x,
             fromY: drawCenter.y,
             ctrlX: anchors.center.x,
-            ctrlY: anchors.center.y - 70,
-            toX: actorPos.x,
-            toY: actorPos.y,
+            ctrlY: anchors.center.y - 72,
+            toX: discardCenter.x,
+            toY: discardCenter.y,
             w: cardW,
             h: cardH,
             startMs: nowMs,
-            durationMs: 540,
-            startRot: 0,
-            endRot: Math.PI * 0.5,
-            peakScale: 1.42,
-            glowColor: "#c084fc",
+            durationMs: 560,
+            startRot: -0.15,
+            endRot: 0.08,
+            peakScale: 1.5,
+            glowColor: "#6366f1",
           });
         }
         this.spawnStamp(
-          nowMs,
-          "SẬP HỐ ĐEN!",
-          "#e879f9",
+          nowMs + 100,
+          "HỐ ĐEN VŨ TRỤ!",
+          "#a5b4fc",
           anchors.center.x,
           anchors.center.y - 36,
           {
-            subtitle: "Mèo Hố Đen Lật Ngửa — Không thể Defuse!",
-            bgHex: "rgba(59, 7, 100, 0.96)",
-            durationMs: 2100,
+            subtitle:
+              anim.messageVi ?? "Toàn bộ bài trên tay bị hút vào Bộ bài rút!",
+            bgHex: "rgba(30, 27, 75, 0.96)",
+            durationMs: 2250,
           }
         );
         break;
       }
 
       case "IMPLODING_FACEUP": {
-        this.triggerShake(nowMs, 11, 460);
-        this.spawnFlash(nowMs, "#c084fc", 0.35, 420);
-        this.spawnBlackHoleImplosion(drawCenter.x, drawCenter.y, 52);
-        this.spawnRing(nowMs, drawCenter.x, drawCenter.y, 175, 16, "#e879f9", 4.5, 620);
-        this.spawnRing(nowMs + 90, drawCenter.x, drawCenter.y, 20, 170, "#a855f7", 3.5, 580);
+        const isBlackHole = anim.card?.type === "black_hole";
+        const accent = isBlackHole ? "#a5b4fc" : "#f0abfc";
+        const ringColor = isBlackHole ? "#6366f1" : "#a855f7";
+        this.triggerShake(nowMs, 12, 480);
+        this.spawnFlash(nowMs, ringColor, 0.36, 440);
+        this.spawnBlast(
+          nowMs,
+          isBlackHole ? "black_hole" : "implode",
+          drawCenter.x,
+          drawCenter.y,
+          135,
+          860
+        );
+        this.spawnBlackHoleImplosion(drawCenter.x, drawCenter.y, 56);
+        this.spawnRing(nowMs, drawCenter.x, drawCenter.y, 180, 16, accent, 4.5, 640);
+        this.spawnRing(nowMs + 95, drawCenter.x, drawCenter.y, 20, 175, ringColor, 3.5, 580);
+        if (anim.card) {
+          this.spawnFlyingCard({
+            card: anim.card,
+            fromX: drawCenter.x,
+            fromY: drawCenter.y,
+            ctrlX: anchors.center.x,
+            ctrlY: anchors.center.y - 84,
+            toX: drawCenter.x,
+            toY: drawCenter.y,
+            w: cardW,
+            h: cardH,
+            startMs: nowMs,
+            durationMs: 740,
+            startRot: -0.2,
+            endRot: 0.05,
+            peakScale: 1.56,
+            flip3D: true,
+            glowColor: accent,
+          });
+        }
         this.spawnStamp(
           nowMs,
-          "MÈO HỐ ĐEN LẬT NGỬA!",
-          "#f0abfc",
+          isBlackHole ? "HỐ ĐEN LẬT NGỬA!" : "MÈO HỐ ĐEN LẬT NGỬA!",
+          accent,
           anchors.center.x,
           anchors.center.y - 34,
           {
-            subtitle: "Cẩn thận! Lần rút kế tiếp sẽ nổ ngay lập tức!",
-            bgHex: "rgba(59, 7, 100, 0.94)",
-            durationMs: 1950,
+            subtitle:
+              anim.messageVi ??
+              (isBlackHole
+                ? "Ai rút trúng lần sau sẽ bị hút sạch bài trên tay!"
+                : "Cẩn thận! Lần rút kế tiếp sẽ nổ ngay lập tức!"),
+            bgHex: isBlackHole
+              ? "rgba(30, 27, 75, 0.95)"
+              : "rgba(59, 7, 100, 0.95)",
+            durationMs: 2050,
           }
         );
         break;
@@ -596,56 +745,88 @@ export class ImplodingKittensFxEngine {
       }
 
       case "DEFUSE": {
-        this.triggerShake(nowMs, 7, 300);
-        this.spawnFlash(nowMs, "#22c55e", 0.3, 360);
+        // Dramatic 2-beat sequence when bombCard is present:
+        // Beat 1 (0..420ms): Mèo Nổ bursts out with crimson alarm!
+        // Beat 2 (380..1050ms): Defuse / Zombie / Godcat neutralizes the bomb with green laser & shield!
+        const hasBomb = Boolean(anim.bombCard);
+        const defuseDelay = hasBomb ? 360 : 0;
+
+        if (hasBomb && anim.bombCard) {
+          this.triggerShake(nowMs, 11, 340);
+          this.spawnFlash(nowMs, "#ef4444", 0.34, 300);
+          this.spawnBlast(nowMs, "defuse_alert", anchors.center.x, anchors.center.y, 128, 560);
+          this.spawnRing(nowMs, drawCenter.x, drawCenter.y, 14, 165, "#f97316", 4.5, 480);
+          this.spawnExplosion(anchors.center.x, anchors.center.y, 26);
+          this.spawnFlyingCard({
+            card: anim.bombCard,
+            fromX: drawCenter.x,
+            fromY: drawCenter.y,
+            ctrlX: anchors.center.x,
+            ctrlY: anchors.center.y - 74,
+            toX: actorPos.x,
+            toY: actorPos.y,
+            w: cardW,
+            h: cardH,
+            startMs: nowMs,
+            durationMs: 520,
+            startRot: -0.22,
+            endRot: 0.12,
+            peakScale: 1.54,
+            flip3D: true,
+            glowColor: "#ef4444",
+          });
+        }
+
+        this.triggerShake(nowMs + defuseDelay, 6, 260);
+        this.spawnFlash(nowMs + defuseDelay, "#22c55e", 0.32, 380);
         this.spawnBeam(
-          nowMs,
+          nowMs + defuseDelay,
           "laser",
           actorPos.x,
           actorPos.y,
           drawCenter.x,
           drawCenter.y,
           "#4ade80",
-          680
+          720
         );
         this.spawnSparkles(
           actorPos.x,
           actorPos.y,
           ["#4ade80", "#86efac", "#fde047", "#ffffff"],
-          36,
-          155
+          42,
+          165
         );
-        this.spawnRing(nowMs, actorPos.x, actorPos.y, 14, 150, "#4ade80", 4.5, 580);
+        this.spawnRing(nowMs + defuseDelay, actorPos.x, actorPos.y, 14, 168, "#4ade80", 4.5, 600);
         if (anim.card) {
           this.spawnFlyingCard({
             card: anim.card,
             fromX: actorPos.x,
             fromY: actorPos.y,
             ctrlX: (actorPos.x + discardCenter.x) * 0.5,
-            ctrlY: Math.min(actorPos.y, discardCenter.y) - 65,
+            ctrlY: Math.min(actorPos.y, discardCenter.y) - 68,
             toX: discardCenter.x,
             toY: discardCenter.y,
             w: cardW,
             h: cardH,
-            startMs: nowMs,
-            durationMs: 440,
+            startMs: nowMs + defuseDelay,
+            durationMs: 460,
             startRot: -0.18,
             endRot: 0.05,
-            peakScale: 1.24,
+            peakScale: 1.32,
             glowColor: "#22c55e",
           });
-          this.triggerDiscardPop(nowMs, 400);
+          this.triggerDiscardPop(nowMs + defuseDelay, 420);
         }
         this.spawnStamp(
-          nowMs,
-          "ĐÃ THÁO NGÒI!",
+          nowMs + defuseDelay,
+          hasBomb ? "HÚ HỒN! ĐÃ THÁO NGÒI!" : "ĐÃ THÁO NGÒI!",
           "#4ade80",
           anchors.center.x,
-          anchors.center.y - 32,
+          anchors.center.y - 34,
           {
-            subtitle: "Hóa giải Mèo Nổ thành công!",
-            bgHex: "rgba(5, 46, 22, 0.94)",
-            durationMs: 1650,
+            subtitle: anim.messageVi ?? "Hóa giải Mèo Nổ thành công!",
+            bgHex: "rgba(5, 46, 22, 0.95)",
+            durationMs: 2050,
           }
         );
         break;
@@ -1297,6 +1478,107 @@ export class ImplodingKittensFxEngine {
       ctx.beginPath();
       ctx.arc(r.x, r.y, curR, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.restore();
+      return true;
+    });
+
+    // 1.5. Comic Starburst Detonation & Black-Hole Singularity Core
+    this.blasts = this.blasts.filter((bl) => {
+      const p = (nowMs - bl.startMs) / bl.durationMs;
+      if (p < 0) return true;
+      if (p >= 1) return false;
+
+      ctx.save();
+      ctx.translate(bl.x, bl.y);
+
+      if (bl.kind === "explode" || bl.kind === "defuse_alert") {
+        const pop = p < 0.22 ? p / 0.22 : 1;
+        const fade = p < 0.55 ? 1 : 1 - (p - 0.55) / 0.45;
+        const outerR = bl.maxRadius * (0.25 + 0.75 * Math.sin(pop * Math.PI * 0.5)) * (1 + p * 0.18);
+        const spikes = bl.kind === "explode" ? 14 : 10;
+
+        ctx.globalAlpha = Math.max(0, fade * (bl.kind === "explode" ? 0.92 : 0.72));
+        ctx.rotate(p * 0.45);
+
+        // Outer fiery starburst polygon
+        ctx.beginPath();
+        for (let i = 0; i < spikes * 2; i++) {
+          const r = i % 2 === 0 ? outerR : outerR * 0.52;
+          const a = (i * Math.PI) / spikes;
+          const px = Math.cos(a) * r;
+          const py = Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        const blastGrad = ctx.createRadialGradient(0, 0, outerR * 0.08, 0, 0, outerR);
+        blastGrad.addColorStop(0, "#ffffff");
+        blastGrad.addColorStop(0.28, "#fef08a");
+        blastGrad.addColorStop(0.62, "#f97316");
+        blastGrad.addColorStop(1, "#dc2626");
+        ctx.fillStyle = blastGrad;
+        ctx.fill();
+        ctx.strokeStyle = "#0f172a";
+        ctx.lineWidth = bl.kind === "explode" ? 4 : 2.5;
+        ctx.stroke();
+
+        // Inner hot comic core burst
+        if (bl.kind === "explode") {
+          ctx.beginPath();
+          for (let i = 0; i < spikes * 2; i++) {
+            const r = i % 2 === 0 ? outerR * 0.58 : outerR * 0.3;
+            const a = (i * Math.PI) / spikes + Math.PI / spikes;
+            const px = Math.cos(a) * r;
+            const py = Math.sin(a) * r;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+          ctx.fill();
+        }
+      } else {
+        // Swirling gravity singularity core for Imploding Kitten / Black Hole!
+        const isCosmic = bl.kind === "black_hole";
+        const expand = p < 0.3 ? p / 0.3 : 1;
+        const fade = p < 0.65 ? 1 : 1 - (p - 0.65) / 0.35;
+        const r = bl.maxRadius * 0.52 * expand * (1 - p * 0.15);
+
+        ctx.globalAlpha = Math.max(0, fade * 0.92);
+        // Glowing outer accretion halo
+        const halo = ctx.createRadialGradient(0, 0, r * 0.3, 0, 0, r * 1.9);
+        halo.addColorStop(0, "rgba(3, 0, 12, 0.96)");
+        halo.addColorStop(0.45, isCosmic ? "rgba(99, 102, 241, 0.72)" : "rgba(192, 132, 252, 0.78)");
+        halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.9, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rotating spiral arms
+        ctx.rotate(p * Math.PI * 3.2);
+        ctx.strokeStyle = isCosmic ? "#a5b4fc" : "#f0abfc";
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = "round";
+        for (let arm = 0; arm < 4; arm++) {
+          ctx.save();
+          ctx.rotate((arm * Math.PI) / 2);
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 1.15, 0, Math.PI * 0.65);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Pitch-black event horizon core
+        ctx.fillStyle = "#03000a";
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(8, r * 0.56), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
       ctx.restore();
       return true;
     });

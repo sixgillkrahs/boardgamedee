@@ -483,14 +483,7 @@ function finalizeTurnOrPrompt(
         step: "DiscardTokensStep",
         phaseDeadlineMs: deadline,
       },
-      events: [
-        ...events,
-        {
-          eventType: "TOKENS_OVER_LIMIT",
-          message: `${activeSeat.displayName} đang cầm ${countTokens(activeSeat.tokens)} xu (tối đa 10 xu) — cần trả lại ${excess} xu thừa.`,
-          visibleToSeatNos: "all",
-        },
-      ],
+      events: [],
       phaseDeadlineMs: deadline,
     };
   }
@@ -522,14 +515,7 @@ function finalizeTurnOrPrompt(
           nobleId: noble.id,
         },
       };
-      return advanceToNextSeatOrFinish(nextState, nowMs, [
-        ...events,
-        {
-          eventType: "NOBLE_VISITED",
-          message: `👑 ${noble.nameVi} (+${noble.points} điểm Uy Tín) đã ghé thăm xưởng đá quý của ${activeSeat.displayName}!`,
-          visibleToSeatNos: "all",
-        },
-      ]);
+      return advanceToNextSeatOrFinish(nextState, nowMs, []);
     } else if (eligible.length > 1) {
       const deadline = nowMs + state.config.timers.noblePickSeconds * 1000;
       return {
@@ -539,14 +525,7 @@ function finalizeTurnOrPrompt(
           eligibleNobleIds: eligible.map((n) => n.id),
           phaseDeadlineMs: deadline,
         },
-        events: [
-          ...events,
-          {
-            eventType: "NOBLE_CHOICE_REQUIRED",
-            message: `👑 ${activeSeat.displayName} đủ điều kiện mời ${eligible.length} Quý Tộc! Vui lòng chọn 1 Quý Tộc ghé thăm.`,
-            visibleToSeatNos: "all",
-          },
-        ],
+        events: [],
         phaseDeadlineMs: deadline,
       };
     }
@@ -569,11 +548,6 @@ function advanceToNextSeatOrFinish(
   if (!finalRoundTriggered && activeSeat.points >= state.config.targetPoints) {
     finalRoundTriggered = true;
     finalRoundTriggerSeatNo = activeSeat.seatNo;
-    events.push({
-      eventType: "FINAL_ROUND_TRIGGERED",
-      message: `🔔 ${activeSeat.displayName} đã chạm mốc ${activeSeat.points} điểm Uy Tín! Hoàn tất nốt vòng cuối để phân định ngôi vị!`,
-      visibleToSeatNos: "all",
-    });
   }
 
   const sortedNos = state.seats.map((s) => s.seatNo).sort((a, b) => a - b);
@@ -609,11 +583,6 @@ function advanceToNextSeatOrFinish(
       winReasonVi,
     };
 
-    events.push({
-      eventType: "MATCH_FINISHED",
-      message: winReasonVi,
-      visibleToSeatNos: "all",
-    });
 
     return {
       state: finishedState,
@@ -639,11 +608,6 @@ function advanceToNextSeatOrFinish(
     eligibleNobleIds: [],
   };
 
-  events.push({
-    eventType: "TURN_STARTED",
-    message: `Vòng ${nextRound} • Lượt của ${nextSeat.displayName}.`,
-    visibleToSeatNos: "all",
-  });
 
   return {
     state: nextState,
@@ -780,13 +744,7 @@ export const splendorCartridge: GameCartridge<
 
     return {
       state,
-      events: [
-        {
-          eventType: "MATCH_STARTED",
-          message: `💎 Ván đấu Splendor bắt đầu (${matchSeats.length} người chơi, ${gemPerColor} xu/màu, ${nobles.length} Quý Tộc, mục tiêu ${config.targetPoints} điểm)! Lượt đầu thuộc về ${matchSeats[0].displayName}.`,
-          visibleToSeatNos: "all",
-        },
-      ],
+      events: [],
       phaseDeadlineMs: deadline,
     };
   },
@@ -854,13 +812,7 @@ export const splendorCartridge: GameCartridge<
       return finalizeTurnOrPrompt(
         nextState,
         nowMs,
-        [
-          {
-            eventType: "TOKENS_DISCARDED",
-            message: `${actor.displayName} đã trả lại ${discardTotal} xu thừa về kho.`,
-            visibleToSeatNos: "all",
-          },
-        ],
+        [],
         true
       );
     }
@@ -901,13 +853,7 @@ export const splendorCartridge: GameCartridge<
         },
       };
 
-      return advanceToNextSeatOrFinish(nextState, nowMs, [
-        {
-          eventType: "NOBLE_VISITED",
-          message: `👑 ${noble.nameVi} (+${noble.points} điểm Uy Tín) đã ghé thăm ${actor.displayName}!`,
-          visibleToSeatNos: "all",
-        },
-      ]);
+      return advanceToNextSeatOrFinish(nextState, nowMs, []);
     }
 
     // 3. TurnActionStep: Choose 1 of the 4 official Splendor actions
@@ -951,13 +897,7 @@ export const splendorCartridge: GameCartridge<
             },
           },
           nowMs,
-          [
-            {
-              eventType: "GEMS_TAKEN",
-              message: `💎 ${actor.displayName} lấy 2 xu ${SPLENDOR_GEM_META[col].nameVi}.`,
-              visibleToSeatNos: "all",
-            },
-          ]
+          []
         );
       }
 
@@ -1011,13 +951,7 @@ export const splendorCartridge: GameCartridge<
           },
         },
         nowMs,
-        [
-          {
-            eventType: "GEMS_TAKEN",
-            message: `💎 ${actor.displayName} lấy ${uniqueGems.length} xu khác màu: ${gemNames}.`,
-            visibleToSeatNos: "all",
-          },
-        ]
+        []
       );
     }
 
@@ -1070,13 +1004,7 @@ export const splendorCartridge: GameCartridge<
           },
         },
         nowMs,
-        [
-          {
-            eventType: "CARD_RESERVED",
-            message: `🔒 ${actor.displayName} đặt cọc 1 thẻ Cấp ${command.tier} (${SPLENDOR_GEM_META[card.bonus].nameVi}, ${card.points}đ)${gotGold ? " và nhận 1 xu Vàng Joker" : ""}.`,
-            visibleToSeatNos: "all",
-          },
-        ]
+        []
       );
     }
 
@@ -1120,13 +1048,7 @@ export const splendorCartridge: GameCartridge<
           },
         },
         nowMs,
-        [
-          {
-            eventType: "CARD_RESERVED_BLIND",
-            message: `🔒 ${actor.displayName} rút úp đặt cọc 1 thẻ từ chồng Cấp ${command.tier}${gotGold ? " và nhận 1 xu Vàng Joker" : ""}.`,
-            visibleToSeatNos: "all",
-          },
-        ]
+        []
       );
     }
 
@@ -1188,13 +1110,7 @@ export const splendorCartridge: GameCartridge<
           },
         },
         nowMs,
-        [
-          {
-            eventType: "CARD_PURCHASED",
-            message: `✨ ${actor.displayName} mua thẻ Cấp ${command.tier} (+1 ${SPLENDOR_GEM_META[card.bonus].nameVi}${card.points > 0 ? `, +${card.points} điểm Uy Tín` : ""})!`,
-            visibleToSeatNos: "all",
-          },
-        ]
+        []
       );
     }
 
@@ -1252,13 +1168,7 @@ export const splendorCartridge: GameCartridge<
           },
         },
         nowMs,
-        [
-          {
-            eventType: "RESERVED_CARD_PURCHASED",
-            message: `✨ ${actor.displayName} mua thẻ đã đặt cọc (+1 ${SPLENDOR_GEM_META[card.bonus].nameVi}${card.points > 0 ? `, +${card.points} điểm Uy Tín` : ""})!`,
-            visibleToSeatNos: "all",
-          },
-        ]
+        []
       );
     }
 
@@ -1314,13 +1224,7 @@ export const splendorCartridge: GameCartridge<
       });
     }
 
-    return advanceToNextSeatOrFinish(state, nowMs, [
-      {
-        eventType: "PHASE_TIMEOUT",
-        message: `Hết giờ! ${active.displayName} bỏ qua lượt.`,
-        visibleToSeatNos: "all",
-      },
-    ]);
+    return advanceToNextSeatOrFinish(state, nowMs, []);
   },
 
   autoActBots({ current, botSeatNos, nowMs }) {
@@ -1466,7 +1370,6 @@ export const splendorCartridge: GameCartridge<
         nowMs,
       });
       state = res.state;
-      events.push(...res.events);
       phaseDeadlineMs = res.phaseDeadlineMs;
     }
 

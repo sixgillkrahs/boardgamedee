@@ -30,6 +30,55 @@ import {
 import type { LobbySeatItem } from "@/components/werewolf-canvas";
 
 const HOLD_INSPECT_DURATION_MS = 1000;
+const DRAG_ACTIVATION_PX = 10;
+
+const CATEGORY_SORT_RANK: Record<IkCardCategory, number> = {
+  defense: 0,
+  passive: 1,
+  bomb: 2,
+  action: 3,
+  wildcard_cat: 4,
+  cat: 5,
+};
+
+const PRIORITY_TYPE_RANK: Partial<Record<IkCardType, number>> = {
+  godcat: 0,
+  defuse: 1,
+  zombie_kitten: 2,
+  super_nope: 3,
+  nope: 4,
+  streaking_kitten: 5,
+  exploding_kitten: 6,
+  purrfect_boost: 10,
+  last_resort: 11,
+  targeted_attack: 12,
+  attack: 13,
+  attack_of_the_dead: 14,
+  super_skip: 15,
+  skip: 16,
+  reverse: 17,
+};
+
+interface ActiveDragState {
+  pointerId: number;
+  cardId: string;
+  startX: number;
+  startY: number;
+  currX: number;
+  currY: number;
+  prevX: number;
+  grabOffsetX: number;
+  grabOffsetY: number;
+  dragging: boolean;
+  lastSwapMs: number;
+}
+
+interface HandSlotMetric {
+  cardId: string;
+  cx: number;
+  cy: number;
+  row: number;
+}
 
 const CATEGORY_LABEL_VI: Record<IkCardCategory, string> = {
   bomb: "Bom Nguy Hiểm",
@@ -58,6 +107,103 @@ interface HandCardSpring {
   rot: number;
 }
 
+function playIkBombSfx(
+  kind: "explode" | "defuse" | "implode" | "black_hole"
+) {
+  if (typeof window === "undefined") return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    if (kind === "explode") {
+      // Deep sub-bass detonation + filtered noise crackle
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(150, now);
+      osc.frequency.exponentialRampToValueAtTime(28, now + 0.55);
+      gain.gain.setValueAtTime(0.32, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.68);
+
+      const bufSize = Math.floor(ctx.sampleRate * 0.6);
+      const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufSize, 1.4);
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(950, now);
+      filter.frequency.exponentialRampToValueAtTime(140, now + 0.55);
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.35, now);
+      nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+      noise.connect(filter);
+      filter.connect(nGain);
+      nGain.connect(ctx.destination);
+      noise.start(now);
+    } else if (kind === "defuse") {
+      // Brief bomb alarm chirp -> triumphant Defuse relief triad
+      const warn = ctx.createOscillator();
+      const wGain = ctx.createGain();
+      warn.type = "triangle";
+      warn.frequency.setValueAtTime(420, now);
+      warn.frequency.linearRampToValueAtTime(640, now + 0.16);
+      wGain.gain.setValueAtTime(0.16, now);
+      wGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      warn.connect(wGain);
+      wGain.connect(ctx.destination);
+      warn.start(now);
+      warn.stop(now + 0.24);
+
+      const notes = [523.25, 659.25, 783.99];
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        const t = now + 0.34 + idx * 0.085;
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.16, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.34);
+      });
+    } else {
+      // Cosmic gravity vortex drop for Imploding Kitten / Black Hole
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(kind === "implode" ? 360 : 280, now);
+      osc.frequency.exponentialRampToValueAtTime(48, now + 0.72);
+      g.gain.setValueAtTime(0.26, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.76);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.78);
+    }
+
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 1200);
+  } catch {
+    // Ignore autoplay restrictions
+  }
+}
+
 export interface ImplodingKittensCanvasProps {
   mode: "lobby" | "match";
   lobbySeats: LobbySeatItem[];
@@ -65,6 +211,7 @@ export interface ImplodingKittensCanvasProps {
   playerView: IkPlayerView | null;
   selectedCardIds: string[];
   selectedTargetSeatNo: number | null;
+  soundEnabled?: boolean;
   onToggleCard: (cardId: string) => void;
   onSelectTargetSeat: (seatNo: number) => void;
   onDispatchCommand: (cmd: IkCommand) => void;
@@ -77,6 +224,7 @@ export function ImplodingKittensCanvas({
   playerView,
   selectedCardIds,
   selectedTargetSeatNo,
+  soundEnabled = true,
   onToggleCard,
   onSelectTargetSeat,
   onDispatchCommand,
@@ -88,6 +236,9 @@ export function ImplodingKittensCanvas({
     new ImplodingKittensFxEngine()
   );
   const handSpringsRef = useRef<Map<string, HandCardSpring>>(new Map());
+  const handOrderRef = useRef<string[]>([]);
+  const handSlotsRef = useRef<HandSlotMetric[]>([]);
+  const dragStateRef = useRef<ActiveDragState | null>(null);
   const anchorsRef = useRef<IkTableAnchors | null>(null);
   const lastCssLayoutRef = useRef<{ dockH: number; oppBottom: number }>({
     dockH: -1,
@@ -112,6 +263,15 @@ export function ImplodingKittensCanvas({
     wantedCardType?: IkCardType;
     cards: IkCard[];
   } | null>(null);
+  const [bombNotice, setBombNotice] = useState<{
+    id: number;
+    kind: "EXPLODE" | "DEFUSE" | "IMPLODE_DEATH" | "IMPLODING_FACEUP" | "BLACK_HOLE";
+    actorName: string;
+    isSelf?: boolean;
+    primaryCard: IkCard;
+    secondaryCard?: IkCard;
+    detailVi: string;
+  } | null>(null);
 
   const clearHoldTimer = () => {
     const h = holdStateRef.current;
@@ -119,6 +279,42 @@ export function ImplodingKittensCanvas({
       window.clearTimeout(h.timerId);
     }
     holdStateRef.current = null;
+  };
+
+  const syncHandOrder = (rawHand: IkCard[], isBlind: boolean): IkCard[] => {
+    if (isBlind || rawHand.length <= 1) {
+      handOrderRef.current = rawHand.map((c) => c.id);
+      return rawHand;
+    }
+    const byId = new Map(rawHand.map((c) => [c.id, c]));
+    const nextOrder = handOrderRef.current.filter((id) => byId.has(id));
+    const seen = new Set(nextOrder);
+    for (const c of rawHand) {
+      if (!seen.has(c.id)) {
+        nextOrder.push(c.id);
+        seen.add(c.id);
+      }
+    }
+    handOrderRef.current = nextOrder;
+    return nextOrder.map((id) => byId.get(id)!);
+  };
+
+  const sortHandByType = () => {
+    const pv = stateRef.current.playerView;
+    if (!pv || pv.myIsBlind || pv.myHand.length <= 1) return;
+    const sorted = [...pv.myHand].sort((a, b) => {
+      const ma = IK_CARD_META[a.type];
+      const mb = IK_CARD_META[b.type];
+      const catDiff =
+        CATEGORY_SORT_RANK[ma.category] - CATEGORY_SORT_RANK[mb.category];
+      if (catDiff !== 0) return catDiff;
+      const pa = PRIORITY_TYPE_RANK[a.type] ?? 50;
+      const pb = PRIORITY_TYPE_RANK[b.type] ?? 50;
+      if (pa !== pb) return pa - pb;
+      if (a.type !== b.type) return a.type.localeCompare(b.type);
+      return a.id.localeCompare(b.id);
+    });
+    handOrderRef.current = sorted.map((c) => c.id);
   };
 
   useEffect(() => {
@@ -142,6 +338,19 @@ export function ImplodingKittensCanvas({
     }, 3800);
     return () => window.clearTimeout(tid);
   }, [comboNotice]);
+
+  useEffect(() => {
+    if (!bombNotice) return;
+    const isLethal =
+      bombNotice.kind === "EXPLODE" || bombNotice.kind === "IMPLODE_DEATH";
+    const tid = window.setTimeout(
+      () => {
+        setBombNotice((cur) => (cur?.id === bombNotice.id ? null : cur));
+      },
+      isLethal ? 4600 : 4200
+    );
+    return () => window.clearTimeout(tid);
+  }, [bombNotice]);
 
   useEffect(() => {
     if (!inspectedCard) return;
@@ -201,6 +410,78 @@ export function ImplodingKittensCanvas({
         playerView.direction,
         viewerSeatNo
       );
+
+      const actorNameForAnim =
+        playerView.seats.find((s) => s.seatNo === anim.actorSeatNo)
+          ?.displayName ?? "Người chơi";
+
+      if (anim.kind === "EXPLODE_DEATH") {
+        if (soundEnabled) playIkBombSfx("explode");
+        if (anim.card) {
+          setBombNotice({
+            id: anim.id,
+            kind: "EXPLODE",
+            actorName: actorNameForAnim,
+            isSelf: anim.actorSeatNo === viewerSeatNo,
+            primaryCard: anim.card,
+            detailVi:
+              anim.messageVi ??
+              `${actorNameForAnim} bốc phải Mèo Nổ và không còn Tháo Ngòi!`,
+          });
+        }
+      } else if (anim.kind === "IMPLODE_DEATH") {
+        if (soundEnabled) playIkBombSfx("implode");
+        if (anim.card) {
+          setBombNotice({
+            id: anim.id,
+            kind: "IMPLODE_DEATH",
+            actorName: actorNameForAnim,
+            isSelf: anim.actorSeatNo === viewerSeatNo,
+            primaryCard: anim.card,
+            detailVi:
+              anim.messageVi ??
+              `${actorNameForAnim} bốc phải Mèo Hố Đen Lật Ngửa và bị loại ngay lập tức!`,
+          });
+        }
+      } else if (anim.kind === "BLACK_HOLE") {
+        if (soundEnabled) playIkBombSfx("black_hole");
+        if (anim.card) {
+          setBombNotice({
+            id: anim.id,
+            kind: "BLACK_HOLE",
+            actorName: actorNameForAnim,
+            primaryCard: anim.card,
+            detailVi:
+              anim.messageVi ??
+              `${actorNameForAnim} bốc phải Black Hole Lật Ngửa — toàn bộ bài trên tay bị hút vào Bộ bài!`,
+          });
+        }
+      } else if (anim.kind === "IMPLODING_FACEUP") {
+        if (soundEnabled) playIkBombSfx("black_hole");
+        if (anim.card) {
+          setBombNotice({
+            id: anim.id,
+            kind: "IMPLODING_FACEUP",
+            actorName: actorNameForAnim,
+            primaryCard: anim.card,
+            detailVi:
+              anim.messageVi ??
+              `${actorNameForAnim} bốc phải ${IK_CARD_META[anim.card.type].shortVi} lần đầu — đang cài lại ở trạng thái Lật Ngửa!`,
+          });
+        }
+      } else if (anim.kind === "DEFUSE" && anim.bombCard) {
+        if (soundEnabled) playIkBombSfx("defuse");
+        setBombNotice({
+          id: anim.id,
+          kind: "DEFUSE",
+          actorName: actorNameForAnim,
+          primaryCard: anim.bombCard,
+          secondaryCard: anim.card,
+          detailVi:
+            anim.messageVi ??
+            `${actorNameForAnim} bốc phải Mèo Nổ nhưng kịp thời Tháo Ngòi!`,
+        });
+      }
 
       if (
         anim.kind === "PLAY_CARD" &&
@@ -380,21 +661,38 @@ export function ImplodingKittensCanvas({
           ctx.lineWidth = 3.2;
           ctx.strokeStyle = "rgba(15, 5, 10, 0.88)";
           const subText = isPortrait
-            ? "Mèo Nổ • 5 Bản Mở Rộng Tùy Chọn"
-            : "Mèo Nổ • Trọn Bộ 5 Bản Mở Rộng (Imploding • Streaking • Barking • Zombie • Good vs. Evil)";
+            ? "Mèo Nổ • 6 Bản Mở Rộng Tùy Chọn"
+            : "Mèo Nổ • Trọn Bộ 6 Bản Mở Rộng (Imploding • Streaking • Barking • Zombie • Good vs. Evil • Pokepri)";
           ctx.strokeText(subText, width * 0.5, subY, width - 24);
           ctx.fillStyle = "#f8fafc";
           ctx.fillText(subText, width * 0.5, subY, width - 24);
         }
         ctx.restore();
       } else {
+        // Compute exact arena vertical center from cached layout so the playmat stadium & compass align with the piles!
+        const estOppBottom =
+          lastCssLayoutRef.current.oppBottom > 0
+            ? lastCssLayoutRef.current.oppBottom
+            : isShort
+              ? 56
+              : isPortrait
+                ? 76
+                : 124;
+        const estDockH =
+          lastCssLayoutRef.current.dockH > 0
+            ? lastCssLayoutRef.current.dockH
+            : isShort
+              ? 112
+              : 196;
+        const estArenaCy = (estOppBottom + (height - estDockH)) * 0.5;
         drawIkBackground2D(
           ctx,
           width,
           height,
           now,
           pv?.direction ?? 1,
-          Boolean(pv?.faceUpImplodingInDeck)
+          Boolean(pv?.faceUpImplodingInDeck),
+          estArenaCy
         );
         // --- ACTIVE MATCH TABLETOP ---
         const mySeat =
@@ -609,7 +907,7 @@ export function ImplodingKittensCanvas({
         });
 
         // 2. BOTTOM HAND DOCK DIMENSIONS (Computed before Arena so Arena gets exact free space!)
-        const handCards = pv.myHand;
+        const handCards = syncHandOrder(pv.myHand, pv.myIsBlind);
         const useTwoHandRows = isPortrait && handCards.length >= 7;
         const dockMarginBottom = isShort ? 4 : 6;
         const dockH = isShort
@@ -1045,10 +1343,17 @@ export function ImplodingKittensCanvas({
         ctx.stroke();
 
         const dockHeaderY = dockY + (isShort ? 13 : 16);
-        const showRightHint = width >= 560;
+        const canSortHand = !pv.myIsBlind && handCards.length >= 2;
+        const sortBtnW = isShort ? 56 : 64;
+        const sortBtnH = isShort ? 16 : 18;
+        const sortBtnX = width - dockSidePad - 10 - sortBtnW;
+        const sortBtnY = dockHeaderY - sortBtnH * 0.5;
+        const showRightHint = width >= 620;
         const leftHeaderMaxW = showRightHint
-          ? width - 220
-          : width - dockSidePad * 2 - 20;
+          ? width - 295
+          : canSortHand
+            ? width - dockSidePad * 2 - sortBtnW - 26
+            : width - dockSidePad * 2 - 20;
 
         ctx.textAlign = "left";
         ctx.fillStyle = isMyTurn ? "#fde047" : "#f8fafc";
@@ -1059,13 +1364,47 @@ export function ImplodingKittensCanvas({
           dockHeaderY,
           Math.max(80, leftHeaderMaxW)
         );
+        if (canSortHand) {
+          const sortHovered = hoveredIdRef.current === "sort-hand-btn";
+          drawRoundedRect(ctx, sortBtnX, sortBtnY, sortBtnW, sortBtnH, 6);
+          ctx.fillStyle = sortHovered
+            ? "rgba(56, 189, 248, 0.28)"
+            : "rgba(30, 41, 59, 0.9)";
+          ctx.fill();
+          ctx.strokeStyle = sortHovered
+            ? "rgba(56, 189, 248, 0.9)"
+            : "rgba(148, 163, 184, 0.45)";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = sortHovered ? "#bae6fd" : "#e2e8f0";
+          ctx.font = `800 ${isShort ? 9 : 9.5}px ${fonts.sans}`;
+          ctx.fillText(
+            "Xếp Bài",
+            sortBtnX + sortBtnW * 0.5,
+            dockHeaderY + 0.5
+          );
+
+          newHitRegions.push({
+            id: "sort-hand-btn",
+            shape: "rect",
+            x: sortBtnX - 2,
+            y: sortBtnY - 2,
+            width: sortBtnW + 4,
+            height: sortBtnH + 4,
+            cursor: "pointer",
+            data: { type: "sort_hand" },
+          });
+        }
         if (showRightHint) {
           ctx.textAlign = "right";
           ctx.fillStyle = "rgba(148, 163, 184, 0.85)";
           ctx.font = `600 10px ${fonts.sans}`;
           ctx.fillText(
-            "Giữ 1s vào lá bài để xem chức năng",
-            width - dockSidePad - 12,
+            "Kéo lá để xếp • Giữ 1s xem luật",
+            canSortHand ? sortBtnX - 10 : width - dockSidePad - 12,
             dockHeaderY
           );
         }
@@ -1076,6 +1415,9 @@ export function ImplodingKittensCanvas({
           if (!activeIds.has(k)) handSpringsRef.current.delete(k);
         }
 
+        const activeDrag = dragStateRef.current;
+        const isActivelyDragging = Boolean(activeDrag?.dragging);
+        const nextHandSlots: HandSlotMetric[] = [];
         const smoothFactor = 1 - Math.exp(-15 * dt);
         const renderQueue: {
           card: (typeof handCards)[number];
@@ -1085,6 +1427,7 @@ export function ImplodingKittensCanvas({
           cardH: number;
           isSelected: boolean;
           hovered: boolean;
+          isDragged: boolean;
           row: number;
         }[] = [];
 
@@ -1114,22 +1457,61 @@ export function ImplodingKittensCanvas({
             const totalRowW = cardW + Math.max(0, rowCount - 1) * stepX;
             const startX = Math.round((width - totalRowW) * 0.5);
 
+            const isDragged =
+              isActivelyDragging && activeDrag?.cardId === card.id;
             const isSelected = curSelectedCards.includes(card.id);
             const regId = `my-card-${card.id}`;
-            const hovered = hoveredIdRef.current === regId;
+            const hovered = !isActivelyDragging && hoveredIdRef.current === regId;
             const liftY = isSelected ? -14 : hovered ? -8 : 0;
             const targetX = startX + col * stepX;
             const rowBaseY =
               dockY + 24 + row * Math.max(cardH - rowOverlap, Math.floor(availDockH * 0.48));
             const targetY = Math.min(dockY + dockH - cardH - 4, rowBaseY) + liftY;
-            const targetScale = isSelected ? 1.08 : hovered ? 1.06 : 1.0;
+            const targetScale = isDragged
+              ? 1.12
+              : isSelected
+                ? 1.08
+                : hovered
+                  ? 1.06
+                  : 1.0;
             const centerNorm = rowCount > 1 ? (col / (rowCount - 1)) * 2 - 1 : 0;
             const targetRot = isSelected || hovered ? 0 : centerNorm * 0.025;
+
+            nextHandSlots.push({
+              cardId: card.id,
+              cx: targetX + cardW * 0.5,
+              cy: Math.min(dockY + dockH - cardH - 4, rowBaseY) + cardH * 0.5,
+              row,
+            });
+
+            if (isDragged) {
+              // Subtle glowing placeholder at the card's target slot
+              ctx.save();
+              ctx.setLineDash([5, 4]);
+              drawRoundedRect(ctx, targetX, Math.min(dockY + dockH - cardH - 4, rowBaseY), cardW, cardH, 8);
+              ctx.fillStyle = "rgba(56, 189, 248, 0.10)";
+              ctx.fill();
+              ctx.strokeStyle = "rgba(56, 189, 248, 0.65)";
+              ctx.lineWidth = 1.6;
+              ctx.stroke();
+              ctx.restore();
+            }
 
             let sp = handSpringsRef.current.get(card.id);
             if (!sp) {
               sp = { x: drawX, y: drawY, scale: 0.72, rot: -0.15 };
               handSpringsRef.current.set(card.id, sp);
+            } else if (isDragged && activeDrag) {
+              const dragX = activeDrag.currX - activeDrag.grabOffsetX;
+              const dragY = activeDrag.currY - activeDrag.grabOffsetY;
+              const velTilt = Math.max(
+                -0.18,
+                Math.min(0.18, (activeDrag.currX - activeDrag.prevX) * 0.015)
+              );
+              sp.x = lerp(sp.x, dragX, 0.55);
+              sp.y = lerp(sp.y, dragY, 0.55);
+              sp.scale = lerp(sp.scale, 1.12, smoothFactor);
+              sp.rot = lerp(sp.rot, velTilt, 0.35);
             } else {
               sp.x = lerp(sp.x, targetX, smoothFactor);
               sp.y = lerp(sp.y, targetY, smoothFactor);
@@ -1145,7 +1527,7 @@ export function ImplodingKittensCanvas({
                 y: targetY,
                 width: cardW,
                 height: cardH,
-                cursor: "pointer",
+                cursor: isActivelyDragging ? "grabbing" : "grab",
                 data: {
                   type: "toggle_hand_card",
                   cardId: card.id,
@@ -1173,6 +1555,7 @@ export function ImplodingKittensCanvas({
               cardH,
               isSelected,
               hovered,
+              isDragged,
               row,
             });
           });
@@ -1197,9 +1580,11 @@ export function ImplodingKittensCanvas({
           const startCardX = Math.round((width - totalRowW) * 0.5);
 
           handCards.forEach((card, idx) => {
+            const isDragged =
+              isActivelyDragging && activeDrag?.cardId === card.id;
             const isSelected = curSelectedCards.includes(card.id);
             const regId = `my-card-${card.id}`;
-            const hovered = hoveredIdRef.current === regId;
+            const hovered = !isActivelyDragging && hoveredIdRef.current === regId;
             const liftY = isSelected
               ? isShort
                 ? -11
@@ -1210,15 +1595,52 @@ export function ImplodingKittensCanvas({
                   : -14
                 : 0;
             const targetX = startCardX + idx * stepX;
-            const targetY = dockY + (isShort ? 21 : 28) + liftY;
-            const targetScale = isSelected ? 1.07 : hovered ? 1.08 : 1.0;
+            const baseSlotY = dockY + (isShort ? 21 : 28);
+            const targetY = baseSlotY + liftY;
+            const targetScale = isDragged
+              ? 1.12
+              : isSelected
+                ? 1.07
+                : hovered
+                  ? 1.08
+                  : 1.0;
             const centerNorm = cCount > 1 ? (idx / (cCount - 1)) * 2 - 1 : 0;
             const targetRot = isSelected || hovered ? 0 : centerNorm * 0.032;
+
+            nextHandSlots.push({
+              cardId: card.id,
+              cx: targetX + cardW * 0.5,
+              cy: baseSlotY + cardH * 0.5,
+              row: 0,
+            });
+
+            if (isDragged) {
+              ctx.save();
+              ctx.setLineDash([5, 4]);
+              drawRoundedRect(ctx, targetX, baseSlotY, cardW, cardH, 9);
+              ctx.fillStyle = "rgba(56, 189, 248, 0.10)";
+              ctx.fill();
+              ctx.strokeStyle = "rgba(56, 189, 248, 0.65)";
+              ctx.lineWidth = 1.6;
+              ctx.stroke();
+              ctx.restore();
+            }
 
             let sp = handSpringsRef.current.get(card.id);
             if (!sp) {
               sp = { x: drawX, y: drawY, scale: 0.72, rot: -0.15 };
               handSpringsRef.current.set(card.id, sp);
+            } else if (isDragged && activeDrag) {
+              const dragX = activeDrag.currX - activeDrag.grabOffsetX;
+              const dragY = activeDrag.currY - activeDrag.grabOffsetY;
+              const velTilt = Math.max(
+                -0.18,
+                Math.min(0.18, (activeDrag.currX - activeDrag.prevX) * 0.015)
+              );
+              sp.x = lerp(sp.x, dragX, 0.55);
+              sp.y = lerp(sp.y, dragY, 0.55);
+              sp.scale = lerp(sp.scale, 1.12, smoothFactor);
+              sp.rot = lerp(sp.rot, velTilt, 0.35);
             } else {
               sp.x = lerp(sp.x, targetX, smoothFactor);
               sp.y = lerp(sp.y, targetY, smoothFactor);
@@ -1234,7 +1656,7 @@ export function ImplodingKittensCanvas({
                 y: targetY,
                 width: cardW,
                 height: cardH,
-                cursor: "pointer",
+                cursor: isActivelyDragging ? "grabbing" : "grab",
                 data: {
                   type: "toggle_hand_card",
                   cardId: card.id,
@@ -1262,31 +1684,43 @@ export function ImplodingKittensCanvas({
               cardH,
               isSelected,
               hovered,
+              isDragged,
               row: 0,
             });
           });
         }
 
-        // Draw non-hovered/non-selected cards first, then selected/hovered on top so they're never occluded!
+        handSlotsRef.current = nextHandSlots;
+
+        // Draw non-hovered/non-selected cards first, then selected/hovered, then the dragged card on top!
         const orderedQueue = [
-          ...renderQueue.filter((item) => !item.hovered && !item.isSelected),
-          ...renderQueue.filter((item) => item.isSelected && !item.hovered),
-          ...renderQueue.filter((item) => item.hovered),
+          ...renderQueue.filter(
+            (item) => !item.isDragged && !item.hovered && !item.isSelected
+          ),
+          ...renderQueue.filter(
+            (item) => !item.isDragged && item.isSelected && !item.hovered
+          ),
+          ...renderQueue.filter((item) => !item.isDragged && item.hovered),
+          ...renderQueue.filter((item) => item.isDragged),
         ];
 
         for (const item of orderedQueue) {
-          const { card, idx, spring, cardW, cardH, isSelected, hovered } = item;
+          const { card, idx, spring, cardW, cardH, isSelected, hovered, isDragged } =
+            item;
           ctx.save();
           ctx.translate(spring.x + cardW * 0.5, spring.y + cardH * 0.5);
           ctx.rotate(spring.rot);
           ctx.scale(spring.scale, spring.scale);
-          if (isSelected || hovered) {
+          if (isDragged) {
+            ctx.shadowColor = "#38bdf8";
+            ctx.shadowBlur = 24;
+          } else if (isSelected || hovered) {
             ctx.shadowColor = isSelected ? "#fde047" : "#38bdf8";
             ctx.shadowBlur = isSelected ? 18 : 14;
           }
           drawIkCard2D(ctx, -cardW * 0.5, -cardH * 0.5, cardW, cardH, card, {
             selected: isSelected,
-            hovered,
+            hovered: hovered || isDragged,
             blinded: pv.myIsBlind,
             blindIndex: idx,
             now,
@@ -1385,6 +1819,8 @@ export function ImplodingKittensCanvas({
     const s = stateRef.current;
     if (d.type === "toggle_hand_card") {
       s.onToggleCard(d.cardId);
+    } else if (d.type === "sort_hand") {
+      sortHandByType();
     } else if (d.type === "select_target") {
       s.onSelectTargetSeat(d.seatNo);
     } else if (d.type === "draw_card") {
@@ -1395,6 +1831,60 @@ export function ImplodingKittensCanvas({
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pt = getCanvasPoint(e);
     if (!pt) return;
+
+    const activeDrag = dragStateRef.current;
+    if (activeDrag && activeDrag.pointerId === e.pointerId) {
+      activeDrag.prevX = activeDrag.currX;
+      activeDrag.currX = pt.x;
+      activeDrag.currY = pt.y;
+
+      const dist = Math.hypot(
+        pt.x - activeDrag.startX,
+        pt.y - activeDrag.startY
+      );
+      if (!activeDrag.dragging && dist >= DRAG_ACTIVATION_PX) {
+        activeDrag.dragging = true;
+        clearHoldTimer();
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore if capture unsupported
+        }
+      }
+
+      if (activeDrag.dragging) {
+        if (canvasRef.current) {
+          canvasRef.current.style.cursor = "grabbing";
+        }
+        const now = performance.now();
+        const slots = handSlotsRef.current;
+        if (slots.length >= 2 && now - activeDrag.lastSwapMs >= 55) {
+          let bestIdx = -1;
+          let bestDist = Infinity;
+          for (let i = 0; i < slots.length; i++) {
+            const s = slots[i];
+            const d = Math.hypot(pt.x - s.cx, (pt.y - s.cy) * 1.45);
+            if (d < bestDist) {
+              bestDist = d;
+              bestIdx = i;
+            }
+          }
+          if (bestIdx !== -1) {
+            const order = handOrderRef.current;
+            const curIdx = order.indexOf(activeDrag.cardId);
+            if (curIdx !== -1 && curIdx !== bestIdx) {
+              const nextOrder = [...order];
+              const [moved] = nextOrder.splice(curIdx, 1);
+              nextOrder.splice(bestIdx, 0, moved);
+              handOrderRef.current = nextOrder;
+              activeDrag.lastSwapMs = now;
+            }
+          }
+        }
+        return;
+      }
+    }
+
     const hit = findHitRegionAtPoint(hitRegionsRef.current, pt.x, pt.y);
     hoveredIdRef.current = hit ? hit.id : null;
     if (canvasRef.current) {
@@ -1425,7 +1915,33 @@ export function ImplodingKittensCanvas({
     if (!hit || !hit.data) return;
 
     const d = hit.data;
+    const pv = stateRef.current.playerView;
     const inspectableCard = (d.card as IkCard | null | undefined) ?? null;
+
+    // Enable smooth drag-to-reorder on player's own non-blind hand cards (2+ cards)
+    if (
+      d.type === "toggle_hand_card" &&
+      pv &&
+      !pv.myIsBlind &&
+      pv.myHand.length >= 2
+    ) {
+      const sp = handSpringsRef.current.get(d.cardId);
+      dragStateRef.current = {
+        pointerId: e.pointerId,
+        cardId: d.cardId,
+        startX: pt.x,
+        startY: pt.y,
+        currX: pt.x,
+        currY: pt.y,
+        prevX: pt.x,
+        grabOffsetX: sp ? pt.x - sp.x : 40,
+        grabOffsetY: sp ? pt.y - sp.y : 60,
+        dragging: false,
+        lastSwapMs: 0,
+      };
+    } else {
+      dragStateRef.current = null;
+    }
 
     if (inspectableCard) {
       clearHoldTimer();
@@ -1440,9 +1956,10 @@ export function ImplodingKittensCanvas({
         timerId: null,
       };
       holdObj.timerId = window.setTimeout(() => {
-        if (holdStateRef.current === holdObj) {
+        if (holdStateRef.current === holdObj && !dragStateRef.current?.dragging) {
           holdObj.triggered = true;
           holdObj.timerId = null;
+          dragStateRef.current = null;
           setInspectedCard(inspectableCard);
         }
       }, HOLD_INSPECT_DURATION_MS);
@@ -1454,6 +1971,24 @@ export function ImplodingKittensCanvas({
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const activeDrag = dragStateRef.current;
+    if (activeDrag && activeDrag.pointerId === e.pointerId) {
+      const wasDragging = activeDrag.dragging;
+      dragStateRef.current = null;
+      if (wasDragging) {
+        clearHoldTimer();
+        try {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        } catch {
+          // ignore if not captured
+        }
+        if (canvasRef.current) {
+          canvasRef.current.style.cursor = "grab";
+        }
+        return;
+      }
+    }
+
     const activeHold = holdStateRef.current;
     if (!activeHold || activeHold.pointerId !== e.pointerId) return;
     const wasTriggered = activeHold.triggered;
@@ -1464,8 +1999,16 @@ export function ImplodingKittensCanvas({
     }
   };
 
-  const handlePointerCancelOrLeave = () => {
+  const handlePointerCancel = () => {
     clearHoldTimer();
+    dragStateRef.current = null;
+  };
+
+  const handlePointerLeave = () => {
+    clearHoldTimer();
+    if (!dragStateRef.current?.dragging) {
+      dragStateRef.current = null;
+    }
   };
 
   const inspectedMeta = inspectedCard ? IK_CARD_META[inspectedCard.type] : null;
@@ -1484,14 +2027,190 @@ export function ImplodingKittensCanvas({
         onPointerMove={handlePointerMove}
         onPointerDown={handlePointerDown}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerCancelOrLeave}
-        onPointerLeave={handlePointerCancelOrLeave}
+        onPointerCancel={handlePointerCancel}
+        onPointerLeave={handlePointerLeave}
         onContextMenu={(e) => e.preventDefault()}
         className="w-full h-full block touch-none select-none"
       />
 
+      {/* Dramatic Surprise Left-to-Right Rocket-Cat Explosion Notification */}
+      {bombNotice &&
+        (bombNotice.kind === "EXPLODE" ||
+          bombNotice.kind === "IMPLODE_DEATH") && (
+          <div
+            key={bombNotice.id}
+            className="absolute left-0 sm:left-3 top-12 sm:top-16 z-40 w-[min(95vw,490px)] pointer-events-none animate-ik-explode-rocket-in"
+          >
+            <div
+              className={`relative pointer-events-auto rounded-r-2xl sm:rounded-2xl border-2 border-l-0 sm:border-l-2 backdrop-blur-md flex items-center gap-2.5 sm:gap-3 pl-3.5 sm:pl-4 pr-2 sm:pr-3 py-2.5 sm:py-3 overflow-visible ${
+                bombNotice.kind === "EXPLODE"
+                  ? "border-amber-400/90 bg-gradient-to-r from-[#1c0204]/98 via-[#4c0a0d]/96 to-[#210306]/96 text-red-50 shadow-[0_14px_42px_rgba(239,68,68,0.55),0_0_24px_rgba(251,146,60,0.45)]"
+                  : "border-fuchsia-400/90 bg-gradient-to-r from-[#1a0320]/98 via-[#4b0c54]/96 to-[#1d0424]/96 text-fuchsia-50 shadow-[0_14px_42px_rgba(217,70,239,0.55),0_0_24px_rgba(192,132,252,0.4)]"
+              }`}
+            >
+              {/* Clipped background speed-lines, impact flash streak & burning fuse bar */}
+              <div className="absolute inset-0 overflow-hidden rounded-r-2xl sm:rounded-2xl pointer-events-none">
+                <div
+                  className="absolute inset-0 opacity-25"
+                  style={{
+                    backgroundImage:
+                      "repeating-linear-gradient(-16deg, transparent 0px, transparent 10px, rgba(251,191,36,0.24) 10px, rgba(251,191,36,0.24) 13px)",
+                  }}
+                />
+                <div className="absolute inset-y-0 w-1/3 bg-gradient-to-r from-transparent via-amber-200/45 to-transparent animate-ik-explode-shine" />
+                <div
+                  className={`absolute bottom-0 left-0 right-0 h-1 animate-ik-explode-fuse ${
+                    bombNotice.kind === "EXPLODE"
+                      ? "bg-gradient-to-r from-yellow-300 via-orange-500 to-red-600"
+                      : "bg-gradient-to-r from-fuchsia-300 via-purple-500 to-indigo-600"
+                  }`}
+                />
+              </div>
+
+              {/* Mini exploding card preview on sm+ */}
+              <div className="relative z-10 hidden sm:block shrink-0 w-12 aspect-[5/7] rounded-lg overflow-hidden border border-amber-300/60 bg-slate-950 shadow-lg -rotate-3">
+                <div
+                  role="img"
+                  aria-label={IK_CARD_META[bombNotice.primaryCard.type].nameVi}
+                  className="w-full h-full"
+                  style={getIkCardSpriteBgStyle(
+                    bombNotice.primaryCard.type,
+                    bombNotice.primaryCard.id
+                  )}
+                />
+              </div>
+
+              {/* High-impact surprise headline & details */}
+              <div className="relative z-10 flex-1 min-w-0 text-left space-y-0.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span
+                    className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider shadow ${
+                      bombNotice.kind === "EXPLODE"
+                        ? "bg-gradient-to-r from-red-600 to-amber-500 text-white"
+                        : "bg-gradient-to-r from-fuchsia-600 to-purple-500 text-white"
+                    }`}
+                  >
+                    {bombNotice.kind === "EXPLODE"
+                      ? bombNotice.isSelf
+                        ? "BÙM! BẠN NỔ TUNG!"
+                        : "BÙM! NỔ TUNG!"
+                      : "BÙM! SẬP HỐ ĐEN!"}
+                  </span>
+                </div>
+                <p className="text-sm sm:text-base font-black leading-tight text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)] truncate">
+                  {bombNotice.isSelf
+                    ? "Bạn đã bị thổi bay khỏi bàn!"
+                    : `${bombNotice.actorName} đã bị loại!`}
+                </p>
+                <p className="text-[11px] sm:text-xs font-bold leading-snug text-amber-100/95 line-clamp-2">
+                  {bombNotice.detailVi}
+                </p>
+              </div>
+
+              {/* Blazing Rocket Cat bursting out on the right nose */}
+              <div className="relative z-10 shrink-0 w-28 sm:w-32 -my-5 sm:-my-6 -mr-1.5 sm:-mr-2 pointer-events-none select-none">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/sprites/ik-explode-rocket-cat.webp"
+                  alt="Mèo Nổ lao ra"
+                  draggable={false}
+                  className="w-full h-auto object-contain animate-ik-explode-cat-vibe drop-shadow-[0_0_14px_rgba(251,146,60,0.88)]"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setBombNotice(null)}
+                className="absolute top-1.5 right-1.5 z-20 h-5 w-5 flex items-center justify-center rounded-full border border-white/25 bg-black/60 hover:bg-black/85 text-[10px] font-bold text-slate-200 cursor-pointer"
+                aria-label="Đóng thông báo nổ"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
+
+      {/* Non-lethal Bomb Draw / Defuse / Black Hole Alert Banner (Left Slide-In) */}
+      {bombNotice &&
+        bombNotice.kind !== "EXPLODE" &&
+        bombNotice.kind !== "IMPLODE_DEATH" && (
+          <div
+            key={bombNotice.id}
+            className="absolute top-3 left-2 sm:left-4 z-30 w-[min(94vw,440px)] pointer-events-none animate-ik-alert-slide-in-left"
+          >
+            <div
+              className={`pointer-events-auto rounded-2xl border-2 backdrop-blur-md p-2.5 sm:p-3 shadow-2xl flex items-center gap-3 ${
+                bombNotice.kind === "DEFUSE"
+                  ? "border-emerald-400/90 bg-emerald-950/94 text-emerald-50"
+                  : bombNotice.kind === "BLACK_HOLE"
+                    ? "border-indigo-400/90 bg-indigo-950/94 text-indigo-50"
+                    : "border-fuchsia-400/90 bg-purple-950/94 text-purple-50"
+              }`}
+            >
+              <div className="shrink-0 flex items-center gap-1">
+                <div className="w-12 sm:w-14 aspect-[5/7] rounded-lg overflow-hidden border border-white/30 bg-slate-950 shadow-lg">
+                  <div
+                    role="img"
+                    aria-label={IK_CARD_META[bombNotice.primaryCard.type].nameVi}
+                    className="w-full h-full"
+                    style={getIkCardSpriteBgStyle(
+                      bombNotice.primaryCard.type,
+                      bombNotice.primaryCard.id
+                    )}
+                  />
+                </div>
+                {bombNotice.secondaryCard && (
+                  <div className="w-12 sm:w-14 aspect-[5/7] rounded-lg overflow-hidden border border-emerald-300/70 bg-slate-950 shadow-lg -ml-3 rotate-6">
+                    <div
+                      role="img"
+                      aria-label={
+                        IK_CARD_META[bombNotice.secondaryCard.type].nameVi
+                      }
+                      className="w-full h-full"
+                      style={getIkCardSpriteBgStyle(
+                        bombNotice.secondaryCard.type,
+                        bombNotice.secondaryCard.id
+                      )}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex-1 min-w-0 text-left space-y-0.5">
+                <p
+                  className={`text-[10.5px] font-black uppercase tracking-wider ${
+                    bombNotice.kind === "DEFUSE"
+                      ? "text-emerald-300"
+                      : bombNotice.kind === "BLACK_HOLE"
+                        ? "text-indigo-300"
+                        : "text-fuchsia-300"
+                  }`}
+                >
+                  {bombNotice.kind === "DEFUSE"
+                    ? "HÚ HỒN! BỐC MÈO NỔ — GỠ BOM THÀNH CÔNG"
+                    : bombNotice.kind === "BLACK_HOLE"
+                      ? "HỐ ĐEN VŨ TRỤ! HÚT SẠCH BÀI"
+                      : "CẢNH BÁO! LÁ NGUY HIỂM ĐÃ LẬT NGỬA"}
+                </p>
+                <p className="text-xs font-extrabold leading-snug text-white">
+                  {bombNotice.detailVi}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setBombNotice(null)}
+                className="shrink-0 self-start rounded-lg border border-white/15 bg-black/30 hover:bg-black/50 px-2 py-0.5 text-[11px] font-bold text-slate-200 cursor-pointer"
+                aria-label="Đóng cảnh báo bom"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
+
       {/* Multi-Card Combo / Purrfect Boost Showcase Banner (shows ALL played cards to everyone) */}
-      {comboNotice && !stealNotice && (
+      {comboNotice && !stealNotice && !bombNotice && (
         <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,460px)] pointer-events-none">
           <div
             className={`pointer-events-auto rounded-2xl border backdrop-blur-md p-2.5 sm:p-3 shadow-2xl space-y-2 ${
