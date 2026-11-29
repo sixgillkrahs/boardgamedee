@@ -12,11 +12,20 @@ import { carcassonneCartridge } from "@/cartridges/carcassonne";
 import { oneNightWerewolfCartridge } from "@/cartridges/one-night-werewolf";
 import { patchworkCartridge } from "@/cartridges/patchwork";
 import { sevenWondersDuelCartridge } from "@/cartridges/seven-wonders-duel";
+import { dixitCartridge } from "@/cartridges/dixit";
+
+export type CatalogCategory =
+  | "duel"
+  | "strategy"
+  | "party"
+  | "card"
+  | "coop";
 
 export interface CatalogEntry {
   cartridgeId: string;
   title: string;
   genreVi: string;
+  categories: CatalogCategory[];
   subtitle: string;
   description: string;
   minSeats: number;
@@ -42,6 +51,7 @@ const CARTRIDGES = new Map<string, GameCartridge<any, any, any, any>>([
   [oneNightWerewolfCartridge.cartridgeId, oneNightWerewolfCartridge],
   [patchworkCartridge.cartridgeId, patchworkCartridge],
   [sevenWondersDuelCartridge.cartridgeId, sevenWondersDuelCartridge],
+  [dixitCartridge.cartridgeId, dixitCartridge],
 ]);
 
 export function getCartridge(
@@ -62,6 +72,7 @@ export function listCartridges(): CatalogEntry[] {
       cartridgeId: werewolfCartridge.cartridgeId,
       title: werewolfCartridge.title,
       genreVi: "Suy luận xã hội • Ẩn vai trò",
+      categories: ["party"],
       subtitle: werewolfCartridge.subtitle,
       description: werewolfCartridge.description,
       minSeats: werewolfCartridge.minSeats,
@@ -75,6 +86,7 @@ export function listCartridges(): CatalogEntry[] {
       cartridgeId: coupCartridge.cartridgeId,
       title: coupCartridge.title,
       genreVi: "Đấu trí • Thao túng",
+      categories: ["party", "card"],
       subtitle: coupCartridge.subtitle,
       description: coupCartridge.description,
       minSeats: coupCartridge.minSeats,
@@ -88,6 +100,7 @@ export function listCartridges(): CatalogEntry[] {
       cartridgeId: splendorCartridge.cartridgeId,
       title: splendorCartridge.title,
       genreVi: "Chiến thuật • Thu thập đá quý",
+      categories: ["strategy"],
       subtitle: splendorCartridge.subtitle,
       description: splendorCartridge.description,
       minSeats: splendorCartridge.minSeats,
@@ -101,6 +114,7 @@ export function listCartridges(): CatalogEntry[] {
       cartridgeId: splendorDuelCartridge.cartridgeId,
       title: splendorDuelCartridge.title,
       genreVi: "Đối kháng 1v1 • Đá quý 5×5",
+      categories: ["duel", "strategy"],
       subtitle: splendorDuelCartridge.subtitle,
       description: splendorDuelCartridge.description,
       minSeats: splendorDuelCartridge.minSeats,
@@ -114,6 +128,7 @@ export function listCartridges(): CatalogEntry[] {
       cartridgeId: deadMansDrawCartridge.cartridgeId,
       title: deadMansDrawCartridge.title,
       genreVi: "Cược may rủi • Hải tặc",
+      categories: ["card"],
       subtitle: deadMansDrawCartridge.subtitle,
       description: deadMansDrawCartridge.description,
       minSeats: deadMansDrawCartridge.minSeats,
@@ -127,6 +142,7 @@ export function listCartridges(): CatalogEntry[] {
       cartridgeId: kingOfTokyoDuelCartridge.cartridgeId,
       title: kingOfTokyoDuelCartridge.title,
       genreVi: "Đối kháng 1v1 • Kaiju Xúc Xắc",
+      categories: ["duel"],
       subtitle: kingOfTokyoDuelCartridge.subtitle,
       description: kingOfTokyoDuelCartridge.description,
       minSeats: kingOfTokyoDuelCartridge.minSeats,
@@ -140,6 +156,7 @@ export function listCartridges(): CatalogEntry[] {
       cartridgeId: heatCartridge.cartridgeId,
       title: heatCartridge.title,
       genreVi: "Đua xe F1 • Quản lý nhiệt & Núp gió",
+      categories: ["strategy", "card"],
       subtitle: heatCartridge.subtitle,
       description: heatCartridge.description,
       minSeats: heatCartridge.minSeats,
@@ -153,6 +170,7 @@ export function listCartridges(): CatalogEntry[] {
       cartridgeId: implodingKittensCartridge.cartridgeId,
       title: implodingKittensCartridge.title,
       genreVi: "Rút bài sinh tồn • 6 Bản mở rộng Mèo Nổ",
+      categories: ["card", "party"],
       subtitle: implodingKittensCartridge.subtitle,
       description: implodingKittensCartridge.description,
       minSeats: implodingKittensCartridge.minSeats,
@@ -166,6 +184,7 @@ export function listCartridges(): CatalogEntry[] {
       cartridgeId: skyTeamCartridge.cartridgeId,
       title: skyTeamCartridge.title,
       genreVi: "Hợp tác 2 người • Hạ cánh máy bay",
+      categories: ["coop", "strategy"],
       subtitle: skyTeamCartridge.subtitle,
       description: skyTeamCartridge.description,
       minSeats: skyTeamCartridge.minSeats,
@@ -180,6 +199,7 @@ export function listCartridges(): CatalogEntry[] {
       cartridgeId: carcassonneCartridge.cartridgeId,
       title: carcassonneCartridge.title,
       genreVi: "Xếp bản đồ • Chiến thuật trung cổ",
+      categories: ["strategy"],
       subtitle: carcassonneCartridge.subtitle,
       description: carcassonneCartridge.description,
       minSeats: carcassonneCartridge.minSeats,
@@ -193,6 +213,7 @@ export function listCartridges(): CatalogEntry[] {
       cartridgeId: oneNightWerewolfCartridge.cartridgeId,
       title: oneNightWerewolfCartridge.title,
       genreVi: "Suy luận tốc độ • Tráo vai 1 đêm",
+      categories: ["party"],
       subtitle: oneNightWerewolfCartridge.subtitle,
       description: oneNightWerewolfCartridge.description,
       minSeats: oneNightWerewolfCartridge.minSeats,
@@ -206,6 +227,7 @@ export function listCartridges(): CatalogEntry[] {
       cartridgeId: patchworkCartridge.cartridgeId,
       title: patchworkCartridge.title,
       genreVi: "Đối kháng 1v1 • Ghép Chăn Polyomino",
+      categories: ["duel", "strategy"],
       subtitle: patchworkCartridge.subtitle,
       description: patchworkCartridge.description,
       minSeats: patchworkCartridge.minSeats,
@@ -220,6 +242,7 @@ export function listCartridges(): CatalogEntry[] {
       cartridgeId: sevenWondersDuelCartridge.cartridgeId,
       title: sevenWondersDuelCartridge.title,
       genreVi: "Đối kháng 1v1 • Đế Chế & Kỳ Quan",
+      categories: ["duel", "strategy"],
       subtitle: sevenWondersDuelCartridge.subtitle,
       description: sevenWondersDuelCartridge.description,
       minSeats: sevenWondersDuelCartridge.minSeats,
@@ -229,6 +252,20 @@ export function listCartridges(): CatalogEntry[] {
       badgeVi: "Đang mở • 2D Cel-Shaded + Pantheon",
       accentColor: "#f59e0b",
       coverImage: "/covers/seven-wonders-duel-cover.webp",
+    },
+    {
+      cartridgeId: dixitCartridge.cartridgeId,
+      title: dixitCartridge.title,
+      genreVi: "Kể chuyện siêu thực • Đoán ý",
+      categories: ["party"],
+      subtitle: dixitCartridge.subtitle,
+      description: dixitCartridge.description,
+      minSeats: dixitCartridge.minSeats,
+      maxSeats: dixitCartridge.maxSeats,
+      available: true,
+      badgeVi: "Đang mở • Dixit Classic 3-6 Người",
+      accentColor: "#a855f7",
+      coverImage: "/covers/dixit-cover.webp?v=2",
     },
   ];
 }

@@ -23,6 +23,11 @@ import {
   SevenWondersDuelRulesContent,
 } from "@/components/rooms/seven-wonders-duel-room";
 import {
+  DixitConfigContent,
+  DixitRoom,
+  DixitRulesContent,
+} from "@/components/rooms/dixit-room";
+import {
   HeatConfigContent,
   HeatRoom,
   HeatRulesContent,
@@ -75,6 +80,11 @@ import {
 import type { GameRoomModuleProps } from "@/components/rooms/types";
 
 const RULES_MODAL_META: Record<string, { title: string; subtitle: string }> = {
+  dixit: {
+    title: "Luật Chơi Dixit Classic (3–6 Người Chơi)",
+    subtitle:
+      "84 Lá Tranh Siêu Thực • Đường Chạy Thỏ 0-30 • Luật 3 Người Nộp 2 Lá Mồi & Tính Điểm Hộp Gốc",
+  },
   "seven-wonders-duel": {
     title: "Luật Chơi 7 Wonders Duel (Đối Kháng 1v1 • 3 Kỷ Nguyên)",
     subtitle:
@@ -173,6 +183,7 @@ function RoomPageContent({
   } | null>(null);
   const [, setConnected] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [iosPwaHintOpen, setIosPwaHintOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -358,10 +369,11 @@ function RoomPageContent({
 
     if (isExpanded) {
       setIsExpanded(false);
+      setIosPwaHintOpen(false);
       return;
     }
 
-    // Try native Fullscreen API first (Desktop Chrome/Safari/Firefox, Android Chrome)
+    // Try native Fullscreen API first (Desktop Chrome/Safari/Firefox, Android Chrome, iPadOS)
     const canNativeFs = Boolean(
       document.fullscreenEnabled || doc.webkitFullscreenEnabled
     );
@@ -382,9 +394,19 @@ function RoomPageContent({
       }
     }
 
-    // iPhone Safari fallback: collapse header bar & maximize game viewport to 100dvh
+    // iPhone Safari/Chrome fallback: collapse header bar & maximize game viewport to 100dvh
     setIsExpanded(true);
     window.scrollTo(0, 1);
+
+    // If opened inside iPhone browser tab (not yet launched as Home Screen PWA), show a quick 1-tap hint
+    const nav = navigator as Navigator & { standalone?: boolean };
+    const isIphone = /iPhone|iPod/i.test(navigator.userAgent);
+    const isStandalone =
+      Boolean(nav.standalone) ||
+      window.matchMedia?.("(display-mode: standalone)").matches;
+    if (isIphone && !isStandalone) {
+      setIosPwaHintOpen(true);
+    }
   };
 
   const cartridgeId = snapshot?.room.cartridgeId ?? "werewolf";
@@ -417,15 +439,15 @@ function RoomPageContent({
     <div
       className={
         isExpanded
-          ? "fixed inset-0 h-[100dvh] w-screen bg-slate-950 text-slate-100 flex flex-col overflow-hidden z-30"
+          ? "fixed inset-0 h-[100dvh] w-full bg-slate-950 text-slate-100 flex flex-col overflow-hidden z-30 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
           : isViewportLockedRoom
-            ? "h-[100dvh] w-full bg-slate-950 text-slate-100 flex flex-col overflow-hidden"
-            : "min-h-[100dvh] bg-slate-950 text-slate-100 flex flex-col overflow-x-hidden"
+            ? "h-[100dvh] w-full bg-slate-950 text-slate-100 flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]"
+            : "min-h-[100dvh] bg-slate-950 text-slate-100 flex flex-col overflow-x-hidden pb-[env(safe-area-inset-bottom)]"
       }
     >
       {/* Compact Floating Controls when Expanded / iPhone Zen Fullscreen is active */}
       {isExpanded && (
-        <div className="fixed top-1.5 right-1.5 z-40 flex items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900/85 backdrop-blur-md p-1 shadow-xl">
+        <div className="fixed top-[max(0.375rem,env(safe-area-inset-top))] right-[max(0.375rem,env(safe-area-inset-right))] z-40 flex items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900/85 backdrop-blur-md p-1 shadow-xl">
           <button
             type="button"
             onClick={() => openDrawer()}
@@ -465,9 +487,30 @@ function RoomPageContent({
         </div>
       )}
 
+      {/* One-tap iPhone PWA Fullscreen Tip (shown only when clicking Expand inside non-standalone iPhone browser) */}
+      {iosPwaHintOpen && (
+        <div className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-3 z-50 flex justify-center pointer-events-none">
+          <div className="pointer-events-auto max-w-md w-full rounded-2xl border border-amber-400/50 bg-slate-950/95 backdrop-blur-md px-3.5 py-2.5 shadow-2xl flex items-start justify-between gap-3 text-xs text-slate-200">
+            <p className="leading-relaxed">
+              <strong className="text-amber-300">Mẹo full 100% trên iPhone:</strong>{" "}
+              Bấm nút <strong>Chia sẻ (Share)</strong> ở thanh Safari rồi chọn{" "}
+              <strong>Thêm vào Màn hình chính</strong> và mở từ biểu tượng
+              BoardGameDee để ẩn hoàn toàn thanh địa chỉ.
+            </p>
+            <button
+              type="button"
+              onClick={() => setIosPwaHintOpen(false)}
+              className="shrink-0 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2 py-1 text-[11px] font-bold text-slate-200 cursor-pointer"
+            >
+              Đóng
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Top Platform Header Bar (hidden in Expanded/iPhone Zen Fullscreen mode, single-row slim on mobile) */}
       {!isExpanded && (
-      <header className="shrink-0 border-b border-slate-800/80 bg-slate-900/85 backdrop-blur px-2 py-1.5 [@media(max-height:500px)]:py-1 sm:px-4 sm:py-2.5 flex flex-nowrap items-center justify-between gap-1.5 sm:gap-2 z-30">
+      <header className="shrink-0 border-b border-slate-800/80 bg-slate-900/85 backdrop-blur pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 [@media(max-height:500px)]:pb-1 sm:pt-[max(0.625rem,env(safe-area-inset-top))] sm:pb-2.5 pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] sm:px-4 flex flex-nowrap items-center justify-between gap-1.5 sm:gap-2 z-30">
         <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
           <button
             type="button"
@@ -607,6 +650,8 @@ function RoomPageContent({
       {/* Active Game Room Module (mounts once all assets are preloaded) */}
       {!assetLoader.ready ? (
         <div className="flex-1 min-h-0 bg-slate-950" />
+      ) : cartridgeId === "dixit" ? (
+        <DixitRoom {...roomProps} />
       ) : cartridgeId === "seven-wonders-duel" ? (
         <SevenWondersDuelRoom {...roomProps} />
       ) : cartridgeId === "patchwork" ? (
@@ -684,7 +729,14 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {cartridgeId === "seven-wonders-duel" ? (
+              {cartridgeId === "dixit" ? (
+                <DixitConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
+              ) : cartridgeId === "seven-wonders-duel" ? (
                 <SevenWondersDuelConfigContent
                   snapshot={snapshot}
                   isLobby={isLobby}
@@ -805,7 +857,9 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              {cartridgeId === "seven-wonders-duel" ? (
+              {cartridgeId === "dixit" ? (
+                <DixitRulesContent />
+              ) : cartridgeId === "seven-wonders-duel" ? (
                 <SevenWondersDuelRulesContent />
               ) : cartridgeId === "patchwork" ? (
                 <PatchworkRulesContent />

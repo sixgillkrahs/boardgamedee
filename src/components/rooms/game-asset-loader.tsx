@@ -179,6 +179,21 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
       },
     ],
   },
+  dixit: {
+    titleVi: "Dixit",
+    assets: [
+      { url: "/covers/dixit-cover.webp?v=2", labelVi: "Bìa Dixit cổ tích" },
+      { url: "/sprites/dixit/lobby-bg.webp", labelVi: "Ảnh nền phòng chờ Dixit" },
+      { url: "/sprites/dixit/sheet-1.webp?v=2", labelVi: "Bộ tranh Dixit 1/7" },
+      { url: "/sprites/dixit/sheet-2.webp?v=2", labelVi: "Bộ tranh Dixit 2/7" },
+      { url: "/sprites/dixit/sheet-3.webp?v=2", labelVi: "Bộ tranh Dixit 3/7" },
+      { url: "/sprites/dixit/sheet-4.webp?v=2", labelVi: "Bộ tranh Dixit 4/7" },
+      { url: "/sprites/dixit/sheet-5.webp?v=2", labelVi: "Bộ tranh Dixit 5/7" },
+      { url: "/sprites/dixit/sheet-6.webp?v=2", labelVi: "Bộ tranh Dixit 6/7" },
+      { url: "/sprites/dixit/sheet-7.webp?v=2", labelVi: "Bộ tranh Dixit 7/7" },
+      { url: "/sprites/dixit/back.webp?v=2", labelVi: "Mặt lưng bài Dixit" },
+    ],
+  },
 };
 
 /** Session-level cache so re-entering or re-rendering an already loaded game is instant */
