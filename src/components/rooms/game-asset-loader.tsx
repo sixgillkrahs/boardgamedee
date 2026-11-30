@@ -194,6 +194,76 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
       { url: "/sprites/dixit/back.webp?v=2", labelVi: "Mặt lưng bài Dixit" },
     ],
   },
+  "ark-nova": {
+    titleVi: "Ark Nova",
+    assets: [
+      { url: "/covers/ark-nova-cover.webp", labelVi: "Bìa sở thú Ark Nova" },
+      {
+        url: "/sprites/ark-nova-cards-pixel.webp",
+        labelVi: "Bộ 48 Sprite Pixel Động Vật, Nhà Tài Trợ & Công Trình",
+      },
+      {
+        url: "/sprites/ark-nova-tokens.webp",
+        labelVi: "Bộ Token, Biểu Tượng, Sở Thú Đối Tác & Đại Học",
+      },
+      {
+        url: "/sprites/ark-nova-map-bg.webp",
+        labelVi: "Bản Đồ Sở Thú Lục Giác Ark Nova",
+      },
+      {
+        url: "/sprites/ark-nova-map-border.webp",
+        labelVi: "Khung Viền Bản Đồ Sở Thú",
+      },
+      {
+        url: "/sprites/ark-nova-break-steps.webp",
+        labelVi: "Bảng Quy Trình Nghỉ Giải Lao (Break 1–6)",
+      },
+      {
+        url: "/sprites/ark-nova-buildings.webp",
+        labelVi: "Mảnh Chuồng Lục Giác, Kiosk, Pavilion, Nhà Bò Sát & Vườn Chim",
+      },
+      {
+        url: "/sprites/ark-nova-cylinders.webp",
+        labelVi: "Quân Cờ Gỗ Người Chơi Ark Nova",
+      },
+      {
+        url: "/sprites/ark-nova-table-bg.webp",
+        labelVi: "Mặt Bàn Gỗ Ark Nova",
+      },
+      {
+        url: "/sprites/ark-nova-card-bgs.webp",
+        labelVi: "Nền Thẻ Bài Động Vật, Tài Trợ, Dự Án & Mặt Lưng Bài",
+      },
+      {
+        url: "/sprites/ark-nova-card-bonus.webp",
+        labelVi: "Thẻ Thưởng Hấp Dẫn, Bảo Tồn & Uy Tín Trên Lá Bài",
+      },
+      {
+        url: "/sprites/ark-nova-projects.webp",
+        labelVi: "Bộ Tranh Dự Án Bảo Tồn & Tính Điểm Cuối Ván",
+      },
+      {
+        url: "/sprites/ark-nova-buildings-help.webp",
+        labelVi: "Bảng Chọn Nhanh Công Trình (Buildings Help)",
+      },
+      {
+        url: "/sprites/ark-nova-sp-235.webp",
+        labelVi: "Tranh 2D Thẻ Sponsorship: Elephants (#235)",
+      },
+      {
+        url: "/sprites/ark-nova-sp-231.webp",
+        labelVi: "Tranh 2D Thẻ Sponsorship: Primates (#231)",
+      },
+      {
+        url: "/sprites/ark-nova-sp-281.webp",
+        labelVi: "Tranh 2D Thẻ Promo Pinball Arcade (#281)",
+      },
+      {
+        url: "/sprites/ark-nova-an-424.webp",
+        labelVi: "Tranh 2D Thẻ Gấu Mèo Raccoon (#424)",
+      },
+    ],
+  },
 };
 
 /** Session-level cache so re-entering or re-rendering an already loaded game is instant */

@@ -77,9 +77,19 @@ import {
   WerewolfRoom,
   WerewolfRulesContent,
 } from "@/components/rooms/werewolf-room";
+import {
+  ArkNovaConfigContent,
+  ArkNovaRoom,
+  ArkNovaRulesContent,
+} from "@/components/rooms/ark-nova-room";
 import type { GameRoomModuleProps } from "@/components/rooms/types";
 
 const RULES_MODAL_META: Record<string, { title: string; subtitle: string }> = {
+  "ark-nova": {
+    title: "Luật Chơi Ark Nova (1–4 Người • Solo 27 Lượt & Bot AI)",
+    subtitle:
+      "Bản Đồ Lục Giác • 5 Thẻ Hành Động Nâng Cấp • 104 Lá Động Vật/Tài Trợ/Dự Án • Sức Hút & Bảo Tồn",
+  },
   dixit: {
     title: "Luật Chơi Dixit Classic (3–6 Người Chơi)",
     subtitle:
@@ -433,7 +443,9 @@ function RoomPageContent({
     RULES_MODAL_META[cartridgeId] ?? RULES_MODAL_META.werewolf;
 
   const isViewportLockedRoom =
-    cartridgeId === "imploding-kittens" || cartridgeId === "patchwork";
+    cartridgeId === "imploding-kittens" ||
+    cartridgeId === "patchwork" ||
+    cartridgeId === "ark-nova";
 
   return (
     <div
@@ -650,6 +662,8 @@ function RoomPageContent({
       {/* Active Game Room Module (mounts once all assets are preloaded) */}
       {!assetLoader.ready ? (
         <div className="flex-1 min-h-0 bg-slate-950" />
+      ) : cartridgeId === "ark-nova" ? (
+        <ArkNovaRoom {...roomProps} />
       ) : cartridgeId === "dixit" ? (
         <DixitRoom {...roomProps} />
       ) : cartridgeId === "seven-wonders-duel" ? (
@@ -729,7 +743,14 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {cartridgeId === "dixit" ? (
+              {cartridgeId === "ark-nova" ? (
+                <ArkNovaConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
+              ) : cartridgeId === "dixit" ? (
                 <DixitConfigContent
                   snapshot={snapshot}
                   isLobby={isLobby}
@@ -857,7 +878,9 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              {cartridgeId === "dixit" ? (
+              {cartridgeId === "ark-nova" ? (
+                <ArkNovaRulesContent />
+              ) : cartridgeId === "dixit" ? (
                 <DixitRulesContent />
               ) : cartridgeId === "seven-wonders-duel" ? (
                 <SevenWondersDuelRulesContent />

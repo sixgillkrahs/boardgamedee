@@ -13,6 +13,7 @@ import { oneNightWerewolfCartridge } from "@/cartridges/one-night-werewolf";
 import { patchworkCartridge } from "@/cartridges/patchwork";
 import { sevenWondersDuelCartridge } from "@/cartridges/seven-wonders-duel";
 import { dixitCartridge } from "@/cartridges/dixit";
+import { arkNovaCartridge } from "@/cartridges/ark-nova";
 
 export type CatalogCategory =
   | "duel"
@@ -52,6 +53,7 @@ const CARTRIDGES = new Map<string, GameCartridge<any, any, any, any>>([
   [patchworkCartridge.cartridgeId, patchworkCartridge],
   [sevenWondersDuelCartridge.cartridgeId, sevenWondersDuelCartridge],
   [dixitCartridge.cartridgeId, dixitCartridge],
+  [arkNovaCartridge.cartridgeId, arkNovaCartridge],
 ]);
 
 export function getCartridge(
@@ -266,6 +268,21 @@ export function listCartridges(): CatalogEntry[] {
       badgeVi: "Đang mở • Dixit Classic 3-6 Người",
       accentColor: "#a855f7",
       coverImage: "/covers/dixit-cover.webp?v=2",
+    },
+    {
+      cartridgeId: arkNovaCartridge.cartridgeId,
+      title: arkNovaCartridge.title,
+      genreVi: "Chiến thuật Euro • Xây Sở Thú & Bảo Tồn",
+      categories: ["strategy", "card"],
+      subtitle: arkNovaCartridge.subtitle,
+      description: arkNovaCartridge.description,
+      minSeats: arkNovaCartridge.minSeats,
+      maxSeats: arkNovaCartridge.maxSeats,
+      seatsLabelVi: "1–4 người (có Solo 27 lượt & Bot AI)",
+      available: true,
+      badgeVi: "Đang mở • Pixel 2D • 4 Bản Đồ",
+      accentColor: "#10b981",
+      coverImage: "/covers/ark-nova-cover.webp",
     },
   ];
 }
