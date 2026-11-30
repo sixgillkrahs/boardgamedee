@@ -382,7 +382,7 @@ function scoreAndFinishRound(
     state.winnerSeatNo = winner.seatNo;
     events.push({
       eventType: "JAIPUR_MATCH_OVER",
-      message: `👑 ${winner.displayName} đạt ${winner.seals} Ấn Tín Hoàng Gia và trở thành Thương Nhân Độc Quyền của Maharaja xứ Jaipur!`,
+      message: `${winner.displayName} đạt ${winner.seals} Ấn Tín Hoàng Gia và trở thành Thương Nhân Độc Quyền của Maharaja xứ Jaipur!`,
       visibleToSeatNos: "all",
       payload: { winnerSeatNo: winner.seatNo },
     });
@@ -438,7 +438,7 @@ function beginNextRound(state: JaipurState, nowMs: number): MatchEventRecord[] {
   return [
     {
       eventType: "JAIPUR_ROUND_START",
-      message: `🐪 Ván ${nextRoundNumber} bắt đầu! ${starter.displayName} (người thua ván trước) được quyền đi trước.`,
+      message: `Ván ${nextRoundNumber} bắt đầu! ${starter.displayName} (người thua ván trước) được quyền đi trước.`,
       visibleToSeatNos: "all",
     },
   ];
@@ -564,7 +564,7 @@ export const jaipurCartridge: GameCartridge<
       events: [
         {
           eventType: "JAIPUR_MATCH_START",
-          message: `🕌 Phiên chợ Jaipur bắt đầu (Best of ${config.sealsToWin === 2 ? 3 : 1})! ${starter.displayName} đi trước.`,
+          message: `Phiên chợ Jaipur bắt đầu (Best of ${config.sealsToWin === 2 ? 3 : 1})! ${starter.displayName} đi trước.`,
           visibleToSeatNos: "all",
         },
       ],
@@ -641,11 +641,12 @@ export const jaipurCartridge: GameCartridge<
           kind: "take_single",
           labelVi,
           cardsTaken: [picked.type],
+          marketIndices: [idx],
           timestampMs: nowMs,
         };
         events.push({
           eventType: "JAIPUR_TAKE_SINGLE",
-          message: `🛍️ ${labelVi}`,
+          message: labelVi,
           visibleToSeatNos: "all",
         });
         break;
@@ -679,17 +680,18 @@ export const jaipurCartridge: GameCartridge<
         }
         state.market = nextMarket;
 
-        const labelVi = `${me.displayName} thu toàn bộ ${camelIndices.length} Lạc Đà về đàn (hiện có ${me.camelCount} 🐪).`;
+        const labelVi = `${me.displayName} thu toàn bộ ${camelIndices.length} Lạc Đà về đàn (hiện có ${me.camelCount} Lạc Đà).`;
         state.lastAction = {
           seatNo: me.seatNo,
           kind: "take_camels",
           labelVi,
           cardsTaken: camelIndices.map(() => "camel"),
+          marketIndices: camelIndices,
           timestampMs: nowMs,
         };
         events.push({
           eventType: "JAIPUR_TAKE_CAMELS",
-          message: `🐪 ${labelVi}`,
+          message: labelVi,
           visibleToSeatNos: "all",
         });
         break;
@@ -747,11 +749,12 @@ export const jaipurCartridge: GameCartridge<
           labelVi,
           cardsTaken: takenCards.map((c) => c.type),
           cardsGiven: replacementPool.map((c) => c.type),
+          marketIndices: [...command.marketIndices],
           timestampMs: nowMs,
         };
         events.push({
           eventType: "JAIPUR_EXCHANGE",
-          message: `🔄 ${labelVi}`,
+          message: labelVi,
           visibleToSeatNos: "all",
         });
         break;
@@ -812,12 +815,13 @@ export const jaipurCartridge: GameCartridge<
           soldGood: good,
           soldCount: count,
           earnedGoodsPoints: earnedPoints,
+          earnedTokenValues: earnedTokens.map((t) => t.value),
           earnedBonusTier,
           timestampMs: nowMs,
         };
         events.push({
           eventType: "JAIPUR_SELL",
-          message: `💰 ${labelVi}`,
+          message: labelVi,
           visibleToSeatNos: "all",
         });
         break;

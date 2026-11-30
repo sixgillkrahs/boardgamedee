@@ -273,7 +273,7 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
         labelVi: "Bàn Chợ Hoàng Gia Jaipur 2D Cel-Shaded",
       },
       {
-        url: "/sprites/jaipur-tokens-cel.webp",
+        url: "/sprites/jaipur-tokens-cel.webp?v=3",
         labelVi: "Bộ 12 Token Hàng Hóa, Thưởng & Ấn Tín 2D Cel-Shaded",
       },
       {
@@ -281,7 +281,7 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
         labelVi: "Bộ 8 Lá Bài Hàng Hóa, Lạc Đà & Mặt Lưng 2D Cel-Shaded",
       },
       {
-        url: "/sprites/jaipur-bonus-values-cel.webp",
+        url: "/sprites/jaipur-bonus-values-cel.webp?v=2",
         labelVi: "Bộ 9 Xu Vàng Điểm Thưởng (1–10) 2D Cel-Shaded",
       },
       {

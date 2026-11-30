@@ -13,7 +13,6 @@ import {
   type JaipurPlayerView,
 } from "@/cartridges/jaipur";
 import { JaipurCanvas } from "@/components/jaipur-canvas";
-import { JaipurCardTile } from "@/components/jaipur-card";
 import {
   JAIPUR_BONUS_VALUE_CELL,
   JAIPUR_CUSTOM_ART,
@@ -28,6 +27,7 @@ export function JaipurRoom({
   snapshot,
   isLobby,
   busy,
+  soundEnabled,
   sendRoomAction,
   setErrorMsg,
   onOpenDrawer,
@@ -44,6 +44,19 @@ export function JaipurRoom({
   const [giveCamels, setGiveCamels] = useState(0);
   const [sellGood, setSellGood] = useState<JaipurGoodType | null>(null);
   const [sellCount, setSellCount] = useState(0);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (!snapshot?.phaseDeadlineMs) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [snapshot?.phaseDeadlineMs]);
+
+  const remainingSec = useMemo(() => {
+    if (!snapshot?.phaseDeadlineMs) return null;
+    return Math.max(0, Math.ceil((snapshot.phaseDeadlineMs - nowMs) / 1000));
+  }, [snapshot?.phaseDeadlineMs, nowMs]);
 
   // Reset selections whenever round/turn/phase changes
   useEffect(() => {
@@ -245,6 +258,21 @@ export function JaipurRoom({
     }
   };
 
+  const handleClickMyCamels = () => {
+    if (!isMyTurn || busy || !me || me.camelCount <= 0 || !isExchangeMode) {
+      return;
+    }
+    const maxCamelsToGive = Math.min(
+      me.camelCount,
+      Math.max(0, selectedMarketIndices.length - selectedHandIndices.length)
+    );
+    if (maxCamelsToGive <= 0) {
+      setGiveCamels(0);
+      return;
+    }
+    setGiveCamels((prev) => (prev >= maxCamelsToGive ? 0 : prev + 1));
+  };
+
   const clearSelection = () => {
     setSelectedMarketIndices([]);
     setSelectedHandIndices([]);
@@ -264,11 +292,17 @@ export function JaipurRoom({
           mode={isLobby || !view ? "lobby" : "match"}
           view={view}
           viewerSeatNo={viewerSeatNo}
+          soundEnabled={soundEnabled}
           selectedMarketIndices={selectedMarketIndices}
+          selectedHandIndices={selectedHandIndices}
+          giveCamels={giveCamels}
           selectedSellGood={sellGood}
+          isExchangeMode={isExchangeMode}
           canAct={isMyTurn && !busy}
           onClickMarketCard={handleClickMarketCard}
           onClickGoodsPile={handleClickGoodsPile}
+          onClickHandCard={handleClickHandCard}
+          onClickMyCamels={handleClickMyCamels}
         />
 
         {/* CENTERED FLOATING LOBBY CARD OVER CANVAS (NO RIGHT SIDEBAR!) */}
@@ -283,7 +317,7 @@ export function JaipurRoom({
                 sendRoomAction={sendRoomAction}
               />
               <div className="rounded-xl border border-amber-500/20 bg-amber-950/25 p-2.5 text-[11px] text-amber-100/85 space-y-1 leading-relaxed">
-                <p className="font-bold text-amber-300">✨ Mẹo Nhanh Jaipur</p>
+                <p className="font-bold text-amber-300">Mẹo Nhanh Jaipur</p>
                 <p>• <strong>Kim Cương / Vàng / Bạc</strong> phải bán tối thiểu <strong>2 lá</strong>.</p>
                 <p>• Bán bộ <strong>3 / 4 / 5+ lá</strong> nhận ngay <strong>Token Thưởng bí mật</strong>.</p>
                 <p>• Giữ nhiều <strong>Lạc Đà</strong> hơn cuối ván nhận <strong>+5 Rupee</strong>.</p>
@@ -306,8 +340,8 @@ export function JaipurRoom({
                   <div className="text-center space-y-1">
                     <span className="inline-block rounded-full bg-amber-400/20 border border-amber-300/40 px-3 py-0.5 text-[11px] font-black uppercase tracking-wider text-amber-200">
                       {view.phase === "match_over"
-                        ? "👑 Chung Cuộc Jaipur"
-                        : `🕌 Tổng Kết Ván ${view.lastRoundSummary.roundNumber}`}
+                        ? "Chung Cuộc Jaipur"
+                        : `Tổng Kết Ván ${view.lastRoundSummary.roundNumber}`}
                     </span>
                     <h3 className="text-lg sm:text-xl font-black text-amber-100">
                       {view.players.find(
@@ -347,7 +381,7 @@ export function JaipurRoom({
                         >
                           <div className="flex items-center justify-between gap-1">
                             <span className="text-xs font-black truncate">
-                              {isWin ? "♛ " : ""}
+                              {isWin ? "[Thắng] " : ""}
                               {bp.displayName}
                             </span>
                             <span className="text-base font-black text-amber-300">
@@ -364,7 +398,7 @@ export function JaipurRoom({
                               <span>+{bp.bonusPoints}</span>
                             </div>
                             <div className="flex justify-between">
-                              <span>Đàn Lạc Đà ({bp.camelCount} 🐪)</span>
+                              <span>Đàn Lạc Đà ({bp.camelCount})</span>
                               <span
                                 className={
                                   bp.camelBonus > 0
@@ -422,33 +456,44 @@ export function JaipurRoom({
                       }
                       className="w-full rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 py-2.5 text-sm font-black text-slate-950 shadow-lg cursor-pointer transition disabled:opacity-50"
                     >
-                      🐪 Bắt Đầu Ván {view.roundNumber + 1} (Người thua đi trước)
+                      Bắt Đầu Ván {view.roundNumber + 1} (Người thua đi trước)
                     </button>
                   )}
 
                   {view.phase === "match_over" && snapshot?.isHost && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        void sendRoomAction({ type: "RESET_LOBBY" })
-                      }
-                      className="w-full rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 py-2.5 text-sm font-black text-slate-950 shadow-lg cursor-pointer transition disabled:opacity-50"
-                    >
-                      🔄 Chơi Lại Trận Mới
-                    </button>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void sendRoomAction({ type: "START_MATCH" })
+                        }
+                        className="rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 py-2.5 text-sm font-black text-slate-950 shadow-lg cursor-pointer transition disabled:opacity-50"
+                      >
+                        Chơi Trận Mới
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          void sendRoomAction({ type: "REMATCH" })
+                        }
+                        className="rounded-xl border border-amber-300/45 bg-slate-900/80 hover:bg-slate-800 py-2.5 text-sm font-black text-amber-100 shadow cursor-pointer transition disabled:opacity-50"
+                      >
+                        Về Phòng Chờ
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
             )}
       </div>
 
-      {/* UNIFIED FULL-WIDTH BOTTOM ACTION & HAND DOCK (MATCH MODE — NO RIGHT SIDEBAR!) */}
+      {/* SLIM SINGLE-ROW BOTTOM STATUS & CONTEXTUAL ACTION BAR (MAXIMIZES GOLDEN TABLETOP!) */}
       {!isLobby && view && (
-        <div className="shrink-0 rounded-2xl border border-amber-500/35 bg-gradient-to-r from-[#260D10] via-[#341216] to-[#260D10] px-3 py-2 shadow-2xl space-y-2">
-          {/* Compact Inline Action & Turn Bar */}
+        <div className="shrink-0 rounded-2xl border border-amber-500/35 bg-gradient-to-r from-[#260D10] via-[#341216] to-[#260D10] px-3 py-2 shadow-2xl">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            {/* Left: Turn & Hand Status */}
+            {/* Left: Turn, Timer, Self Score, Seals & Revealed Bonus Tokens */}
             <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
               <span
                 className={`rounded-full px-2.5 py-1 text-[11px] font-black border ${
@@ -458,25 +503,66 @@ export function JaipurRoom({
                 }`}
               >
                 {view.phase === "match_over"
-                  ? "👑 Kết thúc"
+                  ? "Kết thúc"
                   : view.phase === "round_over"
-                    ? `🕌 Tổng kết Ván ${view.roundNumber}`
+                    ? `Tổng kết Ván ${view.roundNumber}`
                     : isMyTurn
-                      ? `★ Lượt bạn • V${view.roundNumber} L${view.turnNumber}`
-                      : `⏳ Chờ ${
+                      ? `Lượt bạn • V${view.roundNumber} L${view.turnNumber}`
+                      : `Chờ ${
                           view.players.find(
                             (p) => p.seatNo === view.activeSeatNo
                           )?.displayName ?? "đối thủ"
                         }`}
               </span>
+              {remainingSec !== null && view.phase === "playing" && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-mono font-black border ${
+                    remainingSec <= 10
+                      ? "bg-rose-500/25 border-rose-400 text-rose-200 animate-pulse"
+                      : "bg-sky-500/15 border-sky-400/40 text-sky-200"
+                  }`}
+                >
+                  {remainingSec}s
+                </span>
+              )}
               {me && (
                 <>
-                  <span className="rounded-full bg-black/40 border border-amber-400/30 px-2 py-0.5 text-[11px] font-bold text-amber-100">
-                    🃏 {myHand.length}/{JAIPUR_HAND_LIMIT}
+                  <span className="rounded-full bg-amber-500/20 border border-amber-400/45 px-2.5 py-0.5 text-[11px] font-mono font-black text-amber-200">
+                    {me.knownPoints}₹ • Ấn Tín {me.seals}/{view.config.sealsToWin}
                   </span>
-                  <span className="rounded-full bg-amber-500/20 border border-amber-400/40 px-2 py-0.5 text-[11px] font-bold text-amber-200">
-                    🐪 {me.camelCount}
+                  <span className="hidden md:inline rounded-full bg-black/40 border border-amber-400/25 px-2 py-0.5 text-[11px] font-bold text-amber-100/90">
+                    Tay {myHand.length}/{JAIPUR_HAND_LIMIT} • Cạn {view.emptyGoodsPilesCount}/3
                   </span>
+                  {me.bonusTokens.length > 0 && (
+                    <div className="hidden sm:flex items-center gap-1">
+                      {me.bonusTokens.slice(0, 5).map((bt) => {
+                        const cell =
+                          bt.value !== null
+                            ? JAIPUR_BONUS_VALUE_CELL[bt.value]
+                            : null;
+                        const sheetUrl = JAIPUR_CUSTOM_ART.bonusValuesSheetUrl;
+                        return sheetUrl && cell ? (
+                          <span
+                            key={bt.id}
+                            title={`Token Thưởng ${bt.tier} lá: +${bt.value} Rupee`}
+                            className="inline-block w-6 h-6 rounded-full shadow"
+                            style={{
+                              backgroundImage: `url(${sheetUrl})`,
+                              backgroundSize: "300% 300%",
+                              backgroundPosition: `${(cell.col / 2) * 100}% ${(cell.row / 2) * 100}%`,
+                            }}
+                          />
+                        ) : (
+                          <span
+                            key={bt.id}
+                            className="rounded-full bg-amber-400/20 border border-amber-300/40 px-1.5 py-0.5 text-[10px] font-bold text-amber-200"
+                          >
+                            +{bt.value ?? "?"}₹
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
                 </>
               )}
             </div>
@@ -493,7 +579,7 @@ export function JaipurRoom({
                   }
                   className="rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 px-3.5 py-1.5 text-xs font-black text-slate-950 shadow-lg cursor-pointer transition disabled:opacity-40"
                 >
-                  🐪 Thu Toàn Bộ {camelsInMarketCount} Lạc Đà
+                  Thu Toàn Bộ {camelsInMarketCount} Lạc Đà
                 </button>
               )}
 
@@ -501,7 +587,7 @@ export function JaipurRoom({
               {isSingleTakeMode && (
                 me && me.handCount >= JAIPUR_HAND_LIMIT ? (
                   <span className="text-[11px] font-bold text-rose-300">
-                    ⚠️ Tay đầy 7/7 — chọn thêm lá trên Chợ để Đổi, hoặc Bán hàng
+                    Tay đầy 7/7 — chọn thêm lá trên Chợ để Đổi, hoặc Bán hàng
                   </span>
                 ) : (
                   <button
@@ -515,7 +601,7 @@ export function JaipurRoom({
                     }
                     className="rounded-xl bg-gradient-to-r from-emerald-400 to-teal-500 hover:from-emerald-300 hover:to-teal-400 px-3.5 py-1.5 text-xs font-black text-slate-950 shadow-lg cursor-pointer transition disabled:opacity-40"
                   >
-                    🛍️ Lấy 1{" "}
+                    Lấy 1{" "}
                     {
                       JAIPUR_GOOD_META[
                         selectedMarketCards[0].card.type as JaipurGoodType
@@ -534,7 +620,7 @@ export function JaipurRoom({
                   {me.camelCount > 0 && (
                     <div className="inline-flex items-center gap-1 rounded-lg bg-black/50 border border-amber-400/35 px-2 py-1">
                       <span className="text-[11px] font-bold text-amber-200">
-                        🐪
+                        Lạc Đà
                       </span>
                       <button
                         type="button"
@@ -587,7 +673,7 @@ export function JaipurRoom({
                     }
                     className="rounded-xl bg-gradient-to-r from-sky-400 to-indigo-500 hover:from-sky-300 hover:to-indigo-400 px-3.5 py-1.5 text-xs font-black text-slate-950 shadow-lg cursor-pointer transition disabled:opacity-40"
                   >
-                    🔄 Đổi ({selectedMarketIndices.length} ↔{" "}
+                    Đổi ({selectedMarketIndices.length} lấy{" "}
                     {selectedMarketIndices.length})
                   </button>
                 </>
@@ -621,12 +707,12 @@ export function JaipurRoom({
                     <span className="text-[11px] font-black text-emerald-300">
                       +{sellPreview.goodsPoints}₹
                       {sellPreview.bonusTier && sellPreview.bonusAvailable
-                        ? ` + 🎁${sellPreview.bonusTier}★`
+                        ? ` + Thưởng ${sellPreview.bonusTier}★`
                         : ""}
                     </span>
                   ) : (
                     <span className="text-[11px] font-bold text-rose-300">
-                      ⚠️ Cần ≥ {JAIPUR_GOOD_META[sellGood].minSell} lá
+                      Cần tối thiểu {JAIPUR_GOOD_META[sellGood].minSell} lá
                     </span>
                   )}
                   <button
@@ -641,7 +727,7 @@ export function JaipurRoom({
                     }
                     className="rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 px-3.5 py-1.5 text-xs font-black text-slate-950 shadow-lg cursor-pointer transition disabled:opacity-40"
                   >
-                    💰 Bán {sellCount} {JAIPUR_GOOD_META[sellGood].shortVi}
+                    Bán {sellCount} {JAIPUR_GOOD_META[sellGood].shortVi}
                   </button>
                 </>
               )}
@@ -661,7 +747,7 @@ export function JaipurRoom({
                         }
                         className="rounded-xl border border-amber-400/60 bg-amber-500/20 hover:bg-amber-500/30 px-3 py-1.5 text-xs font-black text-amber-200 cursor-pointer transition"
                       >
-                        🐪 Thu {camelsInMarketCount} Lạc Đà
+                        Thu {camelsInMarketCount} Lạc Đà
                       </button>
                     ) : (
                       <span className="hidden sm:inline text-[11px] text-amber-100/70">
@@ -687,63 +773,13 @@ export function JaipurRoom({
                 className="rounded-lg border border-amber-500/35 bg-slate-950/80 hover:bg-slate-800 px-2.5 py-1.5 text-[11px] font-bold text-amber-300 inline-flex items-center gap-1 cursor-pointer"
                 title="Mở Kênh Chat"
               >
-                <span>💬</span>
+                <span>Chat</span>
                 <span className="font-mono text-[10px]">
-                  {snapshot?.messages.length ?? 0}
+                  ({snapshot?.messages.length ?? 0})
                 </span>
               </button>
             </div>
           </div>
-
-          {/* Interactive Hand Cards Row */}
-          {me && (
-            <div className="flex items-end justify-start sm:justify-center gap-1.5 sm:gap-2 overflow-x-auto pb-0.5 pt-2 min-h-[112px] sm:min-h-[128px]">
-              {myHand.length === 0 ? (
-                <div className="flex-1 flex items-center justify-center text-xs text-amber-200/60 italic py-6">
-                  Tay bài đang trống — hãy bấm chọn hàng hóa trên Chợ!
-                </div>
-              ) : (
-                myHand.map((card, idx) => {
-                  const isExchangeSel =
-                    isExchangeMode && selectedHandIndices.includes(idx);
-                  const isSellSel =
-                    !isExchangeMode &&
-                    sellGood !== null &&
-                    card.type === sellGood;
-                  const takenTypes = isExchangeMode
-                    ? new Set(
-                        selectedMarketCards.map(
-                          (x) => x.card.type as JaipurGoodType
-                        )
-                      )
-                    : null;
-                  const forbiddenInExchange =
-                    isExchangeMode &&
-                    card.type !== "camel" &&
-                    takenTypes?.has(card.type);
-
-                  return (
-                    <JaipurCardTile
-                      key={card.id}
-                      type={card.type}
-                      selected={isExchangeSel || isSellSel}
-                      disabled={
-                        !isMyTurn || busy || Boolean(forbiddenInExchange)
-                      }
-                      badge={
-                        isExchangeSel
-                          ? "TRẢ"
-                          : isSellSel
-                            ? "BÁN"
-                            : undefined
-                      }
-                      onClick={() => handleClickHandCard(idx)}
-                    />
-                  );
-                })
-              )}
-            </div>
-          )}
         </div>
       )}
     </main>
@@ -792,7 +828,7 @@ export function JaipurConfigContent({
               }`}
             >
               <div className="font-black">
-                {seals === 2 ? "♛ Best of 3 (Chuẩn)" : "⚡ Đấu Nhanh 1 Ván"}
+                {seals === 2 ? "Best of 3 (Chuẩn)" : "Đấu Nhanh 1 Ván"}
               </div>
               <div className="text-[11px] opacity-75 mt-0.5">
                 {seals === 2 ? "Ai đạt 2 Ấn Tín trước thắng" : "1 Ấn Tín phân thắng bại"}
@@ -842,7 +878,7 @@ export function JaipurConfigContent({
                   : "border-slate-700 bg-slate-900/70 text-slate-300"
               }`}
             >
-              {diff === "hard" ? "🔥 Thương Nhân Lão Luyện" : "🌿 Thư Giãn"}
+              {diff === "hard" ? "Thương Nhân Lão Luyện" : "Thư Giãn"}
             </button>
           ))}
         </div>
@@ -856,19 +892,19 @@ export function JaipurRulesContent() {
     <div className="space-y-4 text-xs sm:text-sm text-slate-200 leading-relaxed">
       <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3">
         <h4 className="font-black text-amber-300 mb-1">
-          👑 Mục Tiêu Trò Chơi
+          1. Mục Tiêu Trò Chơi
         </h4>
         <p>
           Bạn và đối thủ là 2 thương nhân hàng đầu xứ Jaipur tranh tài qua các
           ván giao thương. Người có nhiều <strong>Rupee</strong> hơn ở cuối ván
-          nhận <strong>1 Ấn Tín Hoàng Gia (♛)</strong>. Ai giành{" "}
+          nhận <strong>1 Ấn Tín Hoàng Gia</strong>. Ai giành{" "}
           <strong>2 Ấn Tín trước</strong> sẽ chiến thắng chung cuộc!
         </p>
       </div>
 
       <div>
         <h4 className="font-black text-amber-300 mb-1.5">
-          🃏 Bộ Bài 55 Lá &amp; 38 Token Hàng Hóa
+          2. Bộ Bài 55 Lá &amp; 38 Token Hàng Hóa
         </h4>
         <ul className="space-y-1 text-xs text-slate-300 list-disc pl-4">
           {JAIPUR_GOODS_ORDER.map((g) => {
@@ -896,7 +932,7 @@ export function JaipurRulesContent() {
 
       <div>
         <h4 className="font-black text-amber-300 mb-1.5">
-          ⚡ 4 Hành Động Trong Mỗi Lượt (Chọn Đúng 1)
+          3. 4 Hành Động Trong Mỗi Lượt (Chọn Đúng 1)
         </h4>
         <ol className="space-y-1.5 list-decimal pl-4 text-xs text-slate-300">
           <li>
@@ -925,7 +961,7 @@ export function JaipurRulesContent() {
 
       <div>
         <h4 className="font-black text-amber-300 mb-1">
-          🏁 Kết Thúc Ván &amp; Phân Định Hòa
+          4. Kết Thúc Ván &amp; Phân Định Hòa
         </h4>
         <p className="text-xs text-slate-300">
           Ván kết thúc ngay khi <strong>3 chồng Token Hàng Hóa cạn sạch</strong>{" "}

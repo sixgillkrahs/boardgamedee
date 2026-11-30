@@ -44,9 +44,11 @@ export interface JaipurLastActionSummary {
   labelVi: string;
   cardsTaken?: JaipurCardType[];
   cardsGiven?: JaipurCardType[];
+  marketIndices?: number[];
   soldGood?: JaipurGoodType;
   soldCount?: number;
   earnedGoodsPoints?: number;
+  earnedTokenValues?: number[];
   earnedBonusTier?: JaipurBonusTier | null;
   timestampMs: number;
 }

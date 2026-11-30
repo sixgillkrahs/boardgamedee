@@ -14,7 +14,7 @@ const CARD_UI_META: Record<
   JaipurCardType,
   {
     nameVi: string;
-    emoji: string;
+    code: string;
     bgClass: string;
     borderClass: string;
     minSell?: number;
@@ -22,46 +22,46 @@ const CARD_UI_META: Record<
 > = {
   diamond: {
     nameVi: "Kim Cương",
-    emoji: "💎",
+    code: "KC",
     bgClass: "from-[#C81E3A] via-[#9F1239] to-[#630B23]",
     borderClass: "border-rose-200/80",
     minSell: 2,
   },
   gold: {
     nameVi: "Vàng",
-    emoji: "🪙",
+    code: "VG",
     bgClass: "from-[#EAB308] via-[#B45309] to-[#713F12]",
     borderClass: "border-amber-200/85",
     minSell: 2,
   },
   silver: {
     nameVi: "Bạc",
-    emoji: "🥈",
+    code: "BC",
     bgClass: "from-[#64748B] via-[#334155] to-[#0F172A]",
     borderClass: "border-slate-200/80",
     minSell: 2,
   },
   cloth: {
     nameVi: "Vải Lụa",
-    emoji: "🧵",
+    code: "VL",
     bgClass: "from-[#9333EA] via-[#6B21A8] to-[#3B0764]",
     borderClass: "border-purple-200/80",
   },
   spice: {
     nameVi: "Gia Vị",
-    emoji: "🌶️",
+    code: "GV",
     bgClass: "from-[#16A34A] via-[#15803D] to-[#14532D]",
     borderClass: "border-emerald-200/80",
   },
   leather: {
     nameVi: "Da Thuộc",
-    emoji: "👜",
+    code: "DT",
     bgClass: "from-[#B4692E] via-[#854719] to-[#4A250A]",
     borderClass: "border-orange-200/80",
   },
   camel: {
     nameVi: "Lạc Đà",
-    emoji: "🐪",
+    code: "LĐ",
     bgClass: "from-[#F59E0B] via-[#B45309] to-[#78350F]",
     borderClass: "border-amber-200/85",
   },
@@ -146,16 +146,16 @@ export function JaipurCardTile({
           {/* Inner Mughal decorative border */}
           <div className="pointer-events-none absolute inset-1.5 rounded-lg border border-amber-100/25 bg-black/15" />
 
-          {/* Center icon */}
+          {/* Center emblem */}
           <div className="relative z-10 flex-1 flex items-center justify-center pt-1">
             <span
               className={
                 size === "sm"
-                  ? "text-2xl drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]"
-                  : "text-3xl sm:text-4xl drop-shadow-[0_3px_6px_rgba(0,0,0,0.65)]"
+                  ? "text-sm font-black tracking-wider text-amber-100 drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]"
+                  : "text-xl font-black tracking-wider text-amber-100 drop-shadow-[0_3px_6px_rgba(0,0,0,0.65)]"
               }
             >
-              {meta.emoji}
+              {meta.code}
             </span>
           </div>
 

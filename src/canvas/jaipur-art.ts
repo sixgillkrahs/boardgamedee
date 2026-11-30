@@ -32,8 +32,8 @@ export interface JaipurCustomArtMap {
 export const JAIPUR_CUSTOM_ART: JaipurCustomArtMap = {
   tableBg: "/sprites/jaipur-board-cel.webp",
   cardsSheetUrl: "/sprites/jaipur-cards-cel.webp",
-  tokensSheetUrl: "/sprites/jaipur-tokens-cel.webp",
-  bonusValuesSheetUrl: "/sprites/jaipur-bonus-values-cel.webp",
+  tokensSheetUrl: "/sprites/jaipur-tokens-cel.webp?v=3",
+  bonusValuesSheetUrl: "/sprites/jaipur-bonus-values-cel.webp?v=2",
   discardUnderUrl: "/sprites/jaipur-discard-under.webp",
   cards: {},
   goodsTokens: {},
@@ -782,9 +782,9 @@ export function drawJaipurGoodsToken(
       ctx.lineWidth = Math.max(2, radius * 0.12);
       ctx.stroke();
     }
-    // Official Jaipur 4-way radially rotated crisp white numerals on the colored outer rim!
-    const rimDist = radius * 0.805;
-    const fontPx = Math.max(7.5, Math.round(radius * 0.42));
+    // Official Jaipur 4-way radially rotated crisp white numerals centered on the wide colored outer rim
+    const rimDist = radius * 0.798;
+    const fontPx = Math.max(7.5, Math.round(radius * 0.36));
     ctx.font = `900 ${fontPx}px ui-sans-serif, system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -794,7 +794,7 @@ export function drawJaipurGoodsToken(
       ctx.translate(cx, cy);
       ctx.rotate(ang);
       ctx.lineWidth = Math.max(1.8, fontPx * 0.24);
-      ctx.strokeStyle = "rgba(24, 12, 6, 0.82)";
+      ctx.strokeStyle = "rgba(24, 12, 6, 0.86)";
       ctx.lineJoin = "round";
       ctx.strokeText(String(value), 0, -rimDist);
       ctx.fillStyle = "#FFFFFF";
@@ -985,13 +985,13 @@ export function drawJaipurCamelBonusToken(
   ctx.shadowColor = "transparent";
 
   if (drewSprite) {
-    // Official Jaipur Camel Bonus Token: crisp white '5' centered on the bottom rim
-    const fontPx = Math.max(9, Math.round(radius * 0.44));
-    const by = cy + radius * 0.79;
+    // Official Jaipur Camel Bonus Token: crisp white '5' centered in the bottom sky-blue rim slot
+    const fontPx = Math.max(8, Math.round(radius * 0.36));
+    const by = cy + radius * 0.815;
     ctx.font = `900 ${fontPx}px ui-sans-serif, system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.lineWidth = Math.max(2, fontPx * 0.25);
+    ctx.lineWidth = Math.max(1.8, fontPx * 0.25);
     ctx.strokeStyle = "rgba(15, 23, 42, 0.92)";
     ctx.lineJoin = "round";
     ctx.strokeText("5", cx, by);
