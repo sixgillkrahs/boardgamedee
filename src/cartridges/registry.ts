@@ -14,6 +14,7 @@ import { patchworkCartridge } from "@/cartridges/patchwork";
 import { sevenWondersDuelCartridge } from "@/cartridges/seven-wonders-duel";
 import { dixitCartridge } from "@/cartridges/dixit";
 import { arkNovaCartridge } from "@/cartridges/ark-nova";
+import { jaipurCartridge } from "@/cartridges/jaipur";
 
 export type CatalogCategory =
   | "duel"
@@ -54,6 +55,7 @@ const CARTRIDGES = new Map<string, GameCartridge<any, any, any, any>>([
   [sevenWondersDuelCartridge.cartridgeId, sevenWondersDuelCartridge],
   [dixitCartridge.cartridgeId, dixitCartridge],
   [arkNovaCartridge.cartridgeId, arkNovaCartridge],
+  [jaipurCartridge.cartridgeId, jaipurCartridge],
 ]);
 
 export function getCartridge(
@@ -283,6 +285,21 @@ export function listCartridges(): CatalogEntry[] {
       badgeVi: "Đang mở • Pixel 2D • 4 Bản Đồ",
       accentColor: "#10b981",
       coverImage: "/covers/ark-nova-cover.webp",
+    },
+    {
+      cartridgeId: jaipurCartridge.cartridgeId,
+      title: jaipurCartridge.title,
+      genreVi: "Đối kháng 1v1 • Chợ Giao Thương",
+      categories: ["duel", "card", "strategy"],
+      subtitle: jaipurCartridge.subtitle,
+      description: jaipurCartridge.description,
+      minSeats: jaipurCartridge.minSeats,
+      maxSeats: jaipurCartridge.maxSeats,
+      seatsLabelVi: "2 người chơi (1v1 • Có Bot AI)",
+      available: true,
+      badgeVi: "Đang mở • Canvas 2D • Best of 3",
+      accentColor: "#d97706",
+      coverImage: "/covers/jaipur-cover.webp",
     },
   ];
 }

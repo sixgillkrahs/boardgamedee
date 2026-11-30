@@ -82,9 +82,19 @@ import {
   ArkNovaRoom,
   ArkNovaRulesContent,
 } from "@/components/rooms/ark-nova-room";
+import {
+  JaipurConfigContent,
+  JaipurRoom,
+  JaipurRulesContent,
+} from "@/components/rooms/jaipur-room";
 import type { GameRoomModuleProps } from "@/components/rooms/types";
 
 const RULES_MODAL_META: Record<string, { title: string; subtitle: string }> = {
+  jaipur: {
+    title: "Luật Chơi Jaipur (Đối Kháng 1v1 • Best of 3)",
+    subtitle:
+      "55 Lá Hàng & Lạc Đà • 38 Token Hàng Hóa • 18 Token Thưởng Bí Mật • 2 Ấn Tín Hoàng Gia",
+  },
   "ark-nova": {
     title: "Luật Chơi Ark Nova (1–4 Người • Solo 27 Lượt & Bot AI)",
     subtitle:
@@ -445,7 +455,8 @@ function RoomPageContent({
   const isViewportLockedRoom =
     cartridgeId === "imploding-kittens" ||
     cartridgeId === "patchwork" ||
-    cartridgeId === "ark-nova";
+    cartridgeId === "ark-nova" ||
+    cartridgeId === "jaipur";
 
   return (
     <div
@@ -662,6 +673,8 @@ function RoomPageContent({
       {/* Active Game Room Module (mounts once all assets are preloaded) */}
       {!assetLoader.ready ? (
         <div className="flex-1 min-h-0 bg-slate-950" />
+      ) : cartridgeId === "jaipur" ? (
+        <JaipurRoom {...roomProps} />
       ) : cartridgeId === "ark-nova" ? (
         <ArkNovaRoom {...roomProps} />
       ) : cartridgeId === "dixit" ? (
@@ -743,7 +756,14 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {cartridgeId === "ark-nova" ? (
+              {cartridgeId === "jaipur" ? (
+                <JaipurConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
+              ) : cartridgeId === "ark-nova" ? (
                 <ArkNovaConfigContent
                   snapshot={snapshot}
                   isLobby={isLobby}
@@ -878,7 +898,9 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              {cartridgeId === "ark-nova" ? (
+              {cartridgeId === "jaipur" ? (
+                <JaipurRulesContent />
+              ) : cartridgeId === "ark-nova" ? (
                 <ArkNovaRulesContent />
               ) : cartridgeId === "dixit" ? (
                 <DixitRulesContent />

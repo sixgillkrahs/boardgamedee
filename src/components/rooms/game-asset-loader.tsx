@@ -264,6 +264,32 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
       },
     ],
   },
+  jaipur: {
+    titleVi: "Jaipur",
+    assets: [
+      { url: "/covers/jaipur-cover.webp", labelVi: "Bìa hộp game Jaipur" },
+      {
+        url: "/sprites/jaipur-board-cel.webp",
+        labelVi: "Bàn Chợ Hoàng Gia Jaipur 2D Cel-Shaded",
+      },
+      {
+        url: "/sprites/jaipur-tokens-cel.webp",
+        labelVi: "Bộ 12 Token Hàng Hóa, Thưởng & Ấn Tín 2D Cel-Shaded",
+      },
+      {
+        url: "/sprites/jaipur-cards-cel.webp",
+        labelVi: "Bộ 8 Lá Bài Hàng Hóa, Lạc Đà & Mặt Lưng 2D Cel-Shaded",
+      },
+      {
+        url: "/sprites/jaipur-bonus-values-cel.webp",
+        labelVi: "Bộ 9 Xu Vàng Điểm Thưởng (1–10) 2D Cel-Shaded",
+      },
+      {
+        url: "/sprites/jaipur-discard-under.webp",
+        labelVi: "Khung Chồng Bài Đã Bán (Discard Pile)",
+      },
+    ],
+  },
 };
 
 /** Session-level cache so re-entering or re-rendering an already loaded game is instant */
