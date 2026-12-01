@@ -87,9 +87,19 @@ import {
   JaipurRoom,
   JaipurRulesContent,
 } from "@/components/rooms/jaipur-room";
+import {
+  UnoConfigContent,
+  UnoRoom,
+  UnoRulesContent,
+} from "@/components/rooms/uno-room";
 import type { GameRoomModuleProps } from "@/components/rooms/types";
 
 const RULES_MODAL_META: Record<string, { title: string; subtitle: string }> = {
+  uno: {
+    title: "Luật Chơi UNO (Classic 7–0 & UNO Flip! 2 Mặt)",
+    subtitle:
+      "Classic 108 Lá (Luật 7–0) • UNO Flip! 112 Lá 2 Mặt Sáng/Tối (+1/+5, Cấm Tất Cả, Lật Bàn & Wild Rút Màu)",
+  },
   jaipur: {
     title: "Luật Chơi Jaipur (Đối Kháng 1v1 • Best of 3)",
     subtitle:
@@ -456,7 +466,8 @@ function RoomPageContent({
     cartridgeId === "imploding-kittens" ||
     cartridgeId === "patchwork" ||
     cartridgeId === "ark-nova" ||
-    cartridgeId === "jaipur";
+    cartridgeId === "jaipur" ||
+    cartridgeId === "uno";
 
   return (
     <div
@@ -673,6 +684,8 @@ function RoomPageContent({
       {/* Active Game Room Module (mounts once all assets are preloaded) */}
       {!assetLoader.ready ? (
         <div className="flex-1 min-h-0 bg-slate-950" />
+      ) : cartridgeId === "uno" ? (
+        <UnoRoom {...roomProps} />
       ) : cartridgeId === "jaipur" ? (
         <JaipurRoom {...roomProps} />
       ) : cartridgeId === "ark-nova" ? (
@@ -756,7 +769,14 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {cartridgeId === "jaipur" ? (
+              {cartridgeId === "uno" ? (
+                <UnoConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
+              ) : cartridgeId === "jaipur" ? (
                 <JaipurConfigContent
                   snapshot={snapshot}
                   isLobby={isLobby}
@@ -898,7 +918,9 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              {cartridgeId === "jaipur" ? (
+              {cartridgeId === "uno" ? (
+                <UnoRulesContent />
+              ) : cartridgeId === "jaipur" ? (
                 <JaipurRulesContent />
               ) : cartridgeId === "ark-nova" ? (
                 <ArkNovaRulesContent />

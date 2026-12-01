@@ -207,6 +207,19 @@ export const KOT_SAKUGA_PALETTE: SakugaPalette = {
   sfx: ["#fde047", "#140b18"],
 };
 
+/**
+ * UNO Classic Arcade Comic Palette:
+ * Crisp cream-white highlight + Mattel sporty yellow shadow + jet-black ink + UNO crimson accent.
+ */
+export const UNO_SAKUGA_PALETTE: SakugaPalette = {
+  fill: "#fffdf2",
+  shade: "#ecd407",
+  line: "#14141a",
+  accent: "#d72600",
+  ink: "#14141a",
+  sfx: ["#f8e334", "#14141a"],
+};
+
 export function getSakugaFX(): SakugaFXApi | null {
   if (typeof window === "undefined") return null;
   return window.SakugaFX ?? null;
@@ -309,7 +322,12 @@ export type SakugaButtonTone =
   | "kaiju-gold"
   | "kaiju-cyan"
   | "kaiju-crimson"
-  | "kaiju-ink";
+  | "kaiju-ink"
+  | "uno-red"
+  | "uno-yellow"
+  | "uno-blue"
+  | "uno-green"
+  | "uno-dark";
 
 export interface SakugaButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -336,6 +354,16 @@ const TONE_CLASSES: Record<SakugaButtonTone, string> = {
     "bg-[#ff2e4c] text-[#fff6cc] border-[#140b18] shadow-[3px_4px_0_#140b18] hover:bg-[#ff4d67] active:shadow-[1px_2px_0_#140b18]",
   "kaiju-ink":
     "bg-[#1b1629] text-[#fde68a] border-[#f59e0b] shadow-[3px_4px_0_#090d1c] hover:bg-[#27203b] active:shadow-[1px_2px_0_#090d1c]",
+  "uno-red":
+    "bg-[#D72600] text-white border-[#14141A] shadow-[4px_5px_0_#14141A] hover:bg-[#EE3811] active:shadow-[1px_2px_0_#14141A]",
+  "uno-yellow":
+    "bg-[#ECD407] text-[#14141A] border-[#14141A] shadow-[4px_5px_0_#D72600] hover:bg-[#F8E334] active:shadow-[1px_2px_0_#D72600]",
+  "uno-blue":
+    "bg-[#0956BF] text-white border-[#14141A] shadow-[4px_5px_0_#14141A] hover:bg-[#1A6EE0] active:shadow-[1px_2px_0_#14141A]",
+  "uno-green":
+    "bg-[#379711] text-white border-[#14141A] shadow-[4px_5px_0_#14141A] hover:bg-[#46B31B] active:shadow-[1px_2px_0_#14141A]",
+  "uno-dark":
+    "bg-[#1D1B2A] text-[#FFF8DC] border-[#ECD407] shadow-[3px_4px_0_#0B0A12] hover:bg-[#2A273D] active:shadow-[1px_2px_0_#0B0A12]",
 };
 
 export function SakugaButton({
@@ -351,7 +379,7 @@ export function SakugaButton({
 }: SakugaButtonProps) {
   const btnRef = useRef<HTMLButtonElement | null>(null);
   const sqRef = useSakugaSquash(btnRef, { low: 0.84, wide: 0.42 });
-  const isThemedDarkTone = tone.startsWith("kaiju-");
+  const isThemedDarkTone = tone.startsWith("kaiju-") || tone.startsWith("uno-");
 
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     const el = btnRef.current;

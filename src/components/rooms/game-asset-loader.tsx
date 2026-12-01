@@ -290,6 +290,12 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
       },
     ],
   },
+  uno: {
+    titleVi: "UNO (Luật 7–0)",
+    assets: [
+      { url: "/covers/uno-cover.jpg", labelVi: "Ảnh bìa & bộ bài UNO 108 lá" },
+    ],
+  },
 };
 
 /** Session-level cache so re-entering or re-rendering an already loaded game is instant */

@@ -15,6 +15,7 @@ import { sevenWondersDuelCartridge } from "@/cartridges/seven-wonders-duel";
 import { dixitCartridge } from "@/cartridges/dixit";
 import { arkNovaCartridge } from "@/cartridges/ark-nova";
 import { jaipurCartridge } from "@/cartridges/jaipur";
+import { unoCartridge } from "@/cartridges/uno";
 
 export type CatalogCategory =
   | "duel"
@@ -56,6 +57,7 @@ const CARTRIDGES = new Map<string, GameCartridge<any, any, any, any>>([
   [dixitCartridge.cartridgeId, dixitCartridge],
   [arkNovaCartridge.cartridgeId, arkNovaCartridge],
   [jaipurCartridge.cartridgeId, jaipurCartridge],
+  [unoCartridge.cartridgeId, unoCartridge],
 ]);
 
 export function getCartridge(
@@ -295,6 +297,20 @@ export function listCartridges(): CatalogEntry[] {
       badgeVi: "Đang mở • Canvas 2D • Best of 3",
       accentColor: "#d97706",
       coverImage: "/covers/jaipur-cover.webp",
+    },
+    {
+      cartridgeId: unoCartridge.cartridgeId,
+      title: unoCartridge.title,
+      genreVi: "Bài Tiệc Tùng • Luật 7–0 & UNO Flip!",
+      categories: ["party", "card"],
+      subtitle: unoCartridge.subtitle,
+      description: unoCartridge.description,
+      minSeats: unoCartridge.minSeats,
+      maxSeats: unoCartridge.maxSeats,
+      available: true,
+      badgeVi: "Đang mở • Classic 7–0 & UNO Flip!",
+      accentColor: "#D72600",
+      coverImage: "/covers/uno-cover.jpg",
     },
   ];
 }
