@@ -19,6 +19,7 @@ describe("King of Tokyo: Duel Cartridge", () => {
       config: kingOfTokyoDuelCartridge.defaultConfig(2),
       seats: SEATS,
       nowMs: 1000,
+      rng: () => 0.1,
     });
     expect(init.state.step).toBe("MonsterPickStep");
     expect(init.state.market).toHaveLength(3);
@@ -59,6 +60,7 @@ describe("King of Tokyo: Duel Cartridge", () => {
       config: kingOfTokyoDuelCartridge.defaultConfig(2),
       seats: SEATS,
       nowMs: 1000,
+      rng: () => 0.1,
     });
     const r1 = kingOfTokyoDuelCartridge.reduce({
       state: init.state,
@@ -109,6 +111,7 @@ describe("King of Tokyo: Duel Cartridge", () => {
       config: kingOfTokyoDuelCartridge.defaultConfig(2),
       seats: SEATS,
       nowMs: 1000,
+      rng: () => 0.1,
     });
     const r1 = kingOfTokyoDuelCartridge.reduce({
       state: init.state,
@@ -196,6 +199,7 @@ describe("King of Tokyo: Duel Cartridge", () => {
       config: kingOfTokyoDuelCartridge.defaultConfig(2),
       seats: SEATS,
       nowMs: 1000,
+      rng: () => 0.1,
     });
     const r1 = kingOfTokyoDuelCartridge.reduce({
       state: init.state,
@@ -261,6 +265,7 @@ describe("King of Tokyo: Duel Cartridge", () => {
       config: kingOfTokyoDuelCartridge.defaultConfig(2),
       seats: SEATS,
       nowMs: 1000,
+      rng: () => 0.1,
     });
     const r1 = kingOfTokyoDuelCartridge.reduce({
       state: init.state,
@@ -313,6 +318,7 @@ describe("King of Tokyo: Duel Cartridge", () => {
       config: kingOfTokyoDuelCartridge.defaultConfig(2),
       seats: SEATS,
       nowMs: 1000,
+      rng: () => 0.1,
     });
     const r1 = kingOfTokyoDuelCartridge.reduce({
       state: init.state,

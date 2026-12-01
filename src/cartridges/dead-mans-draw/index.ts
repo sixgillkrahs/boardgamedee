@@ -879,7 +879,8 @@ export const deadMansDrawCartridge: GameCartridge<
       bank: createEmptyBank(),
     }));
 
-    const firstSeatNo = dmdSeats[0]?.seatNo ?? 1;
+    const firstSeatNo =
+      dmdSeats[Math.floor(rng() * dmdSeats.length)]?.seatNo ?? 1;
     const state: DmdMatchState = {
       config: {
         timers: {

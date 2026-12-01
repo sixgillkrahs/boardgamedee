@@ -52,11 +52,51 @@ import {
   type KotTrackType,
 } from "@/cartridges/king-of-tokyo-duel";
 import {
+  fireKotSakugaAnim,
+  fireKotSakugaClick,
   KotFxManager,
   playKotSfx,
   type KotFxAnchors,
 } from "@/canvas/king-of-tokyo-duel-fx";
 import type { LobbySeatItem } from "@/components/werewolf-canvas";
+
+/** Draws a flat cel-shaded Kaiju comic button with bold ink border and hard offset shadow (no blur/gradients). */
+function drawKotComicButton2D(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  opts: {
+    radius?: number;
+    fill: string;
+    border?: string;
+    shadow?: string;
+    hovered?: boolean;
+    disabled?: boolean;
+  }
+) {
+  const r = opts.radius ?? 10;
+  const offX = opts.disabled ? 2 : opts.hovered ? 4 : 3;
+  const offY = opts.disabled ? 2 : opts.hovered ? 5 : 4;
+  const dx = opts.hovered && !opts.disabled ? -1 : 0;
+  const dy = opts.hovered && !opts.disabled ? -1 : 0;
+
+  // Hard flat cel shadow
+  drawRoundedRect(ctx, x + offX, y + offY, w, h, r);
+  ctx.fillStyle = opts.shadow ?? "#140b18";
+  ctx.fill();
+
+  // Main button face + thick ink outline
+  drawRoundedRect(ctx, x + dx, y + dy, w, h, r);
+  ctx.fillStyle = opts.fill;
+  ctx.fill();
+  ctx.strokeStyle = opts.border ?? "#140b18";
+  ctx.lineWidth = opts.hovered && !opts.disabled ? 2.6 : 2.2;
+  ctx.stroke();
+
+  return { cx: x + dx + w / 2, cy: y + dy + h / 2 };
+}
 
 interface KingOfTokyoDuelCanvasProps {
   mode: "lobby" | "match";
@@ -210,6 +250,13 @@ export function KingOfTokyoDuelCanvas({
         now,
         soundEnabled
       );
+      fireKotSakugaAnim(
+        anim,
+        viewerSeat,
+        trackSign,
+        anchorsRef.current,
+        canvasRef.current
+      );
     }
   }, [mode, lobbySeats, viewerSeatNo, playerView, soundEnabled, onDispatchCommand]);
 
@@ -354,14 +401,15 @@ export function KingOfTokyoDuelCanvas({
         const leftY = topY;
         const leftH = contentH;
 
+        // Hard cel-shaded comic shadow + flat midnight obsidian panel
+        drawRoundedRect(ctx, leftX + 5, leftY + 6, leftW, leftH, 16);
+        ctx.fillStyle = "#090d1c";
+        ctx.fill();
         drawRoundedRect(ctx, leftX, leftY, leftW, leftH, 16);
-        const panelGrad = ctx.createLinearGradient(leftX, leftY, leftX, leftY + leftH);
-        panelGrad.addColorStop(0, "rgba(15, 23, 42, 0.94)");
-        panelGrad.addColorStop(1, "rgba(9, 13, 28, 0.97)");
-        ctx.fillStyle = panelGrad;
+        ctx.fillStyle = "#121629";
         ctx.fill();
         ctx.strokeStyle = selMeta.accentColor;
-        ctx.lineWidth = 2.2;
+        ctx.lineWidth = 2.8;
         ctx.stroke();
 
         // Top section of Left Inspector: Large Hero Monster Board
@@ -500,37 +548,32 @@ export function KingOfTokyoDuelCanvas({
           });
         }
 
-        drawRoundedRect(ctx, leftX + innerPad, btnY, innerW, btnH, 12);
         if (canConfirm) {
-          const btnGrad = ctx.createLinearGradient(
-            leftX + innerPad,
-            btnY,
-            leftX + innerPad,
-            btnY + btnH
-          );
-          btnGrad.addColorStop(0, confirmHov ? "#fde047" : "#f59e0b");
-          btnGrad.addColorStop(1, confirmHov ? "#f97316" : "#ea580c");
-          ctx.fillStyle = btnGrad;
-          ctx.fill();
-          ctx.strokeStyle = "#fef08a";
-          ctx.lineWidth = confirmHov ? 2.6 : 1.6;
-          ctx.stroke();
+          const center = drawKotComicButton2D(ctx, leftX + innerPad, btnY, innerW, btnH, {
+            radius: 12,
+            fill: confirmHov ? "#fde047" : "#facc15",
+            border: "#140b18",
+            shadow: "#ff2e4c",
+            hovered: confirmHov,
+          });
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillStyle = "#0f172a";
+          ctx.fillStyle = "#140b18";
           ctx.font = `900 13px ${fonts.sans}`;
           ctx.fillText(
             `CHỌN ${selMeta.name.toUpperCase()}`,
-            leftX + leftW / 2,
-            btnY + btnH / 2 + 0.5,
+            center.cx,
+            center.cy + 0.5,
             innerW - 14
           );
         } else {
-          ctx.fillStyle = "rgba(30, 41, 59, 0.85)";
-          ctx.fill();
-          ctx.strokeStyle = selTakenBy ? "#fbbf24" : "#475569";
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
+          const center = drawKotComicButton2D(ctx, leftX + innerPad, btnY, innerW, btnH, {
+            radius: 12,
+            fill: "#1b2038",
+            border: selTakenBy ? "#f59e0b" : "#3b4266",
+            shadow: "#090d1c",
+            disabled: true,
+          });
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillStyle = selTakenBy ? "#fde047" : "#94a3b8";
@@ -539,8 +582,8 @@ export function KingOfTokyoDuelCanvas({
             selTakenBy
               ? `ĐÃ CHỌN: ${selTakenBy}`
               : `Đang chờ ${activeSeat?.displayName ?? "..."}`,
-            leftX + leftW / 2,
-            btnY + btnH / 2 + 0.5,
+            center.cx,
+            center.cy + 0.5,
             innerW - 14
           );
         }
@@ -999,20 +1042,21 @@ export function KingOfTokyoDuelCanvas({
                   cursor: "pointer",
                   data: { type: "use-dice-token" },
                 });
-                drawRoundedRect(ctx, cursorX, actBtnY, wTok, actBtnH, 10);
-                ctx.fillStyle = tokHov ? "#fef3c7" : "#f4e0ba";
-                ctx.fill();
-                ctx.strokeStyle = "#fde047";
-                ctx.lineWidth = 1.6;
-                ctx.stroke();
+                const tokCenter = drawKotComicButton2D(ctx, cursorX, actBtnY, wTok, actBtnH, {
+                  radius: 10,
+                  fill: tokHov ? "#fff6cc" : "#f5ebd6",
+                  border: "#140b18",
+                  shadow: "#f59e0b",
+                  hovered: tokHov,
+                });
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
-                ctx.fillStyle = "#1c1917";
+                ctx.fillStyle = "#140b18";
                 ctx.font = `900 10.5px ${fonts.sans}`;
                 ctx.fillText(
                   `+1 Trắng (${mySeat.bonusDiceNextTurn})`,
-                  cursorX + wTok / 2,
-                  actBtnY + actBtnH / 2 + 0.5
+                  tokCenter.cx,
+                  tokCenter.cy + 0.5
                 );
                 cursorX += wTok + 8;
               }
@@ -1030,14 +1074,18 @@ export function KingOfTokyoDuelCanvas({
                   cursor: "pointer",
                   data: { type: "reroll" },
                 });
-                drawRoundedRect(ctx, cursorX, actBtnY, w1, actBtnH, 10);
-                ctx.fillStyle = hov ? "#38bdf8" : "#0284c7";
-                ctx.fill();
+                const rrCenter = drawKotComicButton2D(ctx, cursorX, actBtnY, w1, actBtnH, {
+                  radius: 10,
+                  fill: hov ? "#38bdf8" : "#0ea5e9",
+                  border: "#140b18",
+                  shadow: "#090d1c",
+                  hovered: hov,
+                });
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
-                ctx.fillStyle = "#ffffff";
+                ctx.fillStyle = "#090d1c";
                 ctx.font = `900 11px ${fonts.sans}`;
-                ctx.fillText(`Tung lại (${pv.rollsLeft})`, cursorX + w1 / 2, actBtnY + actBtnH / 2 + 0.5);
+                ctx.fillText(`Tung lại (${pv.rollsLeft})`, rrCenter.cx, rrCenter.cy + 0.5);
               }
               const resX = canReroll ? cursorX + w1 + 8 : cursorX;
               const resW = canReroll ? w2 : w1 + w2 + 8;
@@ -1053,14 +1101,18 @@ export function KingOfTokyoDuelCanvas({
                 cursor: "pointer",
                 data: { type: "resolve" },
               });
-              drawRoundedRect(ctx, resX, actBtnY, resW, actBtnH, 10);
-              ctx.fillStyle = resHov ? "#fbbf24" : "#f59e0b";
-              ctx.fill();
+              const resCenter = drawKotComicButton2D(ctx, resX, actBtnY, resW, actBtnH, {
+                radius: 10,
+                fill: resHov ? "#fde047" : "#facc15",
+                border: "#140b18",
+                shadow: "#ff2e4c",
+                hovered: resHov,
+              });
               ctx.textAlign = "center";
               ctx.textBaseline = "middle";
-              ctx.fillStyle = "#0f172a";
+              ctx.fillStyle = "#140b18";
               ctx.font = `900 11px ${fonts.sans}`;
-              ctx.fillText("Chốt xúc xắc", resX + resW / 2, actBtnY + actBtnH / 2 + 0.5);
+              ctx.fillText("Chốt xúc xắc", resCenter.cx, resCenter.cy + 0.5);
             } else if (isMyTurn && pv.step === "BuyCardsStep") {
               const w1 = 114;
               const w2 = 114;
@@ -1079,21 +1131,19 @@ export function KingOfTokyoDuelCanvas({
                   data: { type: "flush-market" },
                 });
               }
-              drawRoundedRect(ctx, actX, actBtnY, w1, actBtnH, 10);
-              ctx.fillStyle = canFlush
-                ? flHov
-                  ? "rgba(56, 189, 248, 0.35)"
-                  : "rgba(14, 165, 233, 0.22)"
-                : "rgba(30, 41, 59, 0.5)";
-              ctx.fill();
-              ctx.strokeStyle = canFlush ? "#38bdf8" : "#475569";
-              ctx.lineWidth = 1.2;
-              ctx.stroke();
+              const flCenter = drawKotComicButton2D(ctx, actX, actBtnY, w1, actBtnH, {
+                radius: 10,
+                fill: canFlush ? (flHov ? "#163459" : "#10253f") : "#1b2038",
+                border: canFlush ? "#38bdf8" : "#3b4266",
+                shadow: "#090d1c",
+                hovered: flHov,
+                disabled: !canFlush,
+              });
               ctx.textAlign = "center";
               ctx.textBaseline = "middle";
-              ctx.fillStyle = canFlush ? "#bae6fd" : "#64748b";
-              ctx.font = `800 10.5px ${fonts.sans}`;
-              ctx.fillText("Đổi 3 thẻ (-2 NL)", actX + w1 / 2, actBtnY + actBtnH / 2 + 0.5);
+              ctx.fillStyle = canFlush ? "#7dd3fc" : "#64748b";
+              ctx.font = `900 10.5px ${fonts.sans}`;
+              ctx.fillText("Đổi 3 thẻ (-2 NL)", flCenter.cx, flCenter.cy + 0.5);
 
               const endX = actX + w1 + 8;
               const endId = "kot-btn-end";
@@ -1108,12 +1158,16 @@ export function KingOfTokyoDuelCanvas({
                 cursor: "pointer",
                 data: { type: "end-turn" },
               });
-              drawRoundedRect(ctx, endX, actBtnY, w2, actBtnH, 10);
-              ctx.fillStyle = endHov ? "#34d399" : "#10b981";
-              ctx.fill();
-              ctx.fillStyle = "#022c22";
+              const endCenter = drawKotComicButton2D(ctx, endX, actBtnY, w2, actBtnH, {
+                radius: 10,
+                fill: endHov ? "#86efac" : "#4ade80",
+                border: "#140b18",
+                shadow: "#090d1c",
+                hovered: endHov,
+              });
+              ctx.fillStyle = "#140b18";
               ctx.font = `900 11px ${fonts.sans}`;
-              ctx.fillText("Xong lượt", endX + w2 / 2, actBtnY + actBtnH / 2 + 0.5);
+              ctx.fillText("Xong lượt", endCenter.cx, endCenter.cy + 0.5);
             } else {
               ctx.textAlign = "center";
               ctx.textBaseline = "middle";
@@ -1711,41 +1765,53 @@ export function KingOfTokyoDuelCanvas({
                 const id = "kot-btn-reroll";
                 const hov = hoveredIdRef.current === id;
                 newHitRegions.push({ id, shape: "rect", x: bx0, y: btnY, width: rerollW, height: btnH, cursor: "pointer", data: { type: "reroll" } });
-                drawRoundedRect(ctx, bx0, btnY, rerollW, btnH, 8);
-                ctx.fillStyle = hov ? "#38bdf8" : "#0284c7";
-                ctx.fill();
+                const rrC = drawKotComicButton2D(ctx, bx0, btnY, rerollW, btnH, {
+                  radius: 8,
+                  fill: hov ? "#38bdf8" : "#0ea5e9",
+                  border: "#140b18",
+                  shadow: "#090d1c",
+                  hovered: hov,
+                });
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
-                ctx.fillStyle = "#ffffff";
+                ctx.fillStyle = "#090d1c";
                 ctx.font = `900 10px ${fonts.sans}`;
-                ctx.fillText(`Tung lại (${pv.rollsLeft})`, bx0 + rerollW / 2, btnY + btnH / 2);
+                ctx.fillText(`Tung lại (${pv.rollsLeft})`, rrC.cx, rrC.cy + 0.5);
               }
               const resX = canReroll ? bx0 + rerollW + gapB : bx0;
               const resId = "kot-btn-resolve";
               const resHov = hoveredIdRef.current === resId;
               newHitRegions.push({ id: resId, shape: "rect", x: resX, y: btnY, width: resolveW, height: btnH, cursor: "pointer", data: { type: "resolve" } });
-              drawRoundedRect(ctx, resX, btnY, resolveW, btnH, 8);
-              ctx.fillStyle = resHov ? "#fbbf24" : "#f59e0b";
-              ctx.fill();
+              const resC = drawKotComicButton2D(ctx, resX, btnY, resolveW, btnH, {
+                radius: 8,
+                fill: resHov ? "#fde047" : "#facc15",
+                border: "#140b18",
+                shadow: "#ff2e4c",
+                hovered: resHov,
+              });
               ctx.textAlign = "center";
               ctx.textBaseline = "middle";
-              ctx.fillStyle = "#0f172a";
+              ctx.fillStyle = "#140b18";
               ctx.font = `900 10px ${fonts.sans}`;
-              ctx.fillText("Chốt xúc xắc", resX + resolveW / 2, btnY + btnH / 2);
+              ctx.fillText("Chốt xúc xắc", resC.cx, resC.cy + 0.5);
             } else if (pv.step === "BuyCardsStep") {
               const endW = 160;
               const ex = width * 0.5 - endW / 2;
               const endId = "kot-btn-end";
               const hov = hoveredIdRef.current === endId;
               newHitRegions.push({ id: endId, shape: "rect", x: ex, y: btnY, width: endW, height: btnH, cursor: "pointer", data: { type: "end-turn" } });
-              drawRoundedRect(ctx, ex, btnY, endW, btnH, 8);
-              ctx.fillStyle = hov ? "#34d399" : "#10b981";
-              ctx.fill();
+              const endC = drawKotComicButton2D(ctx, ex, btnY, endW, btnH, {
+                radius: 8,
+                fill: hov ? "#86efac" : "#4ade80",
+                border: "#140b18",
+                shadow: "#090d1c",
+                hovered: hov,
+              });
               ctx.textAlign = "center";
               ctx.textBaseline = "middle";
-              ctx.fillStyle = "#022c22";
+              ctx.fillStyle = "#140b18";
               ctx.font = `900 10px ${fonts.sans}`;
-              ctx.fillText("Xong lượt", ex + endW / 2, btnY + btnH / 2);
+              ctx.fillText("Xong lượt", endC.cx, endC.cy + 0.5);
             }
           }
         }
@@ -1802,14 +1868,24 @@ export function KingOfTokyoDuelCanvas({
     if (!hit?.data) return;
     const data = hit.data as Record<string, any>;
     const dispatch = stateRef.current.onDispatchCommand;
+    const hitCx =
+      hit.shape === "rect" ? hit.x + hit.width / 2 : pt.x;
+    const hitCy =
+      hit.shape === "rect" ? hit.y + hit.height / 2 : pt.y;
+    const hitW = hit.shape === "rect" ? hit.width : 56;
+    const hitH = hit.shape === "rect" ? hit.height : 34;
 
     if (data.type === "inspect-monster") {
       inspectedMonsterRef.current = data.monsterId as KotMonsterId;
+      fireKotSakugaClick("inspect-monster", canvasRef.current, hitCx, hitCy, hitW, hitH);
     } else if (data.type === "confirm-monster" || data.type === "pick-monster") {
+      fireKotSakugaClick("confirm-monster", canvasRef.current, hitCx, hitCy, hitW, hitH);
       dispatch({ type: "PICK_MONSTER", monsterId: data.monsterId });
     } else if (data.type === "toggle-die") {
+      fireKotSakugaClick("toggle-die", canvasRef.current, hitCx, hitCy, hitW, hitH);
       dispatch({ type: "TOGGLE_DIE", dieIndex: data.dieIndex });
     } else if (data.type === "use-dice-token") {
+      fireKotSakugaClick("use-dice-token", canvasRef.current, hitCx, hitCy, hitW, hitH);
       dispatch({ type: "USE_DICE_TOKEN" });
     } else if (data.type === "reroll") {
       rollingIndicesRef.current = null;
@@ -1817,10 +1893,13 @@ export function KingOfTokyoDuelCanvas({
       rollSeedRef.current = Math.floor(Math.random() * 10000) + 1;
       landedDiceRef.current = new Set();
       playKotSfx("roll", stateRef.current.soundEnabled);
+      fireKotSakugaClick("reroll", canvasRef.current, hitCx, hitCy, hitW, hitH);
       dispatch({ type: "REROLL" });
     } else if (data.type === "resolve") {
+      fireKotSakugaClick("resolve", canvasRef.current, hitCx, hitCy, hitW, hitH);
       dispatch({ type: "RESOLVE_DICE" });
     } else if (data.type === "buy-card") {
+      fireKotSakugaClick("buy-card", canvasRef.current, hitCx, hitCy, hitW, hitH);
       dispatch({ type: "BUY_CARD", cardId: data.cardId });
     } else if (data.type === "place-buzz") {
       dispatch({
@@ -1831,8 +1910,10 @@ export function KingOfTokyoDuelCanvas({
     } else if (data.type === "skip-buzz") {
       dispatch({ type: "SKIP_BUZZ" });
     } else if (data.type === "flush-market") {
+      fireKotSakugaClick("flush-market", canvasRef.current, hitCx, hitCy, hitW, hitH);
       dispatch({ type: "FLUSH_MARKET" });
     } else if (data.type === "end-turn") {
+      fireKotSakugaClick("end-turn", canvasRef.current, hitCx, hitCy, hitW, hitH);
       dispatch({ type: "END_TURN" });
     }
   };

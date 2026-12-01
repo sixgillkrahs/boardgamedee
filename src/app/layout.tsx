@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Script from "next/script";
 import { Chakra_Petch, JetBrains_Mono, VT323 } from "next/font/google";
 import "./globals.css";
 
@@ -57,6 +58,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${chakraPetch.variable} ${vt323Pixel.variable} ${jetbrainsMono.variable} h-full antialiased bg-slate-950`}
     >
       <body className="min-h-full flex flex-col font-sans bg-slate-950 text-slate-100">
+        <Script src="/scripts/sakuga-core.js" strategy="afterInteractive" />
         {children}
       </body>
     </html>

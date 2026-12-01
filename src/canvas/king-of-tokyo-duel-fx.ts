@@ -9,6 +9,7 @@ import {
   type KotLastAnim,
   type KotMonsterId,
 } from "@/cartridges/king-of-tokyo-duel";
+import { getSakugaFX } from "@/components/sakuga-vfx";
 
 export type KotSfxKind =
   | "roll"
@@ -669,20 +670,23 @@ export class KotFxManager {
   ) {
     const fonts = getCanvasFontFamilies();
 
-    // 1. Expanding Shockwaves (Smash, Heal, Buzz Slam)
+    // 1. Expanding Cel-Shaded Shockwaves (Smash, Heal, Buzz Slam) — crisp ink + flat tone, shrinks to leave
     this.shockwaves = this.shockwaves.filter((sw) => {
       const p = (now - sw.startMs) / sw.durationMs;
       if (p < 0) return true;
       if (p >= 1) return false;
       const ease = 1 - (1 - p) * (1 - p);
       const r = 10 + sw.maxR * ease;
-      const alpha = (1 - p) * 0.9;
+      const thick = Math.max(0.4, sw.lineWidth * (1 - p * p));
       ctx.save();
-      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = "#140b18";
+      ctx.lineWidth = thick + 3.2;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
+      ctx.stroke();
+
       ctx.strokeStyle = sw.color;
-      ctx.shadowColor = sw.color;
-      ctx.shadowBlur = 12;
-      ctx.lineWidth = Math.max(1, sw.lineWidth * (1 - p * 0.65));
+      ctx.lineWidth = thick;
       ctx.beginPath();
       ctx.arc(sw.x, sw.y, r, 0, Math.PI * 2);
       ctx.stroke();
@@ -699,35 +703,41 @@ export class KotFxManager {
       return true;
     });
 
-    // 3. Kaiju Claw Slash FX
+    // 3. Kaiju Claw Slash FX (cel-shaded: ink outline + crimson flat tone + golden highlight, thins to leave)
     this.slashes = this.slashes.filter((sl) => {
       const p = (now - sl.startMs) / sl.durationMs;
       if (p < 0) return true;
       if (p >= 1) return false;
-      const fade = 1 - p;
-      const sweep = Math.min(1, p * 3.4);
+      const thin = Math.max(0.05, 1 - p * p);
+      const sweep = Math.min(1, p * 3.6);
       ctx.save();
       ctx.translate(sl.x, sl.y);
       ctx.scale(sl.scale, sl.scale);
-      ctx.globalAlpha = fade;
       ctx.lineCap = "round";
       for (const off of [-22, 0, 22]) {
         const x0 = -54 + off;
         const y0 = -34;
         const x1 = x0 + 108 * sweep;
         const y1 = y0 + 68 * sweep;
-        ctx.strokeStyle = "#ef4444";
-        ctx.shadowColor = "#ef4444";
-        ctx.shadowBlur = 16;
-        ctx.lineWidth = 8.5 * fade;
+        // Bold manga ink outline
+        ctx.strokeStyle = "#140b18";
+        ctx.lineWidth = 11.5 * thin;
         ctx.beginPath();
         ctx.moveTo(x0, y0);
         ctx.lineTo(x1, y1);
         ctx.stroke();
 
-        ctx.strokeStyle = "#fef08a";
-        ctx.shadowBlur = 0;
-        ctx.lineWidth = 3 * fade;
+        // Crimson kaiju flat midtone
+        ctx.strokeStyle = "#ff2e4c";
+        ctx.lineWidth = 7.5 * thin;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.stroke();
+
+        // Cream-gold comic highlight core
+        ctx.strokeStyle = "#fff6cc";
+        ctx.lineWidth = 2.8 * thin;
         ctx.beginPath();
         ctx.moveTo(x0, y0);
         ctx.lineTo(x1, y1);
@@ -742,15 +752,12 @@ export class KotFxManager {
       const p = (now - h.startMs) / h.durationMs;
       if (p < 0) return true;
       if (p >= 1) return false;
-      const alpha = p < 0.2 ? p / 0.2 : 1 - (p - 0.2) / 0.8;
+      const sc = p < 0.16 ? 0.4 + (p / 0.16) * 0.75 : p > 0.75 ? Math.max(0.05, (1 - p) / 0.25) : 1.05;
       const easeY = 1 - (1 - p) * (1 - p);
       const hx = h.x + h.driftX * p + Math.sin(p * Math.PI * 3) * 5;
       const hy = h.y - h.riseY * easeY;
       ctx.save();
-      ctx.globalAlpha = Math.max(0, alpha);
-      ctx.shadowColor = "rgba(52, 211, 153, 0.8)";
-      ctx.shadowBlur = 10;
-      drawKotIcon2D(ctx, hx, hy, h.size, "heart");
+      drawKotIcon2D(ctx, hx, hy, Math.max(4, Math.round(h.size * sc)), "heart");
       ctx.restore();
       return true;
     });
@@ -790,24 +797,32 @@ export class KotFxManager {
       return true;
     });
 
-    // 6. Crisp Floating Combat Numbers & Banners
+    // 6. Crisp Comic Combat Numbers & Banners (pops in + shrinks out, bold comic ink edge)
     this.banners = this.banners.filter((bn) => {
       const p = (now - bn.startMs) / bn.durationMs;
       if (p < 0) return true;
       if (p >= 1) return false;
-      const alpha = p < 0.14 ? p / 0.14 : p > 0.72 ? (1 - p) / 0.28 : 1;
-      const rise = p * 30;
+      const sc =
+        p < 0.14
+          ? 0.55 + (p / 0.14) * 0.6
+          : p < 0.24
+            ? 1.15 - ((p - 0.14) / 0.1) * 0.15
+            : p > 0.78
+              ? Math.max(0.05, (1 - p) / 0.22)
+              : 1;
+      const rise = p * 32;
       ctx.save();
-      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      ctx.translate(bn.x, bn.y - rise);
+      ctx.scale(sc, sc);
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.font = `900 ${bn.size}px ${fonts.sans}`;
       ctx.lineJoin = "round";
-      ctx.lineWidth = 4.5;
-      ctx.strokeStyle = "rgba(2, 6, 23, 0.94)";
-      ctx.strokeText(bn.text, bn.x, bn.y - rise);
+      ctx.lineWidth = 5.5;
+      ctx.strokeStyle = "#140b18";
+      ctx.strokeText(bn.text, 0, 0);
       ctx.fillStyle = bn.color;
-      ctx.fillText(bn.text, bn.x, bn.y - rise);
+      ctx.fillText(bn.text, 0, 0);
       ctx.restore();
       return true;
     });
@@ -993,5 +1008,345 @@ export class KotFxManager {
     }
 
     ctx.restore();
+  }
+}
+
+export type KotCanvasClickFxKind =
+  | "inspect-monster"
+  | "confirm-monster"
+  | "toggle-die"
+  | "use-dice-token"
+  | "reroll"
+  | "resolve"
+  | "buy-card"
+  | "flush-market"
+  | "end-turn";
+
+function toPagePt(canvasEl: HTMLCanvasElement, cx: number, cy: number) {
+  const rect = canvasEl.getBoundingClientRect();
+  return {
+    x: rect.left + window.scrollX + cx,
+    y: rect.top + window.scrollY + cy,
+    rect,
+  };
+}
+
+function clampSfxY(pageY: number, offsetAbove: number, offsetBelow: number): number {
+  const viewY = pageY - window.scrollY;
+  if (viewY < 96) return pageY + offsetBelow;
+  return pageY - offsetAbove;
+}
+
+/**
+ * Fires tactile Kaiju-themed SakugaFX reactions for direct clicks inside King of Tokyo: Duel's 2D Canvas.
+ */
+export function fireKotSakugaClick(
+  kind: KotCanvasClickFxKind,
+  canvasEl: HTMLCanvasElement | null,
+  cx: number,
+  cy: number,
+  w = 60,
+  h = 34
+) {
+  const fx = getSakugaFX();
+  if (!fx || fx.calm || !canvasEl) return;
+  const { x, y } = toPagePt(canvasEl, cx, cy);
+
+  switch (kind) {
+    case "inspect-monster":
+      fx.ticks(x, y - h * 0.25, {
+        dir: -Math.PI / 2,
+        n: 4,
+        r: Math.max(16, h * 0.35),
+        len: 10,
+        fan: 0.55,
+        life: 0.34,
+      });
+      fx.kira(x + w * 0.36, y - h * 0.3, { r: 8, life: 0.45, col: "#fde047" });
+      break;
+
+    case "confirm-monster":
+      fx.burst(x, y, { r: 54, spikes: 13, life: 0.36 });
+      fx.slash(x, y, { len: Math.max(110, w * 0.9), ang: -0.35, thick: 14, life: 0.36 });
+      fx.sfx("don", x + 16, clampSfxY(y, 48, 44), {
+        size: 92,
+        col: "#fde047",
+        edge: "#140b18",
+      });
+      fx.later(85, () => {
+        fx.shards(x, y, { n: 7, speed: 210, size: 5, life: 0.6 });
+        fx.puff(x - 32, y + 18, { size: 10, n: 4, vx: -18, vy: -14, life: 0.5 });
+      });
+      break;
+
+    case "toggle-die": {
+      const below = y - window.scrollY < 96;
+      fx.ticks(x, below ? y + h * 0.3 : y - h * 0.3, {
+        dir: below ? Math.PI / 2 : -Math.PI / 2,
+        n: 4,
+        r: Math.max(14, h * 0.45),
+        len: 9,
+        fan: 0.5,
+        life: 0.32,
+      });
+      fx.kira(x + w * 0.4, y - h * 0.3, { r: 7, life: 0.4, col: "#fde047" });
+      fx.sfx("kachi", x + 12, clampSfxY(y, 34, 40), {
+        size: 46,
+        col: "#fde047",
+        edge: "#140b18",
+      });
+      break;
+    }
+
+    case "use-dice-token":
+      fx.ring(x, y, { rx: w * 0.48, ry: h * 0.48, life: 0.4, w: 4 });
+      fx.kira(x - w * 0.35, y - h * 0.2, { r: 8, life: 0.48, col: "#fff6cc" });
+      fx.sfx("pon", x + 14, clampSfxY(y, 36, 42), {
+        size: 56,
+        col: "#fff6cc",
+        edge: "#140b18",
+      });
+      break;
+
+    case "reroll":
+      fx.lines(x - w * 0.3, y, {
+        n: 7,
+        dir: Math.PI,
+        len: 42,
+        spread: h * 0.55,
+        life: 0.3,
+      });
+      fx.puff(x + w * 0.3, y + 6, { size: 8, n: 3, vx: 18, vy: 8, life: 0.42 });
+      fx.sfx("shu", x + 14, clampSfxY(y, 38, 44), {
+        size: 62,
+        col: "#38bdf8",
+        edge: "#090d1c",
+      });
+      break;
+
+    case "resolve":
+      fx.burst(x, y, { r: 34, spikes: 11, life: 0.3 });
+      fx.ticks(x, y + h * 0.28, {
+        dir: Math.PI / 2,
+        n: 5,
+        r: 16,
+        len: 10,
+        fan: 0.58,
+        life: 0.34,
+      });
+      break;
+
+    case "buy-card":
+      fx.ring(x, y, { rx: Math.max(36, w * 0.45), ry: Math.max(46, h * 0.42), life: 0.42, w: 4 });
+      fx.kira(x + w * 0.35, y - h * 0.35, { r: 9, life: 0.5, col: "#fde047" });
+      break;
+
+    case "flush-market":
+      fx.slash(x, y, { len: Math.max(84, w * 0.9), ang: -0.25, thick: 12, life: 0.34 });
+      fx.lines(x - w * 0.3, y, { n: 6, dir: Math.PI, len: 36, spread: 18, life: 0.28 });
+      fx.sfx("shu", x + 12, clampSfxY(y, 38, 44), {
+        size: 58,
+        col: "#38bdf8",
+        edge: "#090d1c",
+      });
+      break;
+
+    case "end-turn":
+      fx.puff(x, y, { size: 8, n: 3, vx: 10, vy: 6, life: 0.38 });
+      fx.kira(x + w * 0.38, y - h * 0.2, { r: 7, life: 0.42, col: "#4ade80" });
+      break;
+  }
+}
+
+/**
+ * Fires synced Kaiju-themed SakugaFX manga cuts for game state events (`playerView.lastAnim`)
+ * for both players and Bot turns, keeping at most one manga SFX word per hit.
+ */
+export function fireKotSakugaAnim(
+  anim: KotLastAnim,
+  viewerSeatNo: number,
+  trackSign: -1 | 1,
+  anchors: KotFxAnchors,
+  canvasEl: HTMLCanvasElement | null
+) {
+  const fx = getSakugaFX();
+  if (!fx || fx.calm || !canvasEl) return;
+
+  const actorSide: KotSide = anim.actorSeatNo === viewerSeatNo ? "right" : "left";
+  const targetSide: KotSide =
+    anim.targetSeatNo !== undefined
+      ? anim.targetSeatNo === viewerSeatNo
+        ? "right"
+        : "left"
+      : actorSide === "right"
+        ? "left"
+        : "right";
+
+  const actorBoard = toPagePt(
+    canvasEl,
+    (actorSide === "right" ? anchors.rightBoard : anchors.leftBoard).x,
+    (actorSide === "right" ? anchors.rightBoard : anchors.leftBoard).y
+  );
+  const targetBoard = toPagePt(
+    canvasEl,
+    (targetSide === "right" ? anchors.rightBoard : anchors.leftBoard).x,
+    (targetSide === "right" ? anchors.rightBoard : anchors.leftBoard).y
+  );
+  const actorEnergy = toPagePt(
+    canvasEl,
+    (actorSide === "right" ? anchors.rightEnergy : anchors.leftEnergy).x,
+    (actorSide === "right" ? anchors.rightEnergy : anchors.leftEnergy).y
+  );
+  const boardCenter = toPagePt(canvasEl, anchors.boardCenter.x, anchors.boardCenter.y);
+
+  let sfxFired = false;
+
+  // 1. Victory Cut
+  if (anim.kind === "VICTORY") {
+    fx.burst(boardCenter.x, boardCenter.y, { r: 96, spikes: 15, life: 0.44 });
+    fx.sfx("don", boardCenter.x, boardCenter.y - 36, {
+      size: 132,
+      col: "#fde047",
+      edge: "#140b18",
+      life: 1.25,
+    });
+    fx.later(100, () => {
+      fx.shards(boardCenter.x, boardCenter.y, { n: 11, speed: 260, size: 6.5, life: 0.78 });
+      fx.kira(boardCenter.x - 84, boardCenter.y - 52, { r: 13, life: 0.65, col: "#fde047" });
+      fx.kira(boardCenter.x + 88, boardCenter.y - 38, { r: 12, life: 0.65, col: "#ff2e4c" });
+    });
+    return;
+  }
+
+  // 2. Kaiju Smash / Damage Cut (highest priority manga hit word: DON!)
+  if ((anim.damage ?? 0) > 0) {
+    const dmg = anim.damage ?? 1;
+    const hitRadius = Math.min(82, 46 + dmg * 8);
+    fx.later(75, () => {
+      fx.burst(targetBoard.x, targetBoard.y, { r: hitRadius, spikes: 13, life: 0.38 });
+      fx.slash(targetBoard.x, targetBoard.y, {
+        len: Math.min(165, 110 + dmg * 14),
+        ang: targetSide === "left" ? -0.52 : 0.52,
+        thick: 15,
+        life: 0.36,
+        col: "#ff2e4c",
+      });
+      fx.sfx("don", targetBoard.x, clampSfxY(targetBoard.y, 58, 56), {
+        size: Math.min(118, 86 + dmg * 6),
+        col: "#ff3b30",
+        edge: "#140b18",
+      });
+      fx.later(90, () => {
+        fx.shards(targetBoard.x, targetBoard.y, {
+          n: Math.min(10, 5 + dmg),
+          speed: 220,
+          size: 5.5,
+          life: 0.62,
+        });
+        fx.puff(targetBoard.x + (targetSide === "left" ? -26 : 26), targetBoard.y + 24, {
+          size: 12,
+          n: 4,
+          vx: targetSide === "left" ? -22 : 22,
+          vy: -16,
+          life: 0.58,
+        });
+      });
+    });
+    sfxFired = true;
+  }
+
+  // 3. Signature Monster Special Power Cut (menacing GOGOGOGO!)
+  if (anim.monsterPowerId) {
+    const meta = KOT_MONSTERS[anim.monsterPowerId];
+    fx.donut(actorBoard.x, actorBoard.y, {
+      r: 36,
+      vx: 0,
+      vy: -24,
+      life: 0.58,
+      tilt: 0.32,
+    });
+    if (!sfxFired) {
+      fx.sfx("gogo", boardCenter.x, clampSfxY(boardCenter.y, 64, 52), {
+        size: 108,
+        col: meta.accentColor,
+        edge: "#140b18",
+        life: 1.05,
+      });
+      sfxFired = true;
+    }
+    fx.later(100, () => {
+      fx.kira(actorBoard.x - 42, actorBoard.y - 34, { r: 10, life: 0.54, col: meta.accentColor });
+      fx.kira(actorBoard.x + 44, actorBoard.y - 22, { r: 9, life: 0.54, col: "#fde047" });
+    });
+  }
+
+  // 4. Heal Cut
+  if ((anim.heal ?? 0) > 0) {
+    fx.later(40, () => {
+      fx.ring(actorBoard.x, actorBoard.y, { rx: 56, ry: 42, life: 0.48, w: 4 });
+      fx.kira(actorBoard.x - 36, actorBoard.y - 26, { r: 10, life: 0.55, col: "#34d399" });
+      fx.kira(actorBoard.x + 38, actorBoard.y - 16, { r: 8, life: 0.5, col: "#6ee7b7" });
+      if (!sfxFired) {
+        fx.sfx("pon", actorBoard.x, clampSfxY(actorBoard.y, 56, 52), {
+          size: 74,
+          col: "#34d399",
+          edge: "#052e16",
+        });
+        sfxFired = true;
+      }
+    });
+  }
+
+  // 5. Energy Gain Cut (electric lime glints at Energy Stash)
+  if ((anim.energyGain ?? 0) > 0) {
+    fx.later(220, () => {
+      fx.ticks(actorEnergy.x, actorEnergy.y - 14, {
+        dir: -Math.PI / 2,
+        n: 5,
+        r: 18,
+        len: 11,
+        fan: 0.6,
+        life: 0.36,
+      });
+      fx.kira(actorEnergy.x + 14, actorEnergy.y - 14, { r: 9, life: 0.48, col: "#bef264" });
+    });
+  }
+
+  // 6. Buzz Tile Slam on Tokyo Board Track (heavy ZUZA skid!)
+  if (anim.buzzTrack && anim.buzzStartPos !== undefined) {
+    const br = anchors.boardRect;
+    const localPt = getKotBuzzPlacementAnchorPx(
+      br.x,
+      br.y,
+      br.w,
+      br.h,
+      anim.buzzTrack,
+      anim.buzzStartPos,
+      anim.buzzSpan ?? 2,
+      trackSign
+    );
+    const pt = toPagePt(canvasEl, localPt.cx, localPt.cy);
+    fx.burst(pt.x, pt.y, { r: 44, spikes: 11, life: 0.34 });
+    fx.ring(pt.x, pt.y, { rx: 46, ry: 30, life: 0.42, w: 4 });
+    fx.later(70, () => {
+      fx.puff(pt.x - 20, pt.y + 12, { size: 9, n: 3, vx: -16, vy: -10, life: 0.48 });
+      fx.puff(pt.x + 20, pt.y + 12, { size: 9, n: 3, vx: 16, vy: -10, life: 0.48 });
+    });
+    if (!sfxFired) {
+      fx.sfx("zuza", pt.x, clampSfxY(pt.y, 44, 46), {
+        size: 76,
+        col: "#fde047",
+        edge: "#140b18",
+      });
+      sfxFired = true;
+    }
+  } else if (anim.kind === "BUY_CARD" && !sfxFired) {
+    fx.ring(boardCenter.x, boardCenter.y, { rx: 64, ry: 44, life: 0.44, w: 4 });
+    fx.kira(boardCenter.x + 48, boardCenter.y - 32, { r: 10, life: 0.5, col: "#fde047" });
+    fx.sfx("pon", boardCenter.x, clampSfxY(boardCenter.y, 46, 48), {
+      size: 74,
+      col: "#fde047",
+      edge: "#140b18",
+    });
   }
 }

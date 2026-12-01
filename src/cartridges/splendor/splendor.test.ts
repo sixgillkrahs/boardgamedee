@@ -53,7 +53,7 @@ describe("Splendor Cartridge - Official Rules State Machine", () => {
       seats: makeSeats(2),
       nowMs: 1000,
     });
-    let state = init.state;
+    let state = { ...init.state, activeSeatNo: 1, firstSeatNo: 1 };
 
     // Seat 1 takes 2 white (supply has 4 -> allowed, drops supply to 2)
     state = splendorCartridge.reduce({
@@ -131,7 +131,11 @@ describe("Splendor Cartridge - Official Rules State Machine", () => {
       seats: makeSeats(2),
       nowMs: 1000,
     });
-    let state: SplendorMatchState = init.state;
+    let state: SplendorMatchState = {
+      ...init.state,
+      activeSeatNo: 1,
+      firstSeatNo: 1,
+    };
 
     // Seat 1 reserves market tier 1 slot 0 and receives 1 gold
     const reservedCard = state.market[1][0]!;
@@ -207,6 +211,8 @@ describe("Splendor Cartridge - Official Rules State Machine", () => {
     // Seat 1 has 14 pts (5 purchased cards); Seat 2 has 15 pts (3 purchased cards)
     let state: SplendorMatchState = {
       ...init.state,
+      activeSeatNo: 1,
+      firstSeatNo: 1,
       nobles: [],
       seats: [
         {

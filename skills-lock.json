@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "sakuga-vfx": {
+      "source": "finktheartist/sakuga-vfx",
+      "commit": "58e1fae697fde98957d4bdad21e9ae8184bed7bf",
+      "sourceType": "github",
+      "skillPath": "skills/sakuga-vfx/SKILL.md",
+      "computedHash": "85640232b37d67569b529084445020bffa095f71b19ed00cf4ef44128d9d3b98"
+    }
+  }
+}

@@ -33,8 +33,10 @@ describe("Splendor Duel Cartridge - Official 1v1 Rules", () => {
     expect(st.pyramid[2].filter(Boolean).length).toBe(4);
     expect(st.pyramid[3].filter(Boolean).length).toBe(3);
     expect(st.royals.length).toBe(4);
-    expect(st.seats[0].privileges).toBe(0);
-    expect(st.seats[1].privileges).toBe(1);
+    const firstSeat = st.seats.find((s) => s.seatNo === st.activeSeatNo)!;
+    const secondSeat = st.seats.find((s) => s.seatNo !== st.activeSeatNo)!;
+    expect(firstSeat.privileges).toBe(0);
+    expect(secondSeat.privileges).toBe(1);
     expect(st.privilegeSupply).toBe(2);
   });
 
@@ -78,6 +80,11 @@ describe("Splendor Duel Cartridge - Official 1v1 Rules", () => {
     });
     let state: DuelMatchState = {
       ...init.state,
+      activeSeatNo: 1,
+      seats: init.state.seats.map((s, idx) => ({
+        ...s,
+        privileges: idx === 1 ? 1 : 0,
+      })),
       board: customBoard,
       bag: ["green", "white"],
     };
@@ -145,6 +152,7 @@ describe("Splendor Duel Cartridge - Official 1v1 Rules", () => {
 
     let state: DuelMatchState = {
       ...init.state,
+      activeSeatNo: 1,
       pyramid: {
         ...init.state.pyramid,
         2: [superCard, ...init.state.pyramid[2].slice(1)],

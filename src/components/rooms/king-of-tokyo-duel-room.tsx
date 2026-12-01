@@ -3,6 +3,11 @@
 import React from "react";
 import { KingOfTokyoDuelCanvas } from "@/components/king-of-tokyo-duel-canvas";
 import {
+  KOT_SAKUGA_PALETTE,
+  SakugaButton,
+  useSakugaTheme,
+} from "@/components/sakuga-vfx";
+import {
   KOT_MONSTER_IDS,
   KOT_MONSTERS,
   type KotPlayerView,
@@ -95,6 +100,8 @@ export function KingOfTokyoDuelRoom({
   isExpanded,
   sendRoomAction,
 }: GameRoomModuleProps) {
+  useSakugaTheme(KOT_SAKUGA_PALETTE);
+
   const kotView: KotPlayerView | null =
     snapshot?.playerView ? (snapshot.playerView as KotPlayerView) : null;
 
@@ -125,17 +132,22 @@ export function KingOfTokyoDuelRoom({
         {isLobby && snapshot && (
           <div className="absolute inset-x-0 bottom-5 sm:bottom-8 z-20 flex flex-col items-center pointer-events-none px-4">
             <div className="pointer-events-auto w-full max-w-md flex flex-col gap-3">
-              {/* Single Player Roster Card with inline Remove Bot & Kick Player controls */}
-              <div className="rounded-2xl border border-amber-400/45 bg-slate-950/82 backdrop-blur-md p-3.5 shadow-2xl space-y-2.5">
-                <div className="flex items-center justify-between border-b border-slate-700/50 pb-2">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
-                    Danh Sách Người Chơi
-                  </span>
+              {/* Kaiju Comic-Sakuga Player Roster Card (flat midnight ink + bold gold border + hard cel shadow) */}
+              <div className="rounded-[18px] border-[3px] border-[#facc15] bg-[#121629] p-3.5 shadow-[6px_7px_0_#090d1c] space-y-2.5">
+                <div className="flex items-center justify-between border-b-[2px] border-[#262d4d] pb-2">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-md border-[2px] border-[#140b18] bg-[#ff2e4c] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#fff6cc]">
+                      KAIJU
+                    </span>
+                    <span className="text-xs font-black uppercase tracking-wider text-[#fde047]">
+                      Danh Sách Người Chơi
+                    </span>
+                  </div>
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold font-mono border ${
+                    className={`rounded-lg px-2.5 py-0.5 text-[11px] font-black font-mono border-[2px] border-[#140b18] shadow-[2px_2px_0_#090d1c] ${
                       snapshot.seats.length >= 2
-                        ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-300"
-                        : "border-amber-400/50 bg-amber-500/15 text-amber-300"
+                        ? "bg-[#4ade80] text-[#140b18]"
+                        : "bg-[#facc15] text-[#140b18]"
                     }`}
                   >
                     {snapshot.seats.length}/2
@@ -149,12 +161,12 @@ export function KingOfTokyoDuelRoom({
                       return (
                         <div
                           key={`empty-${slotIdx}`}
-                          className="flex items-center gap-3 rounded-xl border border-dashed border-slate-700/70 bg-slate-900/50 px-3 py-2.5 text-xs text-slate-400"
+                          className="flex items-center gap-3 rounded-xl border-[2px] border-dashed border-[#3b456e] bg-[#0b0f21] px-3 py-2.5 text-xs text-[#94a3b8]"
                         >
-                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-800 font-mono text-[11px] font-bold text-slate-500">
+                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[2px] border-[#140b18] bg-[#1c2340] font-mono text-[11px] font-black text-[#94a3b8]">
                             #{slotIdx + 1}
                           </span>
-                          <span className="italic">
+                          <span className="italic font-semibold">
                             Đang chờ đối thủ vào phòng (hoặc thêm Bot)...
                           </span>
                         </div>
@@ -169,20 +181,20 @@ export function KingOfTokyoDuelRoom({
                     return (
                       <div
                         key={seat.seatNo}
-                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 transition ${
+                        className={`flex items-center justify-between gap-2 rounded-xl border-[2.4px] px-3 py-2 shadow-[3px_4px_0_#090d1c] ${
                           isMe
-                            ? "border-amber-400/60 bg-amber-500/12"
-                            : "border-slate-700/70 bg-slate-900/80"
+                            ? "border-[#facc15] bg-[#1c1b33]"
+                            : "border-[#323c63] bg-[#161b33]"
                         }`}
                       >
                         <div className="min-w-0 flex items-center gap-2.5">
                           <span
-                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-mono text-[11px] font-extrabold ${
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[2px] border-[#140b18] font-mono text-[11px] font-black ${
                               isMe
-                                ? "bg-amber-400 text-slate-950"
+                                ? "bg-[#facc15] text-[#140b18]"
                                 : seat.isBot
-                                  ? "bg-sky-600 text-white"
-                                  : "bg-slate-700 text-slate-100"
+                                  ? "bg-[#38bdf8] text-[#090d1c]"
+                                  : "bg-[#f5ebd6] text-[#140b18]"
                             }`}
                           >
                             #{seat.seatNo}
@@ -190,27 +202,27 @@ export function KingOfTokyoDuelRoom({
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <span
-                                className={`text-xs font-extrabold truncate ${
-                                  isMe ? "text-amber-200" : "text-slate-100"
+                                className={`text-xs font-black truncate ${
+                                  isMe ? "text-[#fde047]" : "text-[#fff6cc]"
                                 }`}
                               >
                                 {seat.displayName}
                                 {isMe ? " (BẠN)" : ""}
                               </span>
                               {isRoomHost ? (
-                                <span className="shrink-0 rounded bg-amber-500/20 border border-amber-400/45 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
+                                <span className="shrink-0 rounded-md border-[1.8px] border-[#140b18] bg-[#f59e0b] px-1.5 py-0.5 text-[9px] font-black text-[#140b18]">
                                   Chủ phòng
                                 </span>
                               ) : seat.isBot ? (
-                                <span className="shrink-0 rounded bg-sky-500/20 border border-sky-400/40 px-1.5 py-0.5 text-[9px] font-bold text-sky-300">
+                                <span className="shrink-0 rounded-md border-[1.8px] border-[#140b18] bg-[#38bdf8] px-1.5 py-0.5 text-[9px] font-black text-[#090d1c]">
                                   Bot
                                 </span>
                               ) : (
                                 <span
-                                  className={`h-2 w-2 rounded-full shrink-0 ${
+                                  className={`h-2.5 w-2.5 rounded-full border border-[#140b18] shrink-0 ${
                                     seat.connected
-                                      ? "bg-emerald-400"
-                                      : "bg-slate-500"
+                                      ? "bg-[#4ade80]"
+                                      : "bg-[#64748b]"
                                   }`}
                                   title={
                                     seat.connected ? "Trực tuyến" : "Mất kết nối"
@@ -222,25 +234,23 @@ export function KingOfTokyoDuelRoom({
                         </div>
 
                         {canRemove ? (
-                          <button
+                          <SakugaButton
                             type="button"
                             disabled={busy}
+                            preset="quiet"
+                            tone={seat.isBot ? "kaiju-ink" : "kaiju-crimson"}
                             onClick={() =>
                               sendRoomAction({
                                 type: "REMOVE_SEAT",
                                 targetSeatNo: seat.seatNo,
                               })
                             }
-                            className={`shrink-0 rounded-lg px-2.5 py-1 text-[10px] font-extrabold transition cursor-pointer disabled:opacity-40 ${
-                              seat.isBot
-                                ? "border border-amber-500/45 bg-amber-500/15 hover:bg-amber-500/30 text-amber-200"
-                                : "border border-rose-500/50 bg-rose-500/20 hover:bg-rose-500/35 text-rose-200"
-                            }`}
+                            className="shrink-0 !rounded-lg !border-[2px] px-2.5 py-1 text-[10px] font-black"
                           >
                             {seat.isBot ? "Xóa Bot" : "Kick"}
-                          </button>
+                          </SakugaButton>
                         ) : (
-                          <span className="shrink-0 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
+                          <span className="shrink-0 rounded-lg border-[1.8px] border-[#140b18] bg-[#4ade80] px-2 py-0.5 text-[10px] font-black text-[#140b18]">
                             Sẵn sàng
                           </span>
                         )}
@@ -253,45 +263,59 @@ export function KingOfTokyoDuelRoom({
               {/* Action Buttons directly below the Player Roster Card */}
               {snapshot.isHost ? (
                 <div className="flex items-center gap-2.5">
-                  <button
+                  <SakugaButton
                     type="button"
                     disabled={busy || snapshot.seats.length >= 2}
+                    preset="pop"
+                    tone="kaiju-cyan"
+                    sfxWord="pon"
+                    sfxStyle={{ col: "#38bdf8", edge: "#090d1c" }}
                     onClick={() => sendRoomAction({ type: "ADD_BOT" })}
-                    className="flex-1 rounded-xl border border-sky-400/55 bg-slate-950/85 hover:bg-sky-950/90 backdrop-blur-md px-4 py-3 text-xs font-extrabold text-sky-200 shadow-xl transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="flex-1 px-4 py-3 text-xs font-black"
                   >
                     + Thêm Bot
-                  </button>
-                  <button
+                  </SakugaButton>
+                  <SakugaButton
                     type="button"
                     disabled={busy || !snapshot.configValidation.valid}
+                    preset="impact"
+                    tone="kaiju-gold"
+                    sfxWord="don"
+                    sfxStyle={{ col: "#fde047", edge: "#140b18" }}
                     onClick={() => sendRoomAction({ type: "START_MATCH" })}
-                    className="flex-[1.35] rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 px-5 py-3 text-xs font-black tracking-wide text-slate-950 shadow-xl shadow-orange-500/25 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="flex-[1.35] px-5 py-3 text-xs font-black tracking-wide uppercase"
                   >
                     BẮT ĐẦU GAME
-                  </button>
+                  </SakugaButton>
                 </div>
               ) : snapshot.viewerSeatNo === null ? (
-                <button
+                <SakugaButton
                   type="button"
                   disabled={busy || snapshot.seats.length >= 2}
+                  preset="impact"
+                  tone="kaiju-gold"
+                  sfxWord="don"
+                  sfxStyle={{ col: "#fde047", edge: "#140b18" }}
                   onClick={() => sendRoomAction({ type: "JOIN" })}
-                  className="w-full rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 px-5 py-3 text-xs font-black text-slate-950 shadow-xl transition cursor-pointer disabled:opacity-40"
+                  className="w-full px-5 py-3 text-xs font-black uppercase"
                 >
                   Ngồi Vào Bàn
-                </button>
+                </SakugaButton>
               ) : (
-                <div className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-700/60 bg-slate-950/80 backdrop-blur-md px-3.5 py-2.5 shadow-xl">
-                  <span className="text-xs font-medium text-slate-300 italic">
+                <div className="flex items-center justify-between gap-2.5 rounded-[14px] border-[2.6px] border-[#f59e0b] bg-[#121629] px-3.5 py-2.5 shadow-[5px_6px_0_#090d1c]">
+                  <span className="text-xs font-bold text-[#fde68a] italic">
                     Đang chờ Chủ phòng bắt đầu game...
                   </span>
-                  <button
+                  <SakugaButton
                     type="button"
                     disabled={busy}
+                    preset="quiet"
+                    tone="kaiju-ink"
                     onClick={() => sendRoomAction({ type: "LEAVE" })}
-                    className="shrink-0 rounded-lg border border-slate-600 bg-slate-800/90 hover:bg-slate-700 px-3 py-1.5 text-[11px] font-bold text-slate-200 transition cursor-pointer disabled:opacity-40"
+                    className="shrink-0 !rounded-lg !border-[2px] px-3 py-1.5 text-[11px] font-black"
                   >
                     Rời Bàn
-                  </button>
+                  </SakugaButton>
                 </div>
               )}
             </div>
@@ -300,22 +324,26 @@ export function KingOfTokyoDuelRoom({
 
         {!isLobby && kotView?.step === "Finished" && (
           <div className="absolute inset-x-0 bottom-20 z-20 flex justify-center pointer-events-none px-4">
-            <div className="pointer-events-auto max-w-md w-full rounded-2xl border border-amber-400/60 bg-slate-950/92 backdrop-blur-md p-4 shadow-2xl text-center space-y-2.5">
-              <div className="text-xs font-extrabold uppercase tracking-wider text-amber-400">
+            <div className="pointer-events-auto max-w-md w-full rounded-[18px] border-[3px] border-[#facc15] bg-[#121629] p-4 shadow-[7px_8px_0_#ff2e4c] text-center space-y-2.5">
+              <div className="inline-block rounded-md border-[2px] border-[#140b18] bg-[#ff2e4c] px-2.5 py-0.5 text-[11px] font-black uppercase tracking-wider text-[#fff6cc]">
                 VUA TOKYO MỚI
               </div>
-              <p className="text-sm font-bold text-slate-100 leading-snug">
+              <p className="text-sm font-black text-[#fff6cc] leading-snug">
                 {kotView.winReasonVi}
               </p>
               {snapshot?.isHost && (
-                <button
+                <SakugaButton
                   type="button"
                   disabled={busy}
+                  preset="impact"
+                  tone="kaiju-gold"
+                  sfxWord="don"
+                  sfxStyle={{ col: "#fde047", edge: "#140b18" }}
                   onClick={() => sendRoomAction({ type: "REMATCH" })}
-                  className="w-full rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 px-4 py-2.5 text-xs font-extrabold text-slate-950 shadow-lg transition cursor-pointer disabled:opacity-40"
+                  className="w-full px-4 py-2.5 text-xs font-black uppercase"
                 >
                   Chơi Ván Mới (Về Sảnh)
-                </button>
+                </SakugaButton>
               )}
             </div>
           </div>
@@ -332,17 +360,20 @@ export function KingOfTokyoDuelConfigContent({
 }: GameConfigModalProps) {
   return (
     <div className="space-y-3">
-      <div className="rounded-xl border border-orange-500/30 bg-slate-950/60 p-3 flex items-center justify-between gap-3">
+      <div className="rounded-xl border-[2.4px] border-[#f59e0b] bg-[#121629] p-3 shadow-[4px_5px_0_#090d1c] flex items-center justify-between gap-3">
         <div>
-          <p className="font-bold text-orange-300">Thời Gian Mỗi Lượt Kaiju</p>
-          <p className="text-[11px] text-slate-400">
+          <p className="font-black text-[#fde047]">Thời Gian Mỗi Lượt Kaiju</p>
+          <p className="text-[11px] text-[#cbd5e1]">
             Hết giờ hệ thống tự chốt xúc xắc hoặc kết thúc lượt (20–180 giây)
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {isLobby && snapshot?.isHost && (
-            <button
+            <SakugaButton
               type="button"
+              preset="click"
+              tone="kaiju-ink"
+              sfxWord="kachi"
               onClick={() =>
                 sendRoomAction({
                   type: "UPDATE_CONFIG",
@@ -357,17 +388,20 @@ export function KingOfTokyoDuelConfigContent({
                   },
                 })
               }
-              className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 font-bold text-white cursor-pointer"
+              className="w-8 h-8 !rounded-lg !border-[2px] flex items-center justify-center font-black text-sm"
             >
               −
-            </button>
+            </SakugaButton>
           )}
-          <span className="font-mono font-bold text-orange-300 w-10 text-center">
+          <span className="font-mono font-black text-[#fde047] w-10 text-center">
             {snapshot?.room.config?.timers?.turnSeconds ?? 60}s
           </span>
           {isLobby && snapshot?.isHost && (
-            <button
+            <SakugaButton
               type="button"
+              preset="click"
+              tone="kaiju-ink"
+              sfxWord="kachi"
               onClick={() =>
                 sendRoomAction({
                   type: "UPDATE_CONFIG",
@@ -382,16 +416,16 @@ export function KingOfTokyoDuelConfigContent({
                   },
                 })
               }
-              className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 font-bold text-white cursor-pointer"
+              className="w-8 h-8 !rounded-lg !border-[2px] flex items-center justify-center font-black text-sm"
             >
               +
-            </button>
+            </SakugaButton>
           )}
         </div>
       </div>
-      <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 space-y-1.5 text-slate-300">
-        <p className="font-bold text-orange-300">
-          Thiết lập chuẩn King of Tokyo: Duel (1v1)
+      <div className="rounded-xl border-[2.4px] border-[#323c63] bg-[#121629] p-3 shadow-[4px_5px_0_#090d1c] space-y-1.5 text-[#e2e8f0]">
+        <p className="font-black text-[#fde047]">
+          Thiết lập chuẩn King of Tokyo: Duel
         </p>
         <p>
           • <strong>6 Quái Vật Kaiju bất đối xứng</strong> (12–15 HP) với kỹ

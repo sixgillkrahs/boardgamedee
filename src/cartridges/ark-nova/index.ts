@@ -1477,6 +1477,9 @@ export const arkNovaCartridge: GameCartridge<
 
     const shuffledMaps = shuffleWithRng([...ASYMMETRIC_MAPS], rand);
 
+    const firstIdx = isSolo ? 0 : Math.floor(rand() * seats.length);
+    const firstPlayerSeatNo = seats[firstIdx].seatNo;
+
     const players: ArkPlayerState[] = seats.map((s, idx) => {
       const assignedMap: ArkMapId =
         normalizedConfig.mapSelection === "random_asymmetric"
@@ -1498,11 +1501,13 @@ export const arkNovaCartridge: GameCartridge<
         multiplierActive: false,
       }));
 
+      const turnOrderOffset =
+        (idx - firstIdx + seats.length) % seats.length;
       const initialAppeal = isSolo
         ? normalizedConfig.soloDifficulty === "hard"
           ? 10
           : 20
-        : idx; // Official multiplayer starting Appeal: 0, 1, 2, 3
+        : turnOrderOffset; // Official multiplayer starting Appeal: 0, 1, 2, 3 relative to random first player
 
       const fsCards = [
         finalScoringDeck.shift()!,
@@ -1564,8 +1569,8 @@ export const arkNovaCartridge: GameCartridge<
         normalizedConfig.setupMode === "draft" ? "setup_draft" : "setup_keep",
       round: 1,
       turnNumber: 1,
-      activeSeatNo: seats[0].seatNo,
-      firstPlayerSeatNo: seats[0].seatNo,
+      activeSeatNo: firstPlayerSeatNo,
+      firstPlayerSeatNo,
       players,
       displayCardIds,
       deckCardIds: zooDeck,

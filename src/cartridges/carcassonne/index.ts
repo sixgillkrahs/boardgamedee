@@ -1000,17 +1000,21 @@ function createInitialState(input: {
     },
   }));
 
+  const pickRand = input.rng ?? Math.random;
+  const firstIdx = Math.floor(pickRand() * seatStates.length);
+  const firstSeat = seatStates[firstIdx] ?? seatStates[0];
+
   const summary = `Ván Carcassonne bắt đầu (${
     cfg.enableRiver ? "Sông + 72 mảnh" : "72 mảnh chuẩn"
   }${cfg.enableAbbot ? " • Tu viện trưởng" : ""})! Lượt của ${
-    seatStates[0].displayName
+    firstSeat.displayName
   } rút mảnh.`;
 
   const state: CarcassonneState = {
     config: cfg,
     step: deck.length > 0 ? "DrawTileStep" : "MatchOver",
     turnNumber: 1,
-    activeSeatNo: seatStates[0].seatNo,
+    activeSeatNo: firstSeat.seatNo,
     seats: seatStates,
     board,
     deck,

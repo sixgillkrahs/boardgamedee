@@ -980,6 +980,7 @@ export const splendorDuelCartridge: GameCartridge<
     };
 
     const sortedSeats = [...seats].sort((a, b) => a.seatNo - b.seatNo);
+    const firstIdx = rng() < 0.5 ? 0 : 1;
     const matchSeats: DuelSeatState[] = sortedSeats.map((s, idx) => ({
       seatNo: s.seatNo,
       actorId: s.actorId,
@@ -990,8 +991,8 @@ export const splendorDuelCartridge: GameCartridge<
       colorPoints: emptyDuelColorCounts(),
       points: 0,
       crowns: 0,
-      // Official Rule: Player 2 starts with 1 Privilege Scroll!
-      privileges: idx === 1 ? 1 : 0,
+      // Official Rule: Second player starts with 1 Privilege Scroll!
+      privileges: idx !== firstIdx ? 1 : 0,
       purchasedCards: [],
       reservedCards: [],
       royals: [],
@@ -1002,7 +1003,7 @@ export const splendorDuelCartridge: GameCartridge<
     const state: DuelMatchState = {
       config,
       turnNumber: 1,
-      activeSeatNo: matchSeats[0].seatNo,
+      activeSeatNo: matchSeats[firstIdx].seatNo,
       step: "TurnActionStep",
       phaseDeadlineMs: deadline,
       usedOptionalReplenish: false,

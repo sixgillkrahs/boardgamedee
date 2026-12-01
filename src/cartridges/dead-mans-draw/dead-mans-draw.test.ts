@@ -32,7 +32,7 @@ describe("Dead Man's Draw Cartridge", () => {
     expect(res.state.drawPile).toHaveLength(50);
     expect(res.state.discardPile).toHaveLength(10);
     expect(res.state.step).toBe("DrawOrBankStep");
-    expect(res.state.activeSeatNo).toBe(1);
+    expect([1, 2]).toContain(res.state.activeSeatNo);
   });
 
   it("protects pre-Anchor cards on Bust while discarding Anchor and later cards", () => {
@@ -45,6 +45,7 @@ describe("Dead Man's Draw Cartridge", () => {
     // Rig top of draw pile (pop pops from end): Mermaid 9 -> Anchor 5 -> Mermaid 7 (Bust!)
     const state: DmdMatchState = {
       ...init.state,
+      activeSeatNo: 1,
       drawPile: [
         { id: "key-3", suit: "Key", value: 3 },
         { id: "mermaid-7", suit: "Mermaid", value: 7 },
@@ -97,6 +98,7 @@ describe("Dead Man's Draw Cartridge", () => {
 
     const state: DmdMatchState = {
       ...init.state,
+      activeSeatNo: 1,
       drawPile: [
         { id: "sword-4", suit: "Sword", value: 4 },
         { id: "mermaid-8", suit: "Mermaid", value: 8 },
@@ -187,6 +189,7 @@ describe("Dead Man's Draw Cartridge", () => {
 
     const state: DmdMatchState = {
       ...init.state,
+      activeSeatNo: 1,
       drawPile: [
         { id: "key-7", suit: "Key", value: 7 },
         { id: "map-5", suit: "Map", value: 5 },

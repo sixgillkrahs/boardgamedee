@@ -35,7 +35,7 @@ describe("Coup Cartridge - Seam 1 (GameCartridge Interface)", () => {
 
     expect(state.seats).toHaveLength(3);
     expect(state.courtDeck).toHaveLength(9);
-    expect(state.activeSeatNo).toBe(1);
+    expect([1, 2, 3]).toContain(state.activeSeatNo);
     expect(state.step).toBe("TurnActionStep");
 
     const seat1View = coupCartridge.projectView({ state, viewerSeatNo: 1 });
@@ -62,7 +62,7 @@ describe("Coup Cartridge - Seam 1 (GameCartridge Interface)", () => {
 
     // Turn 1 (Seat 1): Income -> +1 coin (now 3 coins), advances to Seat 2
     const { state: s1 } = coupCartridge.reduce({
-      state: s0,
+      state: { ...s0, activeSeatNo: 1 },
       actorSeatNo: 1,
       command: { type: "DECLARE_ACTION", action: "INCOME" },
       nowMs: 2_000,
@@ -172,7 +172,7 @@ describe("Coup Cartridge - Seam 1 (GameCartridge Interface)", () => {
 
     // Seat 1 declares EXCHANGE (claiming Ambassador)
     const { state: s1 } = coupCartridge.reduce({
-      state: s0,
+      state: { ...s0, activeSeatNo: 1 },
       actorSeatNo: 1,
       command: { type: "DECLARE_ACTION", action: "EXCHANGE" },
       nowMs: 2_000,

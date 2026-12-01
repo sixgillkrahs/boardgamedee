@@ -497,7 +497,7 @@ export const jaipurCartridge: GameCartridge<
     const sortedSeats = [...seats].sort((a, b) => a.seatNo - b.seatNo);
     const seed = rng
       ? Math.floor(rng() * 0xffffffff) >>> 0
-      : (nowMs ^ 0x5f3759df) >>> 0;
+      : (Math.floor(Math.random() * 0xffffffff) ^ (nowMs >>> 0)) >>> 0;
 
     const firstRoll = nextRng(seed);
     const startingSeatNo =

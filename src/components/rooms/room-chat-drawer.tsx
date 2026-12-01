@@ -26,6 +26,7 @@ export function RoomChatDrawer({
     useState<ChannelId>("village");
   const [chatInput, setChatInput] = useState("");
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   // Automatically pick a writable channel when phase changes (e.g. Werewolf night chat)
   useEffect(() => {
@@ -43,29 +44,40 @@ export function RoomChatDrawer({
     }
   }, [snapshot?.channels, activeChannelId]);
 
+  const activeChannelPerm = snapshot?.channels.find(
+    (c) => c.channelId === activeChannelId
+  );
+
   useEffect(() => {
     if (open) {
       chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
   }, [open, snapshot?.messages?.length]);
 
-  const activeChannelPerm = snapshot?.channels.find(
-    (c) => c.channelId === activeChannelId
-  );
+  useEffect(() => {
+    if (open && activeChannelPerm?.canWrite) {
+      requestAnimationFrame(() => inputRef.current?.focus());
+    }
+  }, [open, activeChannelPerm?.canWrite]);
+
   const channelMessages = (snapshot?.messages ?? []).filter(
     (m) => m.channelId === activeChannelId
   );
 
   const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatInput.trim()) return;
+    if (busy || !activeChannelPerm?.canWrite || !chatInput.trim()) return;
     const text = chatInput;
     setChatInput("");
+    inputRef.current?.focus();
     await sendRoomAction({
       type: "SEND_MESSAGE",
       channelId: activeChannelId,
       content: text,
     });
+    if (open) {
+      inputRef.current?.focus();
+    }
   };
 
   return (
@@ -179,10 +191,11 @@ export function RoomChatDrawer({
               className="p-3 border-t border-slate-800 bg-slate-950/80 flex items-center gap-2"
             >
               <input
+                ref={inputRef}
                 type="text"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                disabled={!activeChannelPerm?.canWrite || busy}
+                disabled={!activeChannelPerm?.canWrite}
                 placeholder={
                   activeChannelPerm?.canWrite
                     ? `Nhập tin nhắn vào kênh ${activeChannelPerm.label}...`

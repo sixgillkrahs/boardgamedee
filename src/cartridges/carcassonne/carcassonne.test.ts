@@ -173,6 +173,7 @@ describe("carcassonneCartridge", () => {
     // Put tile E (rot 2: City S) as the LAST tile in the game at (0, -1), place Farmer on its field f0 (which touches completed city c0!)
     let state: CarcassonneState = {
       ...init.state,
+      activeSeatNo: 0,
       step: "PlaceTileStep",
       deck: [],
       currentTile: { templateCode: "E", hasGarden: false },

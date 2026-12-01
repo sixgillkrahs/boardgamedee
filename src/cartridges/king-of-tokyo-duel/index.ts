@@ -1256,7 +1256,8 @@ export const kingOfTokyoDuelCartridge: GameCartridge<
       keepCards: [],
     }));
 
-    const firstSeatNo = kotSeats[0]?.seatNo ?? 1;
+    const firstSeatNo =
+      kotSeats[Math.floor(rng() * kotSeats.length)]?.seatNo ?? 1;
     const state: KotMatchState = {
       config: {
         timers: {
@@ -1328,8 +1329,8 @@ export const kingOfTokyoDuelCartridge: GameCartridge<
           state.activeSeatNo = nextUnpicked.seatNo;
           state.phaseDeadlineMs = makeDeadline(state, nowMs);
         } else {
-          // Both monsters picked -> Seat 1 begins Turn 1 Roll (5 dice balancing rule!)
-          state.activeSeatNo = state.seats[0].seatNo;
+          // Both monsters picked -> player who picked first (opp) begins Turn 1 Roll (5 dice balancing rule!)
+          state.activeSeatNo = opp.seatNo;
           state.turnNumber = 1;
           beginTurnRoll(state, events, nowMs, rng);
         }

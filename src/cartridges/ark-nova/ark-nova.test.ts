@@ -254,6 +254,7 @@ describe("Ark Nova Cartridge — Milestone 1 Engine", () => {
     }).state;
 
     // Upgrade Build for Seat 1 and place Build in slot 5 (strength 5)
+    s.activeSeatNo = 1;
     const p1 = s.players[0];
     p1.actionOrder = [
       { id: "animals", upgraded: false, venomTokens: 0, constrictionTokens: 0, multiplierActive: false },

@@ -668,7 +668,9 @@ export const coupCartridge: GameCartridge<
       };
     });
 
-    const firstSeatNo = matchSeats[0].seatNo;
+    const firstSeatNo =
+      matchSeats[Math.floor(rng() * matchSeats.length)]?.seatNo ??
+      matchSeats[0].seatNo;
     const deadline = nowMs + config.timers.turnActionSeconds * 1000;
 
     const state: CoupMatchState = {
