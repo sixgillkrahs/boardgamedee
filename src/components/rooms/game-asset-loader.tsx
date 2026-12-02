@@ -296,6 +296,17 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
       { url: "/covers/uno-cover.jpg", labelVi: "Ảnh bìa & bộ bài UNO 108 lá" },
     ],
   },
+  azul: {
+    titleVi: "Azul • Gạch Gốm Hoàng Gia",
+    assets: [
+      { url: "/covers/azul-cover.webp", labelVi: "Ảnh bìa hộp Azul 2D Cel-Shaded" },
+      { url: "/sprites/azul-bg-cel.webp", labelVi: "Nền bàn gạch gốm Azulejo" },
+      { url: "/sprites/azul-factory-cel.webp", labelVi: "Đĩa gốm Factory Display 2D" },
+      { url: "/sprites/azul-tiles-cel.webp", labelVi: "Bộ 6 gạch gốm Azulejo & thẻ ①" },
+      { url: "/sprites/azul-bag-cel.webp", labelVi: "Túi rút gạch gốm Azul" },
+      { url: "/sprites/azul-crest-cel.webp", labelVi: "Khung huy hiệu nghệ nhân" },
+    ],
+  },
 };
 
 /** Session-level cache so re-entering or re-rendering an already loaded game is instant */

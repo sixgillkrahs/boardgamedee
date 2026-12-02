@@ -93,9 +93,19 @@ import {
   UnoRoom,
   UnoRulesContent,
 } from "@/components/rooms/uno-room";
+import {
+  AzulConfigContent,
+  AzulRoom,
+  AzulRulesContent,
+} from "@/components/rooms/azul-room";
 import type { GameRoomModuleProps } from "@/components/rooms/types";
 
 const RULES_MODAL_META: Record<string, { title: string; subtitle: string }> = {
+  azul: {
+    title: "Luật Chơi Azul (Gạch Gốm Hoàng Gia • 2–4 Người)",
+    subtitle:
+      "100 Gạch Azulejo • 5/7/9 Đĩa Gốm • Tường Màu Chuẩn & Tường Xám Tự Do • Thưởng +2 / +7 / +10",
+  },
   uno: {
     title: "Luật Chơi UNO (Classic 7–0 & UNO Flip! 2 Mặt)",
     subtitle:
@@ -507,7 +517,8 @@ function RoomPageContent({
     cartridgeId === "patchwork" ||
     cartridgeId === "ark-nova" ||
     cartridgeId === "jaipur" ||
-    cartridgeId === "uno";
+    cartridgeId === "uno" ||
+    cartridgeId === "azul";
 
   return (
     <div
@@ -724,6 +735,8 @@ function RoomPageContent({
       {/* Active Game Room Module (mounts once all assets are preloaded) */}
       {!assetLoader.ready ? (
         <div className="flex-1 min-h-0 bg-slate-950" />
+      ) : cartridgeId === "azul" ? (
+        <AzulRoom {...roomProps} />
       ) : cartridgeId === "uno" ? (
         <UnoRoom {...roomProps} />
       ) : cartridgeId === "jaipur" ? (
@@ -809,7 +822,14 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {cartridgeId === "uno" ? (
+              {cartridgeId === "azul" ? (
+                <AzulConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
+              ) : cartridgeId === "uno" ? (
                 <UnoConfigContent
                   snapshot={snapshot}
                   isLobby={isLobby}
@@ -958,7 +978,9 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              {cartridgeId === "uno" ? (
+              {cartridgeId === "azul" ? (
+                <AzulRulesContent />
+              ) : cartridgeId === "uno" ? (
                 <UnoRulesContent />
               ) : cartridgeId === "jaipur" ? (
                 <JaipurRulesContent />

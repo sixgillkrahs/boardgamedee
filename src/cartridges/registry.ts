@@ -16,6 +16,7 @@ import { dixitCartridge } from "@/cartridges/dixit";
 import { arkNovaCartridge } from "@/cartridges/ark-nova";
 import { jaipurCartridge } from "@/cartridges/jaipur";
 import { unoCartridge } from "@/cartridges/uno";
+import { azulCartridge } from "@/cartridges/azul";
 
 export type CatalogCategory =
   | "duel"
@@ -58,6 +59,7 @@ const CARTRIDGES = new Map<string, GameCartridge<any, any, any, any>>([
   [arkNovaCartridge.cartridgeId, arkNovaCartridge],
   [jaipurCartridge.cartridgeId, jaipurCartridge],
   [unoCartridge.cartridgeId, unoCartridge],
+  [azulCartridge.cartridgeId, azulCartridge],
 ]);
 
 export function getCartridge(
@@ -311,6 +313,20 @@ export function listCartridges(): CatalogEntry[] {
       badgeVi: "Đang mở • Classic 7–0 & UNO Flip!",
       accentColor: "#D72600",
       coverImage: "/covers/uno-cover.jpg",
+    },
+    {
+      cartridgeId: azulCartridge.cartridgeId,
+      title: azulCartridge.title,
+      genreVi: "Chiến thuật trừu tượng • Ốp Gạch Azulejo",
+      categories: ["strategy"],
+      subtitle: azulCartridge.subtitle,
+      description: azulCartridge.description,
+      minSeats: azulCartridge.minSeats,
+      maxSeats: azulCartridge.maxSeats,
+      available: true,
+      badgeVi: "Đang mở • Tường Màu & Tường Xám",
+      accentColor: "#0284c7",
+      coverImage: "/covers/azul-cover.webp",
     },
   ];
 }
