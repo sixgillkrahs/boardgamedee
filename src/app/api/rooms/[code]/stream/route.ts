@@ -4,7 +4,7 @@ import {
   getRoomSyncMeta,
   joinRoom,
 } from "@/platform/coordinator";
-import { subscribeToRoom } from "@/platform/event-bus";
+import { subscribeToRoom, subscribeToRoomPings } from "@/platform/event-bus";
 import { ensureCurrentActor } from "@/platform/session";
 
 const HEARTBEAT_INTERVAL_MS = 10_000;
@@ -39,6 +39,7 @@ export async function GET(
       let exactDeadlineTimer: ReturnType<typeof setTimeout> | null = null;
       let scheduledDeadlineMs: number | null = null;
       let unsubscribe: (() => void) | null = null;
+      let unsubscribePings: (() => void) | null = null;
 
       const closeStream = (closeController = true) => {
         if (closed) return;
@@ -59,6 +60,10 @@ export async function GET(
         if (unsubscribe) {
           unsubscribe();
           unsubscribe = null;
+        }
+        if (unsubscribePings) {
+          unsubscribePings();
+          unsubscribePings = null;
         }
         if (closeController) {
           try {
@@ -164,6 +169,10 @@ export async function GET(
 
       unsubscribe = subscribeToRoom(normalizedCode, () => {
         void sendSnapshot();
+      });
+
+      unsubscribePings = subscribeToRoomPings(normalizedCode, (ping) => {
+        safeEnqueue(`data: ${JSON.stringify({ ping })}\n\n`);
       });
 
       let lastMetaKey = "";

@@ -25,6 +25,11 @@ import {
   type CarcassonnePlayerView,
   type MeepleType,
 } from "@/cartridges/carcassonne";
+import {
+  drawCarcassonneMapPing2D,
+  type ActiveMapPing,
+} from "@/canvas/carcassonne-ping";
+import type { RoomPingEvent } from "@/platform/event-bus";
 import type { LobbySeatItem } from "@/components/werewolf-canvas";
 
 function findValidRotationsAt(
@@ -54,6 +59,15 @@ export interface CarcassonneCanvasProps {
   viewerSeatNo: number | null;
   playerView: CarcassonnePlayerView | null;
   soundEnabled?: boolean;
+  incomingPing?: RoomPingEvent | null;
+  pingMuted?: boolean;
+  mapPingMode?: boolean;
+  onMapPingRequest?: (pos: {
+    sx: number;
+    sy: number;
+    wx: number;
+    wy: number;
+  }) => void;
   onRematch?: () => void;
   onDispatchCommand: (cmd: CarcassonneCommand) => void;
 }
@@ -65,6 +79,10 @@ export function CarcassonneCanvas({
   viewerSeatNo,
   playerView,
   soundEnabled = true,
+  incomingPing = null,
+  pingMuted = false,
+  mapPingMode = false,
+  onMapPingRequest,
   onRematch,
   onDispatchCommand,
 }: CarcassonneCanvasProps) {
@@ -100,6 +118,7 @@ export function CarcassonneCanvas({
   } | null>(null);
   const preferredMeepleRef = useRef<MeepleType>("standard");
   const lastActionSeqRef = useRef<number>(0);
+  const lastRecentTileSeqRef = useRef<number>(-1);
   const lastTilePopRef = useRef<{ key: string; startMs: number } | null>(null);
   const drawFlightRef = useRef<{
     startMs: number;
@@ -143,6 +162,8 @@ export function CarcassonneCanvas({
       durMs: number;
     }>
   >([]);
+  const activeMapPingsRef = useRef<ActiveMapPing[]>([]);
+  const seenMapPingIdRef = useRef<string | null>(null);
 
   const propsRef = useRef({
     mode,
@@ -151,6 +172,10 @@ export function CarcassonneCanvas({
     viewerSeatNo,
     playerView,
     soundEnabled,
+    incomingPing,
+    pingMuted,
+    mapPingMode,
+    onMapPingRequest,
     onRematch,
     onDispatchCommand,
   });
@@ -163,10 +188,38 @@ export function CarcassonneCanvas({
       viewerSeatNo,
       playerView,
       soundEnabled,
+      incomingPing,
+      pingMuted,
+      mapPingMode,
+      onMapPingRequest,
       onRematch,
       onDispatchCommand,
     };
   });
+
+  // Enqueue world-anchored map pings received via real-time SSE
+  useEffect(() => {
+    if (!incomingPing || incomingPing.id === seenMapPingIdRef.current) return;
+    seenMapPingIdRef.current = incomingPing.id;
+    if (pingMuted) return;
+    if (
+      typeof incomingPing.wx === "number" &&
+      typeof incomingPing.wy === "number"
+    ) {
+      activeMapPingsRef.current.push({
+        id: incomingPing.id,
+        kind: incomingPing.kind,
+        wx: incomingPing.wx,
+        wy: incomingPing.wy,
+        senderName: incomingPing.senderName,
+        startMs: performance.now(),
+        durMs: 2500,
+      });
+      if (activeMapPingsRef.current.length > 10) {
+        activeMapPingsRef.current = activeMapPingsRef.current.slice(-10);
+      }
+    }
+  }, [incomingPing, pingMuted]);
 
   // React to state transitions: SFX, tile drop animation, score popups, auto-rotate to valid orientation
   useEffect(() => {
@@ -183,11 +236,21 @@ export function CarcassonneCanvas({
 
     const nowMs = performance.now();
 
-    if (playerView.lastPlacedCoord) {
-      const k = coordKey(
-        playerView.lastPlacedCoord.x,
-        playerView.lastPlacedCoord.y
-      );
+    const newlyPlaced =
+      playerView.recentPlacedTile &&
+      playerView.recentPlacedTile.seq !== lastRecentTileSeqRef.current
+        ? playerView.recentPlacedTile
+        : playerView.lastPlacedCoord && !playerView.recentPlacedTile
+          ? {
+              x: playerView.lastPlacedCoord.x,
+              y: playerView.lastPlacedCoord.y,
+              seq: playerView.actionSeq,
+            }
+          : null;
+
+    if (newlyPlaced) {
+      lastRecentTileSeqRef.current = newlyPlaced.seq;
+      const k = coordKey(newlyPlaced.x, newlyPlaced.y);
       lastTilePopRef.current = { key: k, startMs: nowMs };
       playCarcassonneSfx("tile_place", soundEnabled);
 
@@ -198,8 +261,8 @@ export function CarcassonneCanvas({
       const ts = Math.round(camRef.current.tileSize);
       const originX = Math.round(cw / 2 - camRef.current.x * ts - ts / 2);
       const originY = Math.round(ch / 2 - camRef.current.y * ts - ts / 2);
-      const cx = originX + playerView.lastPlacedCoord.x * ts + ts / 2;
-      const cy = originY + playerView.lastPlacedCoord.y * ts + ts / 2;
+      const cx = originX + newlyPlaced.x * ts + ts / 2;
+      const cy = originY + newlyPlaced.y * ts + ts / 2;
       const dustColors = ["#fde68a", "#fef3c7", "#d6c7ab", "#ffffff"];
       for (let i = 0; i < 14; i++) {
         const ang = (Math.PI * 2 * i) / 14 + (i % 2) * 0.15;
@@ -505,6 +568,27 @@ export function CarcassonneCanvas({
       particlesRef.current.update(dt);
       particlesRef.current.draw(ctx);
 
+      // Render live world-anchored Map Pings (Type 1) cleanly above board & below HUD modals
+      if (p.mode === "match" && !p.pingMuted && activeMapPingsRef.current.length > 0) {
+        activeMapPingsRef.current = activeMapPingsRef.current.filter(
+          (mp) => now - mp.startMs < mp.durMs
+        );
+        const ts = Math.round(camRef.current.tileSize);
+        const originX = Math.round(w / 2 - camRef.current.x * ts - ts / 2);
+        const originY = Math.round(h / 2 - camRef.current.y * ts - ts / 2);
+        for (const mp of activeMapPingsRef.current) {
+          drawCarcassonneMapPing2D(
+            ctx,
+            originX + mp.wx * ts,
+            originY + mp.wy * ts,
+            mp,
+            now,
+            w,
+            h
+          );
+        }
+      }
+
       hitRegionsRef.current = regions;
       ctx.restore();
 
@@ -518,9 +602,50 @@ export function CarcassonneCanvas({
       return { x: e.clientX - rect.left, y: e.clientY - rect.top };
     };
 
+    // Multi-touch pinch-to-zoom & smooth pan state
+    const activePointers = new Map<number, { x: number; y: number }>();
+    let pinchActive = false;
+    let suppressTapAfterPinch = false;
+    let pinchStartDist = 1;
+    let pinchStartTileSize = 82;
+    let pinchAnchorWorldX = 0;
+    let pinchAnchorWorldY = 0;
+
+    const beginPinchFromActivePointers = () => {
+      const pts = Array.from(activePointers.values());
+      if (pts.length < 2) return;
+      const [p1, p2] = pts;
+      const mx = (p1.x + p2.x) * 0.5;
+      const my = (p1.y + p2.y) * 0.5;
+      const cw = canvas.clientWidth || 1;
+      const ch = canvas.clientHeight || 1;
+      const ts = camRef.current.tileSize;
+      pinchActive = true;
+      suppressTapAfterPinch = true;
+      dragRef.current.active = false;
+      dragRef.current.moved = false;
+      pinchStartDist = Math.max(12, Math.hypot(p1.x - p2.x, p1.y - p2.y));
+      pinchStartTileSize = ts;
+      pinchAnchorWorldX = (mx - cw / 2) / ts + camRef.current.x + 0.5;
+      pinchAnchorWorldY = (my - ch / 2) / ts + camRef.current.y + 0.5;
+    };
+
     const onPointerDown = (e: PointerEvent) => {
       if (e.button === 2) return; // handled by contextmenu (rotate)
       const pt = getLocalPoint(e);
+      activePointers.set(e.pointerId, pt);
+      try {
+        canvas.setPointerCapture?.(e.pointerId);
+      } catch {
+        // ignore if unsupported
+      }
+
+      if (activePointers.size >= 2) {
+        beginPinchFromActivePointers();
+        return;
+      }
+
+      suppressTapAfterPinch = false;
       dragRef.current = {
         active: true,
         moved: false,
@@ -533,6 +658,30 @@ export function CarcassonneCanvas({
 
     const onPointerMove = (e: PointerEvent) => {
       const pt = getLocalPoint(e);
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, pt);
+      }
+
+      // Smooth 2-finger pinch-to-zoom + simultaneous midpoint pan (mobile / trackpad touch)
+      if (pinchActive && activePointers.size >= 2) {
+        const [p1, p2] = Array.from(activePointers.values());
+        const dist = Math.max(12, Math.hypot(p1.x - p2.x, p1.y - p2.y));
+        const mx = (p1.x + p2.x) * 0.5;
+        const my = (p1.y + p2.y) * 0.5;
+        const cw = canvas.clientWidth || 1;
+        const ch = canvas.clientHeight || 1;
+
+        const nextTs = Math.max(
+          44,
+          Math.min(136, pinchStartTileSize * (dist / pinchStartDist))
+        );
+        camRef.current.tileSize = nextTs;
+        camRef.current.x = pinchAnchorWorldX - 0.5 - (mx - cw / 2) / nextTs;
+        camRef.current.y = pinchAnchorWorldY - 0.5 - (my - ch / 2) / nextTs;
+        hoveredIdRef.current = null;
+        return;
+      }
+
       if (dragRef.current.active) {
         const dx = pt.x - dragRef.current.startX;
         const dy = pt.y - dragRef.current.startY;
@@ -544,22 +693,83 @@ export function CarcassonneCanvas({
           return;
         }
       }
+      if (propsRef.current.mode === "match" && propsRef.current.mapPingMode) {
+        hoveredIdRef.current = null;
+        canvas.style.cursor = "crosshair";
+        return;
+      }
       const hit = findHitRegionAtPoint(hitRegionsRef.current, pt.x, pt.y);
       hoveredIdRef.current = hit ? hit.id : null;
       canvas.style.cursor = hit ? "pointer" : "grab";
     };
 
+    const onPointerCancel = (e: PointerEvent) => {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) {
+        pinchActive = false;
+      }
+      if (activePointers.size === 0) {
+        dragRef.current.active = false;
+        dragRef.current.moved = false;
+        suppressTapAfterPinch = false;
+      }
+    };
+
     const onPointerUp = (e: PointerEvent) => {
+      activePointers.delete(e.pointerId);
+
+      if (pinchActive || suppressTapAfterPinch) {
+        if (activePointers.size < 2) {
+          pinchActive = false;
+        }
+        if (activePointers.size === 1) {
+          // Remaining finger continues smooth pan without accidental tap on release
+          const [rem] = Array.from(activePointers.values());
+          dragRef.current = {
+            active: true,
+            moved: true,
+            startX: rem.x,
+            startY: rem.y,
+            origCamX: camRef.current.x,
+            origCamY: camRef.current.y,
+          };
+        } else if (activePointers.size === 0) {
+          dragRef.current.active = false;
+          dragRef.current.moved = false;
+          suppressTapAfterPinch = false;
+        }
+        return;
+      }
+
       const wasDragged = dragRef.current.moved;
       dragRef.current.active = false;
       dragRef.current.moved = false;
       if (wasDragged) return;
 
       const pt = getLocalPoint(e);
+      const p = propsRef.current;
+
+      // Type 1 Map Ping trigger: Alt + Click anywhere on board OR tap when Map Ping Mode (🎯) is armed!
+      if (
+        p.mode === "match" &&
+        (e.altKey || p.mapPingMode) &&
+        p.onMapPingRequest
+      ) {
+        const ts = Math.round(camRef.current.tileSize);
+        const originX = Math.round(
+          canvas.clientWidth / 2 - camRef.current.x * ts - ts / 2
+        );
+        const originY = Math.round(
+          canvas.clientHeight / 2 - camRef.current.y * ts - ts / 2
+        );
+        const wx = Number(((pt.x - originX) / ts).toFixed(3));
+        const wy = Number(((pt.y - originY) / ts).toFixed(3));
+        p.onMapPingRequest({ sx: pt.x, sy: pt.y, wx, wy });
+        return;
+      }
+
       const hit = findHitRegionAtPoint(hitRegionsRef.current, pt.x, pt.y);
       if (!hit) return;
-
-      const p = propsRef.current;
 
       if (hit.id === "btn_draw_tile") {
         p.onDispatchCommand({ type: "DRAW_TILE" });
@@ -757,18 +967,34 @@ export function CarcassonneCanvas({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const cw = canvas.clientWidth || 1;
+      const ch = canvas.clientHeight || 1;
+      const prevTs = camRef.current.tileSize;
       const delta = e.deltaY > 0 ? -8 : 8;
-      camRef.current.tileSize = Math.max(
-        44,
-        Math.min(136, camRef.current.tileSize + delta)
-      );
+      const nextTs = Math.max(44, Math.min(136, prevTs + delta));
+      if (nextTs === prevTs) return;
+      const anchorWx = (mx - cw / 2) / prevTs + camRef.current.x + 0.5;
+      const anchorWy = (my - ch / 2) / prevTs + camRef.current.y + 0.5;
+      camRef.current.tileSize = nextTs;
+      camRef.current.x = anchorWx - 0.5 - (mx - cw / 2) / nextTs;
+      camRef.current.y = anchorWy - 0.5 - (my - ch / 2) / nextTs;
+    };
+
+    const preventSafariGesture = (e: Event) => {
+      e.preventDefault();
     };
 
     canvas.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerCancel);
     canvas.addEventListener("contextmenu", onContextMenu);
     canvas.addEventListener("wheel", onWheel, { passive: false });
+    canvas.addEventListener("gesturestart", preventSafariGesture, { passive: false });
+    canvas.addEventListener("gesturechange", preventSafariGesture, { passive: false });
 
     return () => {
       cancelAnimationFrame(rafId);
@@ -776,8 +1002,11 @@ export function CarcassonneCanvas({
       canvas.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerCancel);
       canvas.removeEventListener("contextmenu", onContextMenu);
       canvas.removeEventListener("wheel", onWheel);
+      canvas.removeEventListener("gesturestart", preventSafariGesture);
+      canvas.removeEventListener("gesturechange", preventSafariGesture);
     };
   }, []);
 
@@ -1066,6 +1295,79 @@ function drawCarcassonneMatch(
       }
     );
     ctx.restore();
+  }
+
+  // 1c. Subtle, zero-obstruction outer rim & corner-bracket highlight on the most recently placed tile
+  // (Persists across turns even after Bots finish so players always know where the latest tile landed,
+  // while leaving the entire interior artwork and meeples 100% clear!)
+  const recentCoord = view.recentPlacedTile ?? view.lastPlacedCoord;
+  if (recentCoord && !droppingTile) {
+    const rk = coordKey(recentCoord.x, recentCoord.y);
+    if (view.board[rk]) {
+      const { sx, sy } = worldToScreen(recentCoord.x, recentCoord.y);
+      if (sx + ts >= -24 && sx <= w + 24 && sy + ts >= -24 && sy <= h + 24) {
+        const pulse = 0.5 + 0.5 * Math.sin(now * 0.0032);
+        const radius = Math.max(4, ts * 0.06);
+        const bracketLen = Math.max(7, Math.min(15, ts * 0.18));
+        const off = 1.5;
+
+        ctx.save();
+        // Soft airy outer glow halo (sits strictly on the perimeter, never dims tile artwork)
+        drawRoundedRect(
+          ctx,
+          sx - off,
+          sy - off,
+          ts + off * 2,
+          ts + off * 2,
+          radius + 1.5
+        );
+        ctx.strokeStyle = `rgba(253, 224, 71, ${(0.14 + 0.12 * pulse).toFixed(3)})`;
+        ctx.lineWidth = 5;
+        ctx.stroke();
+
+        // Delicate breathing golden hairline perimeter
+        drawRoundedRect(ctx, sx - 0.5, sy - 0.5, ts + 1, ts + 1, radius);
+        ctx.strokeStyle = `rgba(253, 224, 71, ${(0.38 + 0.34 * pulse).toFixed(3)})`;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // 4 crisp lightweight L-shaped corner brackets hugging only the outer corners
+        const bx0 = sx - 1.5;
+        const by0 = sy - 1.5;
+        const bx1 = sx + ts + 1.5;
+        const by1 = sy + ts + 1.5;
+        const drawCorners = () => {
+          ctx.beginPath();
+          // Top-left
+          ctx.moveTo(bx0, by0 + bracketLen);
+          ctx.lineTo(bx0, by0);
+          ctx.lineTo(bx0 + bracketLen, by0);
+          // Top-right
+          ctx.moveTo(bx1 - bracketLen, by0);
+          ctx.lineTo(bx1, by0);
+          ctx.lineTo(bx1, by0 + bracketLen);
+          // Bottom-right
+          ctx.moveTo(bx1, by1 - bracketLen);
+          ctx.lineTo(bx1, by1);
+          ctx.lineTo(bx1 - bracketLen, by1);
+          // Bottom-left
+          ctx.moveTo(bx0 + bracketLen, by1);
+          ctx.lineTo(bx0, by1);
+          ctx.lineTo(bx0, by1 - bracketLen);
+        };
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        drawCorners();
+        ctx.strokeStyle = `rgba(15, 23, 42, ${(0.42 + 0.18 * pulse).toFixed(3)})`;
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        drawCorners();
+        ctx.strokeStyle = `rgba(254, 240, 138, ${(0.68 + 0.28 * pulse).toFixed(3)})`;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
   }
 
   // 2. Valid placement ghost cells during PlaceTileStep on viewer's turn

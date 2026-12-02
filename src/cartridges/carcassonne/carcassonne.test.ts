@@ -215,5 +215,13 @@ describe("carcassonneCartridge", () => {
 
     expect(res.state.turnNumber).toBeGreaterThan(4);
     expect(Object.keys(res.state.board).length).toBeGreaterThan(4);
+    const view = carcassonneCartridge.projectView({
+      state: res.state,
+      viewerSeatNo: 0,
+    });
+    expect(view.recentPlacedTile).not.toBeNull();
+    expect(
+      view.board[`${view.recentPlacedTile!.x},${view.recentPlacedTile!.y}`]
+    ).toBeDefined();
   });
 });

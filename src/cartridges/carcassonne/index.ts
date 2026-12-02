@@ -149,6 +149,8 @@ export interface CarcassonneState {
   draftPlacement: { x: number; y: number; rotation: number } | null;
   /** Coordinate of tile placed this turn (for PlaceMeepleStep). */
   lastPlacedCoord: { x: number; y: number } | null;
+  /** Persistent coordinate of the most recently placed tile across turns (for subtle board highlight). */
+  recentPlacedTile?: { x: number; y: number; seatNo: number; seq: number } | null;
   /** Last direction the River flowed (for River no-U-turn check). */
   lastRiverDir: number | null;
   /** Recent score popups for Canvas FX. */
@@ -192,6 +194,7 @@ export interface CarcassonnePlayerView {
   currentTile: DeckTileCard | null;
   draftPlacement: { x: number; y: number; rotation: number } | null;
   lastPlacedCoord: { x: number; y: number } | null;
+  recentPlacedTile: { x: number; y: number; seatNo: number; seq: number } | null;
   validMeepleOptions: ValidMeepleOption[];
   canRecallAbbot: boolean;
   abbotRecallPoints: number;
@@ -1021,6 +1024,7 @@ function createInitialState(input: {
     currentTile: null,
     draftPlacement: null,
     lastPlacedCoord: null,
+    recentPlacedTile: null,
     lastRiverDir: cfg.enableRiver ? 2 : null, // RV_SPRING flows South (dir 2)
     scorePopups: [],
     lastActionSummaryVi: summary,
@@ -1193,6 +1197,12 @@ function reduce(input: {
       currentTile: null,
       draftPlacement: null,
       lastPlacedCoord: { x: command.x, y: command.y },
+      recentPlacedTile: {
+        x: command.x,
+        y: command.y,
+        seatNo: actorSeatNo,
+        seq: state.actionSeq + 1,
+      },
       lastRiverDir: nextRiverDir,
       scorePopups: [],
       lastActionSummaryVi: `${actorSeat.displayName} đặt mảnh "${tpl.nameVi}" tại (${command.x}, ${command.y}).`,
@@ -1471,6 +1481,7 @@ function projectView(input: {
     currentTile: state.currentTile,
     draftPlacement: state.draftPlacement,
     lastPlacedCoord: state.lastPlacedCoord,
+    recentPlacedTile: state.recentPlacedTile ?? null,
     validMeepleOptions,
     canRecallAbbot: abbotLoc !== null,
     abbotRecallPoints: abbotLoc

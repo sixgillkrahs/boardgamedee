@@ -2,6 +2,7 @@
 
 import React, { Suspense, use, useEffect, useRef, useState } from "react";
 import type { RoomSnapshotForActor } from "@/platform/coordinator";
+import type { RoomPingEvent, RoomPingKind } from "@/platform/event-bus";
 import { RoomChatDrawer } from "@/components/rooms/room-chat-drawer";
 import {
   GameLoadingOverlay,
@@ -225,6 +226,7 @@ function RoomPageContent({
   const hasInitializedChatRef = useRef(false);
   const [configModalOpen, setConfigModalOpen] = useState(false);
   const [rulesModalOpen, setRulesModalOpen] = useState(false);
+  const [incomingPing, setIncomingPing] = useState<RoomPingEvent | null>(null);
 
   // Connect to Real-Time SSE stream
   useEffect(() => {
@@ -261,6 +263,9 @@ function RoomPageContent({
         }
         if (data.actor) {
           setActor(data.actor);
+        }
+        if (data.ping) {
+          setIncomingPing(data.ping as RoomPingEvent);
         }
       } catch {
         // ignore malformed frame
@@ -447,6 +452,39 @@ function RoomPageContent({
   const isLobby =
     !snapshot || snapshot.room.status === "lobby" || !snapshot.playerView;
 
+  const sendRoomPing = async (payload: {
+    kind: RoomPingKind;
+    wx?: number;
+    wy?: number;
+    phraseVi?: string;
+  }) => {
+    try {
+      const res = await fetch(`/api/rooms/${normalizedCode}/action`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "SEND_PING",
+          ...payload,
+          senderSeatNo: snapshot?.viewerSeatNo ?? null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        return {
+          ok: false,
+          retryAfterMs: data.retryAfterMs as number | undefined,
+          error: (data.error as string | undefined) ?? "Không thể gửi Ping.",
+        };
+      }
+      return {
+        ok: true,
+        remaining: data.remaining as number | undefined,
+      };
+    } catch {
+      return { ok: false, error: "Mất kết nối khi gửi Ping." };
+    }
+  };
+
   const roomProps: GameRoomModuleProps = {
     snapshot,
     normalizedCode,
@@ -454,7 +492,9 @@ function RoomPageContent({
     busy,
     soundEnabled,
     isExpanded,
+    incomingPing,
     sendRoomAction,
+    sendRoomPing,
     setErrorMsg,
     onOpenDrawer: openDrawer,
   };

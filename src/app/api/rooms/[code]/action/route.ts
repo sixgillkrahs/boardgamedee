@@ -18,6 +18,13 @@ import {
   getCurrentActor,
   getVerifiedActorIdFromCookie,
 } from "@/platform/session";
+import {
+  consumeRoomPingQuota,
+  publishRoomPing,
+  VALID_ROOM_PING_KINDS,
+  type RoomPingEvent,
+  type RoomPingKind,
+} from "@/platform/event-bus";
 import type { ChannelId } from "@/cartridges/types";
 
 export async function GET(
@@ -47,6 +54,67 @@ export async function POST(
   try {
     const { code } = await context.params;
     const body = await request.json();
+
+    // Ephemeral real-time Ping fast-path: zero DB writes, LoL-style 3-burst cooldown!
+    if (body.type === "SEND_PING") {
+      const kind = String(body.kind ?? "question") as RoomPingKind;
+      if (!VALID_ROOM_PING_KINDS.has(kind)) {
+        return NextResponse.json(
+          { error: "Loại Ping không hợp lệ." },
+          { status: 400 }
+        );
+      }
+
+      const cookieActorId = await getVerifiedActorIdFromCookie();
+      let actor = cookieActorId ? await getActorById(cookieActorId) : null;
+      if (!actor) {
+        actor = await ensureCurrentActor(body.displayName || "Lữ Khách");
+      }
+
+      const normalizedCode = code.trim().toUpperCase();
+      const quota = consumeRoomPingQuota(normalizedCode, actor.id);
+      if (!quota.allowed) {
+        return NextResponse.json(
+          {
+            error: `Bình tĩnh nào! Chờ ${Math.ceil(quota.retryAfterMs / 1000)}s nữa rồi ping tiếp nhé.`,
+            retryAfterMs: quota.retryAfterMs,
+          },
+          { status: 429 }
+        );
+      }
+
+      const wx =
+        typeof body.wx === "number" && Number.isFinite(body.wx)
+          ? Math.max(-60, Math.min(60, body.wx))
+          : undefined;
+      const wy =
+        typeof body.wy === "number" && Number.isFinite(body.wy)
+          ? Math.max(-60, Math.min(60, body.wy))
+          : undefined;
+      const phraseVi =
+        typeof body.phraseVi === "string"
+          ? body.phraseVi.trim().slice(0, 64) || undefined
+          : undefined;
+      const senderSeatNo =
+        typeof body.senderSeatNo === "number" && Number.isFinite(body.senderSeatNo)
+          ? body.senderSeatNo
+          : null;
+
+      const ping: RoomPingEvent = {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        code: normalizedCode,
+        kind,
+        senderActorId: actor.id,
+        senderName: actor.displayName,
+        senderSeatNo,
+        wx,
+        wy,
+        phraseVi,
+        createdAtMs: Date.now(),
+      };
+      publishRoomPing(ping);
+      return NextResponse.json({ ok: true, ping, remaining: quota.remaining });
+    }
 
     // Đường đi nhanh cho MATCH_COMMAND: song song hóa đọc actor + room và dựng snapshot không query lại
     if (body.type === "MATCH_COMMAND") {

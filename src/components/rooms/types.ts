@@ -1,6 +1,14 @@
 import type { RoomSnapshotForActor } from "@/platform/coordinator";
+import type { RoomPingEvent, RoomPingKind } from "@/platform/event-bus";
 
 export type SendRoomAction = (payload: Record<string, unknown>) => Promise<void>;
+
+export type SendRoomPing = (payload: {
+  kind: RoomPingKind;
+  wx?: number;
+  wy?: number;
+  phraseVi?: string;
+}) => Promise<{ ok: boolean; retryAfterMs?: number; remaining?: number; error?: string }>;
 
 export interface GameRoomModuleProps {
   snapshot: RoomSnapshotForActor | null;
@@ -9,7 +17,9 @@ export interface GameRoomModuleProps {
   busy: boolean;
   soundEnabled: boolean;
   isExpanded?: boolean;
+  incomingPing?: RoomPingEvent | null;
   sendRoomAction: SendRoomAction;
+  sendRoomPing?: SendRoomPing;
   setErrorMsg: (msg: string | null) => void;
   onOpenDrawer: () => void;
 }
