@@ -221,6 +221,7 @@ function RoomPageContent({
     displayName: string;
     isGuest: boolean;
     email?: string | null;
+    avatarUrl?: string | null;
   } | null>(null);
   const [, setConnected] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -237,6 +238,32 @@ function RoomPageContent({
   const [configModalOpen, setConfigModalOpen] = useState(false);
   const [rulesModalOpen, setRulesModalOpen] = useState(false);
   const [incomingPing, setIncomingPing] = useState<RoomPingEvent | null>(null);
+
+  // Surface any Google OAuth callback status when returning directly to this room
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const authError = params.get("authError");
+    const authSuccess = params.get("authSuccess");
+    if (authError) {
+      setErrorMsg(
+        authError === "google_not_configured"
+          ? "Chưa cấu hình GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET trong .env."
+          : authError === "cancelled"
+            ? "Bạn đã hủy liên kết tài khoản Google."
+            : "Liên kết tài khoản Google không thành công. Vui lòng thử lại."
+      );
+    }
+    if (authError || authSuccess) {
+      params.delete("authError");
+      params.delete("authSuccess");
+      const next = params.toString();
+      window.history.replaceState(
+        {},
+        "",
+        next ? `${window.location.pathname}?${next}` : window.location.pathname
+      );
+    }
+  }, []);
 
   // Connect to Real-Time SSE stream
   useEffect(() => {
@@ -703,12 +730,30 @@ function RoomPageContent({
 
           {actor && (
             <div className="hidden sm:flex h-8 items-center gap-2 rounded-lg bg-slate-800/90 border border-slate-700 px-2.5">
+              {actor.avatarUrl && !actor.isGuest && (
+                <img
+                  src={actor.avatarUrl}
+                  alt={actor.displayName}
+                  referrerPolicy="no-referrer"
+                  className="h-5 w-5 rounded-full border border-sky-400/50 object-cover"
+                />
+              )}
               <span className="font-semibold text-sky-300 max-w-28 truncate">
                 {actor.displayName}
               </span>
-              <span className="rounded bg-slate-700 px-1.5 py-0.5 text-[10px] text-slate-300">
-                {actor.isGuest ? "Guest" : "Google"}
-              </span>
+              {actor.isGuest ? (
+                <a
+                  href={`/api/auth/google?returnTo=${encodeURIComponent(`/rooms/${normalizedCode}`)}`}
+                  className="rounded bg-sky-500/20 border border-sky-400/40 hover:bg-sky-500/35 px-1.5 py-0.5 text-[10px] font-bold text-sky-200 transition whitespace-nowrap"
+                  title="Liên kết tài khoản Google mà không mất ghế trong phòng"
+                >
+                  Liên kết G
+                </a>
+              ) : (
+                <span className="rounded bg-emerald-500/20 border border-emerald-400/40 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                  Google
+                </span>
+              )}
             </div>
           )}
         </div>

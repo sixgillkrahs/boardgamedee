@@ -1,21 +1,21 @@
 import { NextResponse } from "next/server";
+import { createOrUpdateGuestActor } from "@/platform/coordinator";
 import {
-  createOrUpdateGuestActor,
-  upgradeOrSignInGoogleActor,
-} from "@/platform/coordinator";
+  buildGoogleRedirectUri,
+  isGoogleOAuthConfigured,
+} from "@/platform/google-auth";
 import {
   getCurrentActor,
   setActorCookie,
 } from "@/platform/session";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const actor = await getCurrentActor();
     return NextResponse.json({
       actor,
-      googleOAuthConfigured: Boolean(
-        process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
-      ),
+      googleOAuthConfigured: isGoogleOAuthConfigured(),
+      googleRedirectUri: buildGoogleRedirectUri(request),
     });
   } catch (err: any) {
     return NextResponse.json(
@@ -31,21 +31,13 @@ export async function POST(request: Request) {
     const current = await getCurrentActor();
 
     if (body.mode === "google") {
-      const email = String(body.email ?? "").trim() || "player@gmail.com";
-      const displayName =
-        String(body.displayName ?? "").trim() ||
-        email.split("@")[0] ||
-        "Người Chơi Google";
-      const googleSub = `google:${email.toLowerCase()}`;
-
-      const actor = await upgradeOrSignInGoogleActor({
-        currentActorId: current?.id ?? null,
-        googleSub,
-        email,
-        displayName,
-      });
-      await setActorCookie(actor.id);
-      return NextResponse.json({ actor });
+      return NextResponse.json(
+        {
+          error:
+            "Vui lòng xác thực trực tiếp qua Google OAuth (/api/auth/google).",
+        },
+        { status: 400 }
+      );
     }
 
     const displayName = String(body.displayName ?? "").trim();

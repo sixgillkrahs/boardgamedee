@@ -1,54 +1,84 @@
 import { NextResponse } from "next/server";
 import { upgradeOrSignInGoogleActor } from "@/platform/coordinator";
-import { getCurrentActor, setActorCookie } from "@/platform/session";
+import {
+  appendQueryParam,
+  buildGoogleRedirectUri,
+  exchangeGoogleCodeForProfile,
+  getGoogleOAuthConfig,
+  resolveAppOrigin,
+} from "@/platform/google-auth";
+import {
+  consumeGoogleOAuthStateCookie,
+  getCurrentActor,
+  setActorCookie,
+} from "@/platform/session";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
+  const origin = resolveAppOrigin(request);
+  const oauthError = url.searchParams.get("error");
   const code = url.searchParams.get("code");
-  const returnTo = url.searchParams.get("state") || "/";
-  const clientId = process.env.GOOGLE_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const returnedState = url.searchParams.get("state");
 
-  if (!code || !clientId || !clientSecret) {
-    return NextResponse.redirect(new URL(returnTo, url.origin));
+  // Always consume & verify the one-time signed CSRF + PKCE cookie
+  const storedState = await consumeGoogleOAuthStateCookie(origin);
+  const returnTo = storedState?.returnTo ?? "/";
+
+  if (oauthError) {
+    const errKey =
+      oauthError === "access_denied" ? "cancelled" : "google_oauth_failed";
+    return NextResponse.redirect(
+      appendQueryParam(origin, returnTo, "authError", errKey)
+    );
+  }
+
+  const config = getGoogleOAuthConfig();
+  if (!config) {
+    return NextResponse.redirect(
+      appendQueryParam(origin, returnTo, "authError", "google_not_configured")
+    );
+  }
+
+  if (
+    !code ||
+    !storedState ||
+    !returnedState ||
+    storedState.nonce !== returnedState
+  ) {
+    return NextResponse.redirect(
+      appendQueryParam(origin, returnTo, "authError", "invalid_state")
+    );
   }
 
   try {
-    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        code,
-        client_id: clientId,
-        client_secret: clientSecret,
-        redirect_uri: `${url.origin}/api/auth/google/callback`,
-        grant_type: "authorization_code",
-      }),
+    const redirectUri = buildGoogleRedirectUri(request);
+    const profile = await exchangeGoogleCodeForProfile({
+      code,
+      codeVerifier: storedState.codeVerifier,
+      redirectUri,
+      clientId: config.clientId,
+      clientSecret: config.clientSecret,
     });
-    const tokenData = await tokenRes.json();
-    if (!tokenData.access_token) {
-      throw new Error("Failed to obtain Google access token");
-    }
-
-    const profileRes = await fetch(
-      "https://www.googleapis.com/oauth2/v3/userinfo",
-      {
-        headers: { Authorization: `Bearer ${tokenData.access_token}` },
-      }
-    );
-    const profile = await profileRes.json();
 
     const current = await getCurrentActor();
     const actor = await upgradeOrSignInGoogleActor({
       currentActorId: current?.id ?? null,
-      googleSub: String(profile.sub),
-      email: String(profile.email ?? ""),
-      displayName: String(profile.name ?? profile.email ?? "Google Player"),
+      googleSub: profile.sub,
+      email: profile.email,
+      displayName: profile.name,
+      avatarUrl: profile.picture,
     });
 
-    await setActorCookie(actor.id);
-    return NextResponse.redirect(new URL(returnTo, url.origin));
-  } catch {
-    return NextResponse.redirect(new URL(returnTo, url.origin));
+    await setActorCookie(actor.id, origin);
+    const linkedInPlace = Boolean(current?.isGuest && actor.id === current.id);
+    const successTag = linkedInPlace ? "google_linked" : "google_signed_in";
+    return NextResponse.redirect(
+      appendQueryParam(origin, returnTo, "authSuccess", successTag)
+    );
+  } catch (err) {
+    console.error("[Google OAuth callback error]", err);
+    return NextResponse.redirect(
+      appendQueryParam(origin, returnTo, "authError", "google_exchange_failed")
+    );
   }
 }

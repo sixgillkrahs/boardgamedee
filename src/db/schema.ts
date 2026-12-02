@@ -15,6 +15,7 @@ export const actors = pgTable("actors", {
   id: uuid("id").defaultRandom().primaryKey(),
   displayName: text("display_name").notNull(),
   avatarSeed: text("avatar_seed").notNull(),
+  avatarUrl: text("avatar_url"),
   isGuest: boolean("is_guest").default(true).notNull(),
   googleSub: text("google_sub").unique(),
   email: text("email"),

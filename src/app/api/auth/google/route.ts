@@ -1,23 +1,48 @@
 import { NextResponse } from "next/server";
+import {
+  appendQueryParam,
+  buildGoogleAuthorizationUrl,
+  buildGoogleRedirectUri,
+  createOAuthNonce,
+  createPkcePair,
+  getGoogleOAuthConfig,
+  resolveAppOrigin,
+  sanitizeReturnTo,
+} from "@/platform/google-auth";
+import { setGoogleOAuthStateCookie } from "@/platform/session";
 
 export async function GET(request: Request) {
-  const clientId = process.env.GOOGLE_CLIENT_ID;
   const url = new URL(request.url);
-  const returnTo = url.searchParams.get("returnTo") || "/";
+  const origin = resolveAppOrigin(request);
+  const returnTo = sanitizeReturnTo(url.searchParams.get("returnTo"));
+  const config = getGoogleOAuthConfig();
 
-  if (!clientId) {
+  if (!config) {
     return NextResponse.redirect(
-      new URL(`/?googlePrompt=1&returnTo=${encodeURIComponent(returnTo)}`, url.origin)
+      appendQueryParam(origin, returnTo, "authError", "google_not_configured")
     );
   }
 
-  const redirectUri = `${url.origin}/api/auth/google/callback`;
-  const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-  authUrl.searchParams.set("client_id", clientId);
-  authUrl.searchParams.set("redirect_uri", redirectUri);
-  authUrl.searchParams.set("response_type", "code");
-  authUrl.searchParams.set("scope", "openid email profile");
-  authUrl.searchParams.set("state", returnTo);
+  const nonce = createOAuthNonce();
+  const { codeVerifier, codeChallenge } = createPkcePair();
+  const redirectUri = buildGoogleRedirectUri(request);
+
+  await setGoogleOAuthStateCookie(
+    {
+      nonce,
+      codeVerifier,
+      returnTo,
+      issuedAt: Date.now(),
+    },
+    origin
+  );
+
+  const authUrl = buildGoogleAuthorizationUrl({
+    clientId: config.clientId,
+    redirectUri,
+    stateNonce: nonce,
+    codeChallenge,
+  });
 
   return NextResponse.redirect(authUrl);
 }

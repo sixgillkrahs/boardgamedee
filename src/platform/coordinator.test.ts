@@ -21,7 +21,7 @@ import {
 } from "@/platform/coordinator";
 
 describe("Platform Core Coordinator - Seam 2 (PostgreSQL Integration)", () => {
-  it("creates a Guest Actor and upgrades in-place to a Google-authenticated Actor keeping the same Actor ID", async () => {
+  it("creates a Guest Actor and upgrades in-place to a Google-authenticated Actor keeping the same Actor ID & avatarUrl", async () => {
     const guest = await createOrUpdateGuestActor({
       displayName: "Minh Khách",
     });
@@ -29,17 +29,43 @@ describe("Platform Core Coordinator - Seam 2 (PostgreSQL Integration)", () => {
     expect(guest.displayName).toBe("Minh Khách");
 
     const googleSub = `google-sub-${Date.now()}-${Math.random()}`;
+    const avatarUrl = "https://lh3.googleusercontent.com/a/test-avatar";
     const upgraded = await upgradeOrSignInGoogleActor({
       currentActorId: guest.id,
       googleSub,
       email: "minh@example.com",
       displayName: "Minh Google",
+      avatarUrl,
     });
 
     expect(upgraded.id).toBe(guest.id);
     expect(upgraded.isGuest).toBe(false);
     expect(upgraded.googleSub).toBe(googleSub);
     expect(upgraded.email).toBe("minh@example.com");
+    expect(upgraded.avatarUrl).toBe(avatarUrl);
+    // Preserves custom nickname the Guest already set
+    expect(upgraded.displayName).toBe("Minh Khách");
+
+    // Signing into that existing Google account from a new Guest sitting in a room transfers the seat smoothly
+    const guest2 = await createOrUpdateGuestActor({ displayName: "Lữ Khách" });
+    const room = await createRoom({
+      hostActorId: guest2.id,
+      cartridgeId: "azul",
+    });
+    const signedIn = await upgradeOrSignInGoogleActor({
+      currentActorId: guest2.id,
+      googleSub,
+      email: "minh@example.com",
+      displayName: "Minh Google",
+      avatarUrl,
+    });
+    expect(signedIn.id).toBe(upgraded.id);
+    const snap = await getRoomSnapshotForActor({
+      code: room.code,
+      actorId: signedIn.id,
+    });
+    expect(snap.isHost).toBe(true);
+    expect(snap.viewerSeatNo).toBe(1);
   });
 
   it("manages Room creation, Seat claiming/reconnection, Host transfer on leave, Match lifecycle, Channel permissions, and Phase Timer expiration", async () => {

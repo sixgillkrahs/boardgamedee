@@ -165,13 +165,20 @@ export async function createOrUpdateGuestActor(input: {
   return created;
 }
 
+const DEFAULT_GUEST_NAMES = new Set(["Lữ Khách", "Khách Chơi", "Người Chơi"]);
+
 export async function upgradeOrSignInGoogleActor(input: {
   currentActorId?: string | null;
   googleSub: string;
   email: string;
   displayName: string;
+  avatarUrl?: string | null;
 }) {
-  const cleanName = input.displayName.trim().slice(0, 28) || "Người Chơi";
+  const googleName = input.displayName.trim().slice(0, 28) || "Người Chơi";
+  const cleanAvatarUrl =
+    input.avatarUrl && input.avatarUrl.startsWith("https://")
+      ? input.avatarUrl
+      : null;
 
   const existingGoogle = await db
     .select()
@@ -180,28 +187,76 @@ export async function upgradeOrSignInGoogleActor(input: {
     .limit(1);
 
   if (existingGoogle[0]) {
+    const target = existingGoogle[0];
+    const nextName = DEFAULT_GUEST_NAMES.has(target.displayName)
+      ? googleName
+      : target.displayName;
+
     const [updated] = await db
       .update(actors)
       .set({
-        displayName: cleanName,
+        displayName: nextName,
         email: input.email,
+        avatarUrl: cleanAvatarUrl ?? target.avatarUrl,
         isGuest: false,
         updatedAt: new Date(),
       })
-      .where(eq(actors.id, existingGoogle[0].id))
+      .where(eq(actors.id, target.id))
       .returning();
+
+    // If user was playing as a Guest in an active room and signed into an existing Google account,
+    // transfer any active room seats/host ownership smoothly (when Google account isn't already seated there)
+    if (input.currentActorId && input.currentActorId !== target.id) {
+      const currentGuest = await getActorById(input.currentActorId);
+      if (currentGuest && currentGuest.isGuest) {
+        const guestSeats = await db
+          .select()
+          .from(seats)
+          .where(eq(seats.actorId, currentGuest.id));
+
+        for (const gs of guestSeats) {
+          const alreadyInRoom = await db
+            .select({ id: seats.id })
+            .from(seats)
+            .where(and(eq(seats.roomId, gs.roomId), eq(seats.actorId, target.id)))
+            .limit(1);
+          if (!alreadyInRoom[0]) {
+            await db
+              .update(seats)
+              .set({
+                actorId: target.id,
+                displayName: updated.displayName,
+                avatarSeed: updated.avatarSeed,
+              })
+              .where(eq(seats.id, gs.id));
+          }
+        }
+
+        await db
+          .update(rooms)
+          .set({ hostActorId: target.id })
+          .where(eq(rooms.hostActorId, currentGuest.id));
+      }
+    }
+
     return updated;
   }
 
   if (input.currentActorId) {
     const current = await getActorById(input.currentActorId);
     if (current && current.isGuest) {
+      // Preserve custom guest nickname if user already customized it; otherwise adopt Google name
+      const nextName = DEFAULT_GUEST_NAMES.has(current.displayName)
+        ? googleName
+        : current.displayName;
+
       const [upgraded] = await db
         .update(actors)
         .set({
-          displayName: cleanName,
+          displayName: nextName,
           googleSub: input.googleSub,
           email: input.email,
+          avatarUrl: cleanAvatarUrl,
           isGuest: false,
           updatedAt: new Date(),
         })
@@ -210,7 +265,7 @@ export async function upgradeOrSignInGoogleActor(input: {
 
       await db
         .update(seats)
-        .set({ displayName: cleanName })
+        .set({ displayName: nextName })
         .where(eq(seats.actorId, current.id));
 
       return upgraded;
@@ -220,8 +275,9 @@ export async function upgradeOrSignInGoogleActor(input: {
   const [created] = await db
     .insert(actors)
     .values({
-      displayName: cleanName,
+      displayName: googleName,
       avatarSeed: generateAvatarSeed(),
+      avatarUrl: cleanAvatarUrl,
       isGuest: false,
       googleSub: input.googleSub,
       email: input.email,

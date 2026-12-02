@@ -52,6 +52,52 @@ interface ActorInfo {
   isGuest: boolean;
   email?: string | null;
   googleSub?: string | null;
+  avatarUrl?: string | null;
+}
+
+const AUTH_ERROR_MESSAGES: Record<string, string> = {
+  google_not_configured:
+    "Máy chủ chưa cấu hình GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET trong tệp .env.",
+  cancelled: "Bạn đã hủy quá trình đăng nhập bằng Google.",
+  invalid_state:
+    "Phiên xác thực Google đã hết hạn hoặc không hợp lệ. Vui lòng thử lại.",
+  google_oauth_failed: "Google từ chối yêu cầu xác thực. Vui lòng thử lại.",
+  google_exchange_failed:
+    "Không thể kết nối với Google để xác minh tài khoản. Hãy kiểm tra Client Secret và Redirect URI.",
+};
+
+const AUTH_SUCCESS_MESSAGES: Record<string, string> = {
+  google_linked:
+    "Đã liên kết tài khoản Google thành công! Giữ nguyên toàn bộ hồ sơ và phòng chơi của bạn.",
+  google_signed_in: "Đã đăng nhập bằng tài khoản Google thành công!",
+};
+
+function GoogleLogoSvg({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.64v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.9z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.07 7.94-2.91l-3.88-3.02c-1.07.72-2.45 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.96H1.27v3.11A12 12 0 0 0 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.26A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.26V6.63H1.27A12 12 0 0 0 0 12c0 1.94.46 3.77 1.27 5.37l4.01-3.11z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.78c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.63l4.01 3.11C6.23 6.89 8.88 4.78 12 4.78z"
+      />
+    </svg>
+  );
 }
 
 export default function HomePage() {
@@ -60,6 +106,8 @@ export default function HomePage() {
 
   const [actor, setActor] = useState<ActorInfo | null>(null);
   const [googleOAuthConfigured, setGoogleOAuthConfigured] = useState(false);
+  const [googleRedirectUri, setGoogleRedirectUri] = useState("");
+  const [copiedRedirectUri, setCopiedRedirectUri] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [savedNotice, setSavedNotice] = useState(false);
   const [roomCode, setRoomCode] = useState("");
@@ -68,13 +116,12 @@ export default function HomePage() {
   const [playersFilter, setPlayersFilter] = useState<PlayersFilterId>("all");
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const codeInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Google account upgrade modal (used when local .env doesn't have Google OAuth credentials yet)
-  const [showGoogleModal, setShowGoogleModal] = useState(false);
-  const [googleEmail, setGoogleEmail] = useState("");
-  const [googleName, setGoogleName] = useState("");
+  // Google OAuth setup guide modal (shown only when .env doesn't have GOOGLE_CLIENT_ID/SECRET yet)
+  const [showGoogleSetupModal, setShowGoogleSetupModal] = useState(false);
 
   const filteredCartridges = useMemo(() => {
     return cartridges.filter((item) => {
@@ -94,11 +141,42 @@ export default function HomePage() {
         if (data.actor) {
           setActor(data.actor);
           setDisplayName(data.actor.displayName);
-          setGoogleName(data.actor.displayName);
         }
         setGoogleOAuthConfigured(Boolean(data.googleOAuthConfigured));
+        if (typeof data.googleRedirectUri === "string") {
+          setGoogleRedirectUri(data.googleRedirectUri);
+        }
       })
       .catch(() => {});
+
+    // Read Google OAuth callback result params and clean URL cleanly
+    const params = new URLSearchParams(window.location.search);
+    const authError = params.get("authError");
+    const authSuccess = params.get("authSuccess");
+    if (authError) {
+      setErrorMsg(
+        AUTH_ERROR_MESSAGES[authError] ??
+          "Đăng nhập Google không thành công. Vui lòng thử lại."
+      );
+      if (authError === "google_not_configured") {
+        setShowGoogleSetupModal(true);
+      }
+    } else if (authSuccess) {
+      setSuccessMsg(
+        AUTH_SUCCESS_MESSAGES[authSuccess] ??
+          "Đã liên kết tài khoản Google thành công!"
+      );
+    }
+    if (authError || authSuccess) {
+      params.delete("authError");
+      params.delete("authSuccess");
+      const nextSearch = params.toString();
+      window.history.replaceState(
+        {},
+        "",
+        nextSearch ? `${window.location.pathname}?${nextSearch}` : window.location.pathname
+      );
+    }
   }, []);
 
   const handleSaveGuestName = async (e: React.FormEvent) => {
@@ -128,41 +206,41 @@ export default function HomePage() {
   };
 
   const handleGoogleSignInClick = () => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
     if (googleOAuthConfigured) {
       window.location.href = "/api/auth/google?returnTo=/";
     } else {
-      setGoogleName(displayName || actor?.displayName || "");
-      setShowGoogleModal(true);
+      setShowGoogleSetupModal(true);
     }
   };
 
-  const handleGoogleUpgradeSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!googleEmail.trim()) {
-      setErrorMsg("Vui lòng nhập email Google để liên kết.");
-      return;
-    }
+  const handleLogout = async () => {
     setBusy(true);
     setErrorMsg(null);
+    setSuccessMsg(null);
     try {
-      const res = await fetch("/api/actor", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "google",
-          email: googleEmail.trim(),
-          displayName: googleName.trim() || displayName.trim() || "Người Chơi",
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      setActor(data.actor);
-      setDisplayName(data.actor.displayName);
-      setShowGoogleModal(false);
+      const res = await fetch("/api/auth/logout", { method: "POST" });
+      if (!res.ok) throw new Error("Không thể đăng xuất.");
+      setActor(null);
+      setDisplayName("");
+      setSuccessMsg("Đã đăng xuất khỏi tài khoản Google.");
     } catch (err: any) {
-      setErrorMsg(err?.message ?? "Không thể liên kết tài khoản Google.");
+      setErrorMsg(err?.message ?? "Không thể đăng xuất.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleCopyRedirectUri = async () => {
+    const uri =
+      googleRedirectUri || `${window.location.origin}/api/auth/google/callback`;
+    try {
+      await navigator.clipboard.writeText(uri);
+      setCopiedRedirectUri(true);
+      window.setTimeout(() => setCopiedRedirectUri(false), 1800);
+    } catch {
+      // ignore clipboard restrictions
     }
   };
 
@@ -285,11 +363,33 @@ export default function HomePage() {
             </form>
 
             {actor && !actor.isGuest ? (
-              <div className="rounded-xl border-[2.4px] border-[#1d1a4a] bg-[#dffbe9] px-3 py-1.5 text-xs font-extrabold text-[#1d1a4a] shadow-[3px_3px_0_#1d1a4a] flex items-center gap-1.5">
-                <span className="text-[#15803d]">✓</span>
-                <span className="max-w-[150px] truncate">
-                  {actor.email ?? actor.displayName}
-                </span>
+              <div className="flex items-center gap-1.5">
+                <div className="rounded-xl border-[2.4px] border-[#1d1a4a] bg-[#dffbe9] px-2.5 py-1 text-xs font-extrabold text-[#1d1a4a] shadow-[3px_3px_0_#1d1a4a] flex items-center gap-1.5">
+                  {actor.avatarUrl ? (
+                    <img
+                      src={actor.avatarUrl}
+                      alt={actor.displayName}
+                      referrerPolicy="no-referrer"
+                      className="h-5 w-5 rounded-full border border-[#1d1a4a] object-cover"
+                    />
+                  ) : (
+                    <GoogleLogoSvg className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span className="max-w-[140px] truncate">
+                    {actor.email ?? actor.displayName}
+                  </span>
+                </div>
+                <SakugaButton
+                  type="button"
+                  disabled={busy}
+                  onClick={handleLogout}
+                  preset="quiet"
+                  tone="paper"
+                  className="px-2.5 py-1.5 text-xs"
+                  title="Đăng xuất khỏi tài khoản Google"
+                >
+                  Đăng xuất
+                </SakugaButton>
               </div>
             ) : (
               <SakugaButton
@@ -299,9 +399,7 @@ export default function HomePage() {
                 tone="paper"
                 className="px-3 py-1.5 text-xs inline-flex items-center gap-1.5"
               >
-                <span className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#1d1a4a] text-[10px] font-black text-white">
-                  G
-                </span>
+                <GoogleLogoSvg className="h-4 w-4 shrink-0" />
                 <span>{actor ? "Liên kết Google" : "Đăng nhập Google"}</span>
               </SakugaButton>
             )}
@@ -355,6 +453,22 @@ export default function HomePage() {
             </div>
           </form>
         </section>
+
+        {successMsg && (
+          <div className="rounded-2xl border-[3px] border-[#1d1a4a] bg-[#dffbe9] px-4 py-3 text-xs font-extrabold text-[#1d1a4a] shadow-[5px_5px_0_#22c55e] flex items-center justify-between gap-3">
+            <span>✅ {successMsg}</span>
+            <SakugaButton
+              type="button"
+              preset="quiet"
+              tone="paper"
+              onClick={() => setSuccessMsg(null)}
+              className="px-2 py-0.5 text-xs"
+              aria-label="Đóng thông báo thành công"
+            >
+              ✕
+            </SakugaButton>
+          </div>
+        )}
 
         {errorMsg && (
           <div className="rounded-2xl border-[3px] border-[#1d1a4a] bg-[#ffe4ef] px-4 py-3 text-xs font-extrabold text-[#1d1a4a] shadow-[5px_5px_0_#ff5fa8] flex items-center justify-between gap-3">
@@ -511,81 +625,98 @@ export default function HomePage() {
         </section>
       </main>
 
-      {/* Google In-Place Account Upgrade Modal */}
-      {showGoogleModal && (
-        <div className="fixed inset-0 z-50 bg-[#1d1a4a]/65 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-[18px] border-[3px] border-[#1d1a4a] bg-white p-5 sm:p-6 shadow-[8px_9px_0_#ff5fa8] space-y-4">
+      {/* Google OAuth 2.0 Setup Guide Modal (only shown when .env credentials aren't configured yet) */}
+      {showGoogleSetupModal && (
+        <div
+          onClick={() => setShowGoogleSetupModal(false)}
+          className="fixed inset-0 z-50 bg-[#1d1a4a]/65 flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg rounded-[18px] border-[3px] border-[#1d1a4a] bg-white p-5 sm:p-6 shadow-[8px_9px_0_#5a4fd8] space-y-4"
+          >
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-black text-[#1d1a4a]">
-                Liên kết Tài khoản Google
-              </h3>
+              <div className="flex items-center gap-2">
+                <GoogleLogoSvg className="h-5 w-5" />
+                <h3 className="text-base font-black text-[#1d1a4a]">
+                  Kích hoạt Google Auth (OAuth 2.0)
+                </h3>
+              </div>
               <SakugaButton
                 type="button"
                 preset="quiet"
                 tone="paper"
-                onClick={() => setShowGoogleModal(false)}
+                onClick={() => setShowGoogleSetupModal(false)}
                 className="px-2.5 py-1 text-xs"
                 aria-label="Đóng hộp thoại"
               >
                 ✕
               </SakugaButton>
             </div>
+
             <p className="text-xs font-semibold text-[#4b467a] leading-relaxed">
-              Tài khoản Guest hiện tại của bạn sẽ được nâng cấp trực tiếp lên
-              tài khoản Google mà{" "}
+              Hệ thống đã sẵn sàng xác thực chuẩn{" "}
               <strong className="text-[#1d1a4a]">
-                không làm mất mã định danh Actor
+                Google OAuth 2.0 + PKCE (S256)
               </strong>{" "}
-              hay ghế đang ngồi trong phòng chơi.
+              (tự động liên kết tài khoản Guest mà không mất ghế đang ngồi). Bạn
+              chỉ cần điền khóa OAuth vào tệp <code className="px-1 py-0.5 rounded bg-[#f1efff] text-[#1d1a4a]">.env</code>:
             </p>
-            <form onSubmit={handleGoogleUpgradeSubmit} className="space-y-3">
-              <div>
-                <label className="block text-xs font-extrabold text-[#1d1a4a] mb-1">
-                  Email Google
-                </label>
-                <input
-                  type="email"
-                  required
-                  value={googleEmail}
-                  onChange={(e) => setGoogleEmail(e.target.value)}
-                  placeholder="ban@gmail.com"
-                  className="w-full rounded-xl border-[2.4px] border-[#1d1a4a] bg-[#fbfaff] px-3 py-2 text-xs font-bold text-[#1d1a4a] focus:border-[#ff5fa8] focus:outline-none"
-                />
+
+            <div className="space-y-2.5 text-xs">
+              <div className="rounded-xl border-[2px] border-[#1d1a4a] bg-[#fbfaff] p-3 space-y-1.5">
+                <div className="font-extrabold text-[#1d1a4a]">
+                  1. Authorized redirect URI (dán vào Google Cloud Console):
+                </div>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 truncate rounded-lg border border-[#d5cffc] bg-white px-2.5 py-1.5 font-mono text-[11px] font-bold text-[#312e81]">
+                    {googleRedirectUri ||
+                      (typeof window !== "undefined"
+                        ? `${window.location.origin}/api/auth/google/callback`
+                        : "http://localhost:3000/api/auth/google/callback")}
+                  </code>
+                  <SakugaButton
+                    type="button"
+                    preset="click"
+                    tone="primary"
+                    onClick={handleCopyRedirectUri}
+                    className="shrink-0 px-2.5 py-1.5 text-[11px]"
+                  >
+                    {copiedRedirectUri ? "✓ Đã chép" : "Sao chép"}
+                  </SakugaButton>
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-extrabold text-[#1d1a4a] mb-1">
-                  Tên hiển thị
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={googleName}
-                  onChange={(e) => setGoogleName(e.target.value)}
-                  placeholder="Tên hiển thị trong bàn chơi"
-                  className="w-full rounded-xl border-[2.4px] border-[#1d1a4a] bg-[#fbfaff] px-3 py-2 text-xs font-bold text-[#1d1a4a] focus:border-[#ff5fa8] focus:outline-none"
-                />
+
+              <div className="rounded-xl border-[2px] border-[#1d1a4a] bg-[#fbfaff] p-3 space-y-1">
+                <div className="font-extrabold text-[#1d1a4a]">
+                  2. Thêm 2 biến vào <code className="font-mono">.env</code> rồi khởi động lại server:
+                </div>
+                <pre className="rounded-lg border border-[#d5cffc] bg-[#1d1a4a] p-2.5 font-mono text-[11px] text-[#e0e7ff] overflow-x-auto">
+{`GOOGLE_CLIENT_ID="your-id.apps.googleusercontent.com"
+GOOGLE_CLIENT_SECRET="GOCSPX-your-secret"`}
+                </pre>
               </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <SakugaButton
-                  type="button"
-                  preset="quiet"
-                  tone="paper"
-                  onClick={() => setShowGoogleModal(false)}
-                  className="px-4 py-2 text-xs"
-                >
-                  Huỷ
-                </SakugaButton>
-                <SakugaButton
-                  type="submit"
-                  disabled={busy}
-                  preset="pop"
-                  tone="accent"
-                  className="px-4 py-2 text-xs"
-                >
-                  Xác nhận Liên kết
-                </SakugaButton>
-              </div>
-            </form>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <a
+                href="https://console.cloud.google.com/apis/credentials"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-extrabold text-[#5a4fd8] underline hover:text-[#ff5fa8]"
+              >
+                Mở Google Cloud Console ↗
+              </a>
+              <SakugaButton
+                type="button"
+                preset="pop"
+                tone="accent"
+                onClick={() => setShowGoogleSetupModal(false)}
+                className="px-4 py-2 text-xs"
+              >
+                Đã hiểu
+              </SakugaButton>
+            </div>
           </div>
         </div>
       )}
