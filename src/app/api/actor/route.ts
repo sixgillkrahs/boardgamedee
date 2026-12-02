@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isAdminActor } from "@/platform/admin";
 import { createOrUpdateGuestActor } from "@/platform/coordinator";
 import {
   buildGoogleRedirectUri,
@@ -14,6 +15,7 @@ export async function GET(request: Request) {
     const actor = await getCurrentActor();
     return NextResponse.json({
       actor,
+      isAdmin: isAdminActor(actor),
       googleOAuthConfigured: isGoogleOAuthConfigured(),
       googleRedirectUri: buildGoogleRedirectUri(request),
     });

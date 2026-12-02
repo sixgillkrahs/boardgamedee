@@ -13,6 +13,7 @@ import {
   SakugaFilterPill,
   SakugaGameCard,
 } from "@/components/sakuga-vfx";
+import { AdminLiveRoomsPanel } from "@/components/admin-live-rooms-panel";
 
 type CategoryFilterId = "all" | CatalogCategory;
 type PlayersFilterId = "all" | "2_only" | "2" | "3_4" | "5_plus";
@@ -105,6 +106,7 @@ export default function HomePage() {
   const cartridges: CatalogEntry[] = listCartridges();
 
   const [actor, setActor] = useState<ActorInfo | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [googleOAuthConfigured, setGoogleOAuthConfigured] = useState(false);
   const [googleRedirectUri, setGoogleRedirectUri] = useState("");
   const [copiedRedirectUri, setCopiedRedirectUri] = useState(false);
@@ -142,6 +144,7 @@ export default function HomePage() {
           setActor(data.actor);
           setDisplayName(data.actor.displayName);
         }
+        setIsAdmin(Boolean(data.isAdmin));
         setGoogleOAuthConfigured(Boolean(data.googleOAuthConfigured));
         if (typeof data.googleRedirectUri === "string") {
           setGoogleRedirectUri(data.googleRedirectUri);
@@ -223,6 +226,7 @@ export default function HomePage() {
       const res = await fetch("/api/auth/logout", { method: "POST" });
       if (!res.ok) throw new Error("Không thể đăng xuất.");
       setActor(null);
+      setIsAdmin(false);
       setDisplayName("");
       setSuccessMsg("Đã đăng xuất khỏi tài khoản Google.");
     } catch (err: any) {
@@ -489,6 +493,9 @@ export default function HomePage() {
             </SakugaButton>
           </div>
         )}
+
+        {/* Admin Live Tables Monitor (visible strictly for verified Google admin dvq2804@gmail.com) */}
+        {isAdmin && <AdminLiveRoomsPanel adminEmail={actor?.email} />}
 
         {/* Game Catalog */}
         <section className="space-y-4">
