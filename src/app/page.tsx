@@ -324,8 +324,12 @@ export default function HomePage() {
       <header className="sticky top-0 z-20 border-b-[3px] border-[#1d1a4a] bg-white">
         <div className="max-w-6xl mx-auto px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border-[2.6px] border-[#1d1a4a] bg-[#ff5fa8] text-lg shadow-[3px_3px_0_#1d1a4a]">
-              🎲
+            <span className="inline-flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl border-[2.6px] border-[#1d1a4a] bg-[#1e1854] shadow-[3px_3px_0_#1d1a4a]">
+              <img
+                src="/icons/icon-192.png?v=2"
+                alt="BoardGameDee"
+                className="h-full w-full object-cover"
+              />
             </span>
             <div>
               <h1 className="text-base sm:text-lg font-black tracking-wide text-[#1d1a4a] leading-none">
