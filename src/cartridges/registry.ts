@@ -17,6 +17,7 @@ import { arkNovaCartridge } from "@/cartridges/ark-nova";
 import { jaipurCartridge } from "@/cartridges/jaipur";
 import { unoCartridge } from "@/cartridges/uno";
 import { azulCartridge } from "@/cartridges/azul";
+import { ticketToRideCartridge } from "@/cartridges/ticket-to-ride";
 
 export type CatalogCategory =
   | "duel"
@@ -60,6 +61,7 @@ const CARTRIDGES = new Map<string, GameCartridge<any, any, any, any>>([
   [jaipurCartridge.cartridgeId, jaipurCartridge],
   [unoCartridge.cartridgeId, unoCartridge],
   [azulCartridge.cartridgeId, azulCartridge],
+  [ticketToRideCartridge.cartridgeId, ticketToRideCartridge],
 ]);
 
 export function getCartridge(
@@ -327,6 +329,20 @@ export function listCartridges(): CatalogEntry[] {
       badgeVi: "Đang mở • Tường Màu & Tường Xám",
       accentColor: "#0284c7",
       coverImage: "/covers/azul-cover.webp",
+    },
+    {
+      cartridgeId: ticketToRideCartridge.cartridgeId,
+      title: ticketToRideCartridge.title,
+      genreVi: "Chiến thuật • Nối Đường Ray Bắc Mỹ",
+      categories: ["strategy", "card"],
+      subtitle: ticketToRideCartridge.subtitle,
+      description: ticketToRideCartridge.description,
+      minSeats: ticketToRideCartridge.minSeats,
+      maxSeats: ticketToRideCartridge.maxSeats,
+      available: true,
+      badgeVi: "Đang mở • Bản đồ 36 Thành Phố",
+      accentColor: "#d97706",
+      coverImage: "/covers/ticket-to-ride-cover.webp",
     },
   ];
 }

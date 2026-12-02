@@ -307,6 +307,24 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
       { url: "/sprites/azul-crest-cel.webp", labelVi: "Khung huy hiệu nghệ nhân" },
     ],
   },
+  "ticket-to-ride": {
+    titleVi: "Ticket to Ride • Chuyến Tàu Huyền Thoại",
+    assets: [
+      { url: "/covers/ticket-to-ride-cover.webp", labelVi: "Bìa hộp Ticket to Ride" },
+      { url: "/sprites/ttr-map.webp", labelVi: "Bản đồ đường sắt Bắc Mỹ 36 thành phố" },
+      { url: "/sprites/ttr-cards.webp", labelVi: "Bộ 9 thẻ Toa Tàu & Đầu Máy Cầu Vồng" },
+      { url: "/sprites/ttr-deck-train.webp", labelVi: "Chồng bài Toa Tàu" },
+      { url: "/sprites/ttr-deck-ticket.webp", labelVi: "Chồng thẻ Vé Đích" },
+      { url: "/sprites/ttr-destinations.webp", labelVi: "Bộ 30 thẻ Vé Đích Bắc Mỹ" },
+      { url: "/sprites/ttr-city-beacons.webp", labelVi: "Đèn hiệu thành phố" },
+      { url: "/sprites/ttr-train-icons.webp", labelVi: "Biểu tượng toa tàu 5 màu" },
+      { url: "/sprites/ttr-wagons-red.webp", labelVi: "Bộ toa tàu 3D màu Đỏ" },
+      { url: "/sprites/ttr-wagons-blue.webp", labelVi: "Bộ toa tàu 3D màu Xanh Lam" },
+      { url: "/sprites/ttr-wagons-green.webp", labelVi: "Bộ toa tàu 3D màu Xanh Lá" },
+      { url: "/sprites/ttr-wagons-yellow.webp", labelVi: "Bộ toa tàu 3D màu Vàng" },
+      { url: "/sprites/ttr-wagons-black.webp", labelVi: "Bộ toa tàu 3D màu Đen" },
+    ],
+  },
 };
 
 /** Session-level cache so re-entering or re-rendering an already loaded game is instant */

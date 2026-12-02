@@ -98,9 +98,19 @@ import {
   AzulRoom,
   AzulRulesContent,
 } from "@/components/rooms/azul-room";
+import {
+  TicketToRideConfigContent,
+  TicketToRideRoom,
+  TicketToRideRulesContent,
+} from "@/components/rooms/ticket-to-ride-room";
 import type { GameRoomModuleProps } from "@/components/rooms/types";
 
 const RULES_MODAL_META: Record<string, { title: string; subtitle: string }> = {
+  "ticket-to-ride": {
+    title: "Luật Chơi Ticket to Ride (Chuyến Tàu Huyền Thoại • 2–5 Người)",
+    subtitle:
+      "Bản đồ 36 Thành Phố Mỹ • 110 Thẻ Toa Tàu & Đầu Máy • 30 Vé Đích • Thưởng +10 Tuyến Dài Nhất",
+  },
   azul: {
     title: "Luật Chơi Azul (Gạch Gốm Hoàng Gia • 2–4 Người)",
     subtitle:
@@ -545,7 +555,8 @@ function RoomPageContent({
     cartridgeId === "ark-nova" ||
     cartridgeId === "jaipur" ||
     cartridgeId === "uno" ||
-    cartridgeId === "azul";
+    cartridgeId === "azul" ||
+    cartridgeId === "ticket-to-ride";
 
   return (
     <div
@@ -780,6 +791,8 @@ function RoomPageContent({
       {/* Active Game Room Module (mounts once all assets are preloaded) */}
       {!assetLoader.ready ? (
         <div className="flex-1 min-h-0 bg-slate-950" />
+      ) : cartridgeId === "ticket-to-ride" ? (
+        <TicketToRideRoom {...roomProps} />
       ) : cartridgeId === "azul" ? (
         <AzulRoom {...roomProps} />
       ) : cartridgeId === "uno" ? (
@@ -867,7 +880,14 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {cartridgeId === "azul" ? (
+              {cartridgeId === "ticket-to-ride" ? (
+                <TicketToRideConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
+              ) : cartridgeId === "azul" ? (
                 <AzulConfigContent
                   snapshot={snapshot}
                   isLobby={isLobby}
@@ -1023,7 +1043,9 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              {cartridgeId === "azul" ? (
+              {cartridgeId === "ticket-to-ride" ? (
+                <TicketToRideRulesContent />
+              ) : cartridgeId === "azul" ? (
                 <AzulRulesContent />
               ) : cartridgeId === "uno" ? (
                 <UnoRulesContent />
