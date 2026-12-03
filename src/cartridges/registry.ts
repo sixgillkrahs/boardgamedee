@@ -18,6 +18,7 @@ import { jaipurCartridge } from "@/cartridges/jaipur";
 import { unoCartridge } from "@/cartridges/uno";
 import { azulCartridge } from "@/cartridges/azul";
 import { ticketToRideCartridge } from "@/cartridges/ticket-to-ride";
+import { sushiGoCartridge } from "@/cartridges/sushi-go";
 
 export type CatalogCategory =
   | "duel"
@@ -62,6 +63,7 @@ const CARTRIDGES = new Map<string, GameCartridge<any, any, any, any>>([
   [unoCartridge.cartridgeId, unoCartridge],
   [azulCartridge.cartridgeId, azulCartridge],
   [ticketToRideCartridge.cartridgeId, ticketToRideCartridge],
+  [sushiGoCartridge.cartridgeId, sushiGoCartridge],
 ]);
 
 export function getCartridge(
@@ -343,6 +345,20 @@ export function listCartridges(): CatalogEntry[] {
       badgeVi: "Đang mở • Bản đồ 36 Thành Phố",
       accentColor: "#d97706",
       coverImage: "/covers/ticket-to-ride-cover.webp",
+    },
+    {
+      cartridgeId: sushiGoCartridge.cartridgeId,
+      title: sushiGoCartridge.title,
+      genreVi: "Chọn & Chuyền Bài • Tiệc Tùng 2D Kawaii",
+      categories: ["card", "party"],
+      subtitle: sushiGoCartridge.subtitle,
+      description: sushiGoCartridge.description,
+      minSeats: sushiGoCartridge.minSeats,
+      maxSeats: sushiGoCartridge.maxSeats,
+      available: true,
+      badgeVi: "Mới • 108 Lá Chính Thức",
+      accentColor: "#ef4444",
+      coverImage: "/covers/sushi-go-cover.webp",
     },
   ];
 }

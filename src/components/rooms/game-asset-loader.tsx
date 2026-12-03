@@ -325,6 +325,18 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
       { url: "/sprites/ttr-wagons-black.webp", labelVi: "Bộ toa tàu 3D màu Đen" },
     ],
   },
+  "sushi-go": {
+    titleVi: "Sushi Go! • Băng Chuyền Sushi",
+    assets: [
+      { url: "/covers/sushi-go-cover.webp", labelVi: "Ảnh bìa hộp Sushi Go! 2D Cel-Shaded" },
+      { url: "/sprites/sushi-go-chars-cel.webp", labelVi: "Bộ 12 linh vật Sushi Go! 2D Cel-Shaded" },
+      { url: "/sprites/sushi-go-back-cel.webp", labelVi: "Mặt lưng lá bài Sushi Go!" },
+      { url: "/sprites/sushi-go-mat-cel.webp", labelVi: "Chiếu tre cuốn Sushi 2D" },
+      { url: "/sprites/sushi-go-fridge-open.webp", labelVi: "Tủ lạnh Pudding (Mở)" },
+      { url: "/sprites/sushi-go-fridge-closed.webp", labelVi: "Tủ lạnh Pudding (Đóng)" },
+      { url: "/sprites/sushi-go-fridge-door.webp", labelVi: "Cửa kính tủ lạnh Pudding" },
+    ],
+  },
 };
 
 /** Session-level cache so re-entering or re-rendering an already loaded game is instant */

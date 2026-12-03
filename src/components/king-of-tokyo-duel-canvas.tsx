@@ -140,6 +140,11 @@ export function KingOfTokyoDuelCanvas({
   const hitRegionsRef = useRef<HitRegion[]>([]);
   const hoveredIdRef = useRef<string | null>(null);
   const inspectedMonsterRef = useRef<KotMonsterId>("gigazaur");
+  const mobileInspectRef = useRef<
+    | { kind: "market"; cardId: string }
+    | { kind: "keep"; seatNo: number; index: number }
+    | null
+  >(null);
   const particlesRef = useRef<ParticleSystem>(new ParticleSystem());
   const fxRef = useRef<KotFxManager>(new KotFxManager());
   const rollStartMsRef = useRef<number>(0);
@@ -1636,10 +1641,10 @@ export function KingOfTokyoDuelCanvas({
           }
         } else {
           // =================================================================
-          // NARROW / MOBILE STACKED FALLBACK (Compact HUDs + Board + Top Market + Dice)
+          // NARROW / MOBILE STACKED LAYOUT (Opponent HUD + Power Cards Market + Tokyo Board + Dice/Actions + Viewer HUD + Tap-to-Zoom Inspector!)
           // =================================================================
-          const hudH = 62;
-          const padX = 10;
+          const hudH = 56;
+          const padX = 8;
           const hudW = width - padX * 2;
           const topHudY = 6;
           const botHudY = height - hudH - 6;
@@ -1656,39 +1661,206 @@ export function KingOfTokyoDuelCanvas({
             ctx.stroke();
 
             const pSize = hudH - 12;
-            drawKotMonsterPortrait2D(ctx, padX + 8, yPos + 6, pSize, mId, active);
-            const ix = padX + pSize + 16;
+            drawKotMonsterPortrait2D(ctx, padX + 7, yPos + 6, pSize, mId, active);
+            const ix = padX + pSize + 14;
             ctx.textAlign = "left";
             ctx.textBaseline = "middle";
             ctx.fillStyle = active ? "#fde047" : "#f8fafc";
-            ctx.font = `900 12px ${fonts.sans}`;
-            ctx.fillText(`${seat.displayName} — ${meta.name}${isViewer ? " (BẠN)" : ""}`, ix, yPos + 18, hudW - pSize - 80);
+            ctx.font = `900 11.5px ${fonts.sans}`;
+            ctx.fillText(
+              `${seat.displayName} — ${meta.name}${isViewer ? " (BẠN)" : ""}`,
+              ix,
+              yPos + 16,
+              hudW - pSize - 76
+            );
 
-            drawKotIcon2D(ctx, ix + 8, yPos + 40, 14, seat.hp <= 0 ? "skull" : "heart");
+            drawKotIcon2D(ctx, ix + 7, yPos + 38, 13, seat.hp <= 0 ? "skull" : "heart");
             ctx.fillStyle = "#f8fafc";
             ctx.font = `800 11px ${fonts.mono}`;
-            ctx.fillText(`${seat.hp}/${seat.maxHp} HP`, ix + 19, yPos + 40.5);
+            ctx.fillText(`${seat.hp}/${seat.maxHp}`, ix + 18, yPos + 38.5);
 
+            // Tappable Keep Power Cards badge pill on mobile HUD!
+            if (seat.keepCards.length > 0) {
+              const kpText = `🃏 ${seat.keepCards.length} thẻ`;
+              ctx.font = `900 9.5px ${fonts.sans}`;
+              const kpW = Math.max(54, ctx.measureText(kpText).width + 14);
+              const kpH = 19;
+              const kpX = ix + 74;
+              const kpY = yPos + 29;
+              const kpId = `kot-mob-keep-${seat.seatNo}`;
+              const kpHov = hoveredIdRef.current === kpId;
+              newHitRegions.push({
+                id: kpId,
+                shape: "rect",
+                x: kpX,
+                y: kpY,
+                width: kpW,
+                height: kpH,
+                cursor: "pointer",
+                data: { type: "mobile-inspect-keep", seatNo: seat.seatNo },
+              });
+              drawRoundedRect(ctx, kpX, kpY, kpW, kpH, 6);
+              ctx.fillStyle = kpHov ? "#facc15" : "rgba(250, 204, 21, 0.2)";
+              ctx.fill();
+              ctx.strokeStyle = "#facc15";
+              ctx.lineWidth = 1.2;
+              ctx.stroke();
+              ctx.textAlign = "center";
+              ctx.fillStyle = kpHov ? "#0f172a" : "#fde047";
+              ctx.fillText(kpText, kpX + kpW / 2, kpY + kpH / 2 + 0.5);
+            }
+
+            // Energy Counter on right
             ctx.textAlign = "right";
             ctx.fillStyle = "#bef264";
             ctx.font = `900 13px ${fonts.mono}`;
-            ctx.fillText(`${seat.energy}`, padX + hudW - 12, yPos + 31);
+            ctx.fillText(`${seat.energy}`, padX + hudW - 10, yPos + 28);
             const ew = ctx.measureText(`${seat.energy}`).width;
-            drawKotIcon2D(ctx, padX + hudW - 22 - ew, yPos + 31, 15, "energy");
+            drawKotIcon2D(ctx, padX + hudW - 20 - ew, yPos + 28, 15, "energy");
           };
 
           drawCompactHud(oppSeat, topHudY, false);
           drawCompactHud(mySeat, botHudY, true);
 
-          const midTop = topHudY + hudH + 8;
-          const midBot = botHudY - 8;
-          const midH = Math.max(180, midBot - midTop);
-          const diceStripAreaH = isMyTurn ? 84 : 52;
-          const availBoardH = Math.max(120, midH - diceStripAreaH - 6);
+          // Sync mobile FX anchors so combat effects target real Mobile HUD positions
+          anchorsRef.current.leftBoard = { x: padX + 34, y: topHudY + hudH / 2 };
+          anchorsRef.current.leftDial = { x: padX + 90, y: topHudY + 38 };
+          anchorsRef.current.leftEnergy = { x: padX + hudW - 28, y: topHudY + 28 };
+          anchorsRef.current.rightBoard = { x: padX + 34, y: botHudY + hudH / 2 };
+          anchorsRef.current.rightDial = { x: padX + 90, y: botHudY + 38 };
+          anchorsRef.current.rightEnergy = { x: padX + hudW - 28, y: botHudY + 28 };
+
+          const midTop = topHudY + hudH + 6;
+          const midBot = botHudY - 6;
+          const midH = Math.max(220, midBot - midTop);
+          const diceStripAreaH = isMyTurn ? 82 : 48;
+          const cardGap = 6;
+          const cardAspect = 1.4; // official 5:7 Vietnamese power card ratio
+
+          // Compute responsive sizes for [Power Cards Market Row] + [Tokyo Board] so both fit cleanly on every phone height!
+          const remForMarketAndBoard = Math.max(150, midH - diceStripAreaH - 12);
+          const maxCardWByWidth = Math.floor((hudW - cardGap * 3) / 4);
+          const maxCardHByHeight = Math.floor(remForMarketAndBoard * 0.37);
+          const mCardW = Math.max(
+            54,
+            Math.min(96, maxCardWByWidth, Math.floor(maxCardHByHeight / cardAspect))
+          );
+          const mCardH = Math.round(mCardW * cardAspect);
+
+          const availBoardH = Math.max(104, remForMarketAndBoard - mCardH - 8);
           const boardW = Math.min(hudW, Math.round(availBoardH * boardAspect));
           const boardH = Math.round(boardW / boardAspect);
+
+          const totalStackH = mCardH + 6 + boardH + 8 + diceStripAreaH;
+          const stackTop =
+            midTop + Math.max(0, Math.floor((midH - totalStackH) / 2));
+
+          // 1. POWER CARDS MARKET ROW (Deck Back + 3 Official Vietnamese Power Cards — tap any card to zoom/buy!)
+          const marketRowW = mCardW * 4 + cardGap * 3;
+          const marketStartX = Math.round((width - marketRowW) / 2);
+          const marketY = stackTop;
+
+          const canFlushDeck =
+            isMyTurn &&
+            pv.step === "BuyCardsStep" &&
+            mySeat.energy >= 2 &&
+            pv.deckCount > 0;
+          const deckHitId = "kot-mob-deck-flush";
+          const deckHov = hoveredIdRef.current === deckHitId;
+          if (canFlushDeck) {
+            newHitRegions.push({
+              id: deckHitId,
+              shape: "rect",
+              x: marketStartX,
+              y: marketY,
+              width: mCardW,
+              height: mCardH,
+              cursor: "pointer",
+              data: { type: "flush-market" },
+            });
+          }
+          drawKotDeckBack2D(
+            ctx,
+            marketStartX,
+            marketY,
+            mCardW,
+            mCardH,
+            pv.deckCount,
+            { canFlush: canFlushDeck, hovered: deckHov }
+          );
+
+          pv.market.slice(0, 3).forEach((card, ci) => {
+            const cx = marketStartX + (ci + 1) * (mCardW + cardGap);
+            const cy = marketY;
+            const effCost = getEffectiveCardCost(mySeat, card);
+            const canBuy =
+              isMyTurn &&
+              pv.step === "BuyCardsStep" &&
+              mySeat.energy >= effCost;
+            const cId = `kot-mob-market-${card.id}`;
+            const hov = hoveredIdRef.current === cId;
+
+            newHitRegions.push({
+              id: cId,
+              shape: "rect",
+              x: cx,
+              y: cy,
+              width: mCardW,
+              height: mCardH,
+              cursor: "pointer",
+              data: { type: "mobile-inspect-market", cardId: card.id },
+            });
+
+            drawVerticalMarketCard(
+              cx,
+              cy,
+              mCardW,
+              mCardH,
+              card,
+              effCost,
+              canBuy,
+              hov,
+              ci === 2
+            );
+
+            // Crisp mobile hint badge at bottom of card when affordable during BuyCardsStep
+            if (canBuy) {
+              const tagW = Math.min(mCardW - 8, 56);
+              const tagH = 14;
+              drawRoundedRect(
+                ctx,
+                cx + (mCardW - tagW) / 2,
+                cy + mCardH - tagH - 3,
+                tagW,
+                tagH,
+                4
+              );
+              ctx.fillStyle = "#f59e0b";
+              ctx.fill();
+              ctx.strokeStyle = "#140b18";
+              ctx.lineWidth = 1.2;
+              ctx.stroke();
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillStyle = "#0f172a";
+              ctx.font = `900 8.5px ${fonts.sans}`;
+              ctx.fillText("MUA ⚡", cx + mCardW / 2, cy + mCardH - tagH / 2 - 2.5);
+            }
+          });
+
+          // 2. TOKYO DUEL BOARD directly beneath the Power Cards Market!
           const boardX = padX + Math.round((hudW - boardW) / 2);
-          const boardY = midTop;
+          const boardY = marketY + mCardH + 6;
+          anchorsRef.current.boardCenter = {
+            x: boardX + boardW / 2,
+            y: boardY + boardH / 2,
+          };
+          anchorsRef.current.boardRect = {
+            x: boardX,
+            y: boardY,
+            w: boardW,
+            h: boardH,
+          };
 
           const compactHoveredBuzz = registerBuzzPlacementHitRegions(
             boardX,
@@ -1712,20 +1884,36 @@ export function KingOfTokyoDuelCanvas({
             buzzTokens: orientedBuzz,
           });
 
-          const diceZoneTop = boardY + boardH + 6;
+          // 3. DICE STRIP & ACTION BUTTONS
+          const diceZoneTop = boardY + boardH + 8;
           const diceCount = pv.dice.length;
           const dieGap = 6;
-          const dieSize = Math.max(34, Math.min(46, Math.floor((hudW - 12 - Math.max(0, diceCount - 1) * dieGap) / Math.max(6, diceCount))));
-          const diceStripW = diceCount * dieSize + Math.max(0, diceCount - 1) * dieGap;
+          const dieSize = Math.max(
+            34,
+            Math.min(
+              44,
+              Math.floor(
+                (hudW - 12 - Math.max(0, diceCount - 1) * dieGap) /
+                  Math.max(6, diceCount)
+              )
+            )
+          );
+          const diceStripW =
+            diceCount * dieSize + Math.max(0, diceCount - 1) * dieGap;
           const diceStartX = width * 0.5 - diceStripW / 2;
           const dieY = diceZoneTop;
           const baseDiceCount = pv.turnNumber === 1 ? 5 : 6;
+          anchorsRef.current.diceCenter = {
+            x: width * 0.5,
+            y: dieY + dieSize / 2,
+          };
 
           pv.dice.forEach((die, idx) => {
             const dx = diceStartX + idx * (dieSize + dieGap);
             const rId = `kot-die-${idx}`;
             const hov = hoveredIdRef.current === rId;
-            const canToggle = isMyTurn && pv.step === "RollDiceStep" && pv.rollsLeft > 0;
+            const canToggle =
+              isMyTurn && pv.step === "RollDiceStep" && pv.rollsLeft > 0;
             if (canToggle) {
               newHitRegions.push({
                 id: rId,
@@ -1753,19 +1941,62 @@ export function KingOfTokyoDuelCanvas({
           });
 
           const btnY = dieY + dieSize + 6;
-          const btnH = 26;
+          const btnH = 28;
           if (isMyTurn && btnY + btnH <= midBot + 6) {
             if (pv.step === "RollDiceStep") {
               const canReroll = pv.rollsLeft > 0 && pv.dice.some((d) => !d.locked);
-              const rerollW = 136;
-              const resolveW = 136;
-              const gapB = 10;
-              const bx0 = width * 0.5 - ((canReroll ? rerollW + gapB : 0) + resolveW) / 2;
+              const canUseToken = mySeat.bonusDiceNextTurn > 0 && pv.dice.length < 8;
+              const gapB = 8;
+              const tokW = canUseToken ? 64 : 0;
+              const rerollW = canReroll ? (canUseToken ? 116 : 136) : 0;
+              const resolveW = canUseToken ? 116 : 136;
+              const totalBW =
+                (canUseToken ? tokW + gapB : 0) +
+                (canReroll ? rerollW + gapB : 0) +
+                resolveW;
+              let curBx = width * 0.5 - totalBW / 2;
+
+              if (canUseToken) {
+                const tokId = "kot-btn-token";
+                const tokHov = hoveredIdRef.current === tokId;
+                newHitRegions.push({
+                  id: tokId,
+                  shape: "rect",
+                  x: curBx,
+                  y: btnY,
+                  width: tokW,
+                  height: btnH,
+                  cursor: "pointer",
+                  data: { type: "use-dice-token" },
+                });
+                const tc = drawKotComicButton2D(ctx, curBx, btnY, tokW, btnH, {
+                  radius: 8,
+                  fill: tokHov ? "#e2e8f0" : "#cbd5e1",
+                  border: "#140b18",
+                  shadow: "#090d1c",
+                  hovered: tokHov,
+                });
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillStyle = "#0f172a";
+                ctx.font = `900 10px ${fonts.sans}`;
+                ctx.fillText(`+1🎲(${mySeat.bonusDiceNextTurn})`, tc.cx, tc.cy + 0.5);
+                curBx += tokW + gapB;
+              }
               if (canReroll) {
                 const id = "kot-btn-reroll";
                 const hov = hoveredIdRef.current === id;
-                newHitRegions.push({ id, shape: "rect", x: bx0, y: btnY, width: rerollW, height: btnH, cursor: "pointer", data: { type: "reroll" } });
-                const rrC = drawKotComicButton2D(ctx, bx0, btnY, rerollW, btnH, {
+                newHitRegions.push({
+                  id,
+                  shape: "rect",
+                  x: curBx,
+                  y: btnY,
+                  width: rerollW,
+                  height: btnH,
+                  cursor: "pointer",
+                  data: { type: "reroll" },
+                });
+                const rrC = drawKotComicButton2D(ctx, curBx, btnY, rerollW, btnH, {
                   radius: 8,
                   fill: hov ? "#38bdf8" : "#0ea5e9",
                   border: "#140b18",
@@ -1777,12 +2008,21 @@ export function KingOfTokyoDuelCanvas({
                 ctx.fillStyle = "#090d1c";
                 ctx.font = `900 10px ${fonts.sans}`;
                 ctx.fillText(`Tung lại (${pv.rollsLeft})`, rrC.cx, rrC.cy + 0.5);
+                curBx += rerollW + gapB;
               }
-              const resX = canReroll ? bx0 + rerollW + gapB : bx0;
               const resId = "kot-btn-resolve";
               const resHov = hoveredIdRef.current === resId;
-              newHitRegions.push({ id: resId, shape: "rect", x: resX, y: btnY, width: resolveW, height: btnH, cursor: "pointer", data: { type: "resolve" } });
-              const resC = drawKotComicButton2D(ctx, resX, btnY, resolveW, btnH, {
+              newHitRegions.push({
+                id: resId,
+                shape: "rect",
+                x: curBx,
+                y: btnY,
+                width: resolveW,
+                height: btnH,
+                cursor: "pointer",
+                data: { type: "resolve" },
+              });
+              const resC = drawKotComicButton2D(ctx, curBx, btnY, resolveW, btnH, {
                 radius: 8,
                 fill: resHov ? "#fde047" : "#facc15",
                 border: "#140b18",
@@ -1795,12 +2035,53 @@ export function KingOfTokyoDuelCanvas({
               ctx.font = `900 10px ${fonts.sans}`;
               ctx.fillText("Chốt xúc xắc", resC.cx, resC.cy + 0.5);
             } else if (pv.step === "BuyCardsStep") {
-              const endW = 160;
-              const ex = width * 0.5 - endW / 2;
+              const gapB = 8;
+              const flushW = canFlushDeck ? 116 : 0;
+              const endW = canFlushDeck ? 136 : 164;
+              const totalBW = (canFlushDeck ? flushW + gapB : 0) + endW;
+              let curBx = width * 0.5 - totalBW / 2;
+
+              if (canFlushDeck) {
+                const flId = "kot-btn-flush";
+                const flHov = hoveredIdRef.current === flId;
+                newHitRegions.push({
+                  id: flId,
+                  shape: "rect",
+                  x: curBx,
+                  y: btnY,
+                  width: flushW,
+                  height: btnH,
+                  cursor: "pointer",
+                  data: { type: "flush-market" },
+                });
+                const flC = drawKotComicButton2D(ctx, curBx, btnY, flushW, btnH, {
+                  radius: 8,
+                  fill: flHov ? "#fde047" : "#f59e0b",
+                  border: "#140b18",
+                  shadow: "#090d1c",
+                  hovered: flHov,
+                });
+                ctx.textAlign = "center";
+                ctx.textBaseline = "middle";
+                ctx.fillStyle = "#140b18";
+                ctx.font = `900 10px ${fonts.sans}`;
+                ctx.fillText("Đổi chợ (2⚡)", flC.cx, flC.cy + 0.5);
+                curBx += flushW + gapB;
+              }
+
               const endId = "kot-btn-end";
               const hov = hoveredIdRef.current === endId;
-              newHitRegions.push({ id: endId, shape: "rect", x: ex, y: btnY, width: endW, height: btnH, cursor: "pointer", data: { type: "end-turn" } });
-              const endC = drawKotComicButton2D(ctx, ex, btnY, endW, btnH, {
+              newHitRegions.push({
+                id: endId,
+                shape: "rect",
+                x: curBx,
+                y: btnY,
+                width: endW,
+                height: btnH,
+                cursor: "pointer",
+                data: { type: "end-turn" },
+              });
+              const endC = drawKotComicButton2D(ctx, curBx, btnY, endW, btnH, {
                 radius: 8,
                 fill: hov ? "#86efac" : "#4ade80",
                 border: "#140b18",
@@ -1812,6 +2093,263 @@ export function KingOfTokyoDuelCanvas({
               ctx.fillStyle = "#140b18";
               ctx.font = `900 10px ${fonts.sans}`;
               ctx.fillText("Xong lượt", endC.cx, endC.cy + 0.5);
+            }
+          }
+
+          // 4. MOBILE FULL-SIZE TAP-TO-INSPECT / BUY CARD LIGHTBOX OVERLAY!
+          const mobInsp = mobileInspectRef.current;
+          if (mobInsp) {
+            let inspCard: (typeof pv.market)[number] | null = null;
+            let inspTitle = "";
+            let inspCanBuy = false;
+            let inspEffCost: number | undefined;
+            let keepTotal = 0;
+            let keepIdx = 0;
+
+            if (mobInsp.kind === "market") {
+              inspCard = pv.market.find((c) => c.id === mobInsp.cardId) ?? null;
+              if (inspCard) {
+                const effCost = getEffectiveCardCost(mySeat, inspCard);
+                inspEffCost = effCost;
+                inspCanBuy =
+                  isMyTurn &&
+                  pv.step === "BuyCardsStep" &&
+                  mySeat.energy >= effCost;
+                const buzzTag = inspCard.buzzTileId
+                  ? ` • Buzz ${KOT_BUZZ_TILE_DEFS[inspCard.buzzTileId].nameVi}`
+                  : "";
+                inspTitle = inspCanBuy
+                  ? `Đủ năng lượng mua ngay!${buzzTag}`
+                  : pv.step === "PlaceBuzzStep"
+                    ? "Đặt Token Buzz trên bàn trước!"
+                    : pv.step !== "BuyCardsStep"
+                      ? `Chốt xúc xắc để mở mua thẻ${buzzTag}`
+                      : `Thiếu ${Math.max(0, effCost - mySeat.energy)}⚡ năng lượng${buzzTag}`;
+              } else {
+                mobileInspectRef.current = null;
+              }
+            } else {
+              const ownerSeat =
+                pv.seats.find((s) => s.seatNo === mobInsp.seatNo) ?? mySeat;
+              keepTotal = ownerSeat.keepCards.length;
+              if (keepTotal > 0) {
+                keepIdx = ((mobInsp.index % keepTotal) + keepTotal) % keepTotal;
+                inspCard = ownerSeat.keepCards[keepIdx];
+                inspTitle = `Thẻ GIỮ của ${ownerSeat.displayName} (${keepIdx + 1}/${keepTotal})`;
+              } else {
+                mobileInspectRef.current = null;
+              }
+            }
+
+            if (inspCard) {
+              // Capture all taps behind the lightbox so tapping outside dismisses cleanly!
+              newHitRegions.length = 0;
+              newHitRegions.push({
+                id: "kot-mob-inspect-backdrop",
+                shape: "rect",
+                x: 0,
+                y: 0,
+                width,
+                height,
+                cursor: "pointer",
+                data: { type: "mobile-close-inspect" },
+              });
+
+              ctx.save();
+              ctx.fillStyle = "rgba(6, 10, 22, 0.78)";
+              ctx.fillRect(0, 0, width, height);
+
+              const zW = Math.min(256, width - 56);
+              const zCardH = Math.round(zW * 1.4);
+              const zBtnH = 38;
+              const zTotalH = zCardH + 34 + zBtnH;
+              const zX = Math.round((width - zW) / 2);
+              const zY = Math.max(18, Math.round((height - zTotalH) / 2));
+
+              // Prevent tapping the card itself from accidentally closing
+              newHitRegions.push({
+                id: "kot-mob-inspect-card-body",
+                shape: "rect",
+                x: zX,
+                y: zY,
+                width: zW,
+                height: zCardH,
+                cursor: "default",
+                data: { type: "noop" },
+              });
+
+              ctx.shadowColor = "rgba(0, 0, 0, 0.9)";
+              ctx.shadowBlur = 30;
+              ctx.shadowOffsetY = 12;
+              drawKotPowerCardArt2D(ctx, zX, zY, zW, zCardH, inspCard.id, {
+                effCost:
+                  inspEffCost !== undefined && inspEffCost !== inspCard.cost
+                    ? inspEffCost
+                    : undefined,
+                highlighted: inspCanBuy,
+                radius: 14,
+              });
+              ctx.shadowBlur = 0;
+              ctx.shadowOffsetY = 0;
+
+              // Status / Info bar right under the card
+              const infoY = zY + zCardH + 8;
+              drawRoundedRect(ctx, zX, infoY, zW, 22, 7);
+              ctx.fillStyle = "rgba(15, 23, 42, 0.95)";
+              ctx.fill();
+              ctx.strokeStyle = inspCanBuy
+                ? "#facc15"
+                : "rgba(148, 163, 184, 0.45)";
+              ctx.lineWidth = 1.4;
+              ctx.stroke();
+              ctx.textAlign = "center";
+              ctx.textBaseline = "middle";
+              ctx.fillStyle = inspCanBuy ? "#fde047" : "#e2e8f0";
+              ctx.font = `800 10.5px ${fonts.sans}`;
+              ctx.fillText(inspTitle, zX + zW / 2, infoY + 11.5, zW - 14);
+
+              // Action row beneath info bar: [Buy Now] + [Close] (or [◀] [Close] [▶] for multiple Keep cards!)
+              const actY = infoY + 28;
+              if (mobInsp.kind === "market" && inspCanBuy) {
+                const buyW = Math.round(zW * 0.64);
+                const closeW = zW - buyW - 8;
+                newHitRegions.push({
+                  id: "kot-mob-buy-confirm",
+                  shape: "rect",
+                  x: zX,
+                  y: actY,
+                  width: buyW,
+                  height: zBtnH,
+                  cursor: "pointer",
+                  data: { type: "buy-card", cardId: inspCard.id },
+                });
+                const bC = drawKotComicButton2D(ctx, zX, actY, buyW, zBtnH, {
+                  radius: 10,
+                  fill: "#facc15",
+                  border: "#140b18",
+                  shadow: "#ff2e4c",
+                  hovered: hoveredIdRef.current === "kot-mob-buy-confirm",
+                });
+                ctx.fillStyle = "#140b18";
+                ctx.font = `900 12.5px ${fonts.sans}`;
+                ctx.fillText(
+                  `MUA NGAY (${inspEffCost ?? inspCard.cost}⚡)`,
+                  bC.cx,
+                  bC.cy + 0.5
+                );
+
+                const clX = zX + buyW + 8;
+                newHitRegions.push({
+                  id: "kot-mob-close",
+                  shape: "rect",
+                  x: clX,
+                  y: actY,
+                  width: closeW,
+                  height: zBtnH,
+                  cursor: "pointer",
+                  data: { type: "mobile-close-inspect" },
+                });
+                const cC = drawKotComicButton2D(ctx, clX, actY, closeW, zBtnH, {
+                  radius: 10,
+                  fill: "#334155",
+                  border: "#140b18",
+                  shadow: "#090d1c",
+                  hovered: hoveredIdRef.current === "kot-mob-close",
+                });
+                ctx.fillStyle = "#f8fafc";
+                ctx.font = `900 11.5px ${fonts.sans}`;
+                ctx.fillText("Đóng", cC.cx, cC.cy + 0.5);
+              } else if (mobInsp.kind === "keep" && keepTotal > 1) {
+                const navW = 46;
+                const closeW = zW - navW * 2 - 16;
+                newHitRegions.push({
+                  id: "kot-mob-keep-prev",
+                  shape: "rect",
+                  x: zX,
+                  y: actY,
+                  width: navW,
+                  height: zBtnH,
+                  cursor: "pointer",
+                  data: { type: "mobile-keep-step", delta: -1 },
+                });
+                const pC = drawKotComicButton2D(ctx, zX, actY, navW, zBtnH, {
+                  radius: 10,
+                  fill: "#1e293b",
+                  border: "#facc15",
+                  shadow: "#090d1c",
+                  hovered: hoveredIdRef.current === "kot-mob-keep-prev",
+                });
+                ctx.fillStyle = "#fde047";
+                ctx.font = `900 14px ${fonts.sans}`;
+                ctx.fillText("◀", pC.cx, pC.cy + 0.5);
+
+                const clX = zX + navW + 8;
+                newHitRegions.push({
+                  id: "kot-mob-close",
+                  shape: "rect",
+                  x: clX,
+                  y: actY,
+                  width: closeW,
+                  height: zBtnH,
+                  cursor: "pointer",
+                  data: { type: "mobile-close-inspect" },
+                });
+                const cC = drawKotComicButton2D(ctx, clX, actY, closeW, zBtnH, {
+                  radius: 10,
+                  fill: "#334155",
+                  border: "#140b18",
+                  shadow: "#090d1c",
+                  hovered: hoveredIdRef.current === "kot-mob-close",
+                });
+                ctx.fillStyle = "#f8fafc";
+                ctx.font = `900 12px ${fonts.sans}`;
+                ctx.fillText("Đóng ✕", cC.cx, cC.cy + 0.5);
+
+                const nxX = clX + closeW + 8;
+                newHitRegions.push({
+                  id: "kot-mob-keep-next",
+                  shape: "rect",
+                  x: nxX,
+                  y: actY,
+                  width: navW,
+                  height: zBtnH,
+                  cursor: "pointer",
+                  data: { type: "mobile-keep-step", delta: 1 },
+                });
+                const nC = drawKotComicButton2D(ctx, nxX, actY, navW, zBtnH, {
+                  radius: 10,
+                  fill: "#1e293b",
+                  border: "#facc15",
+                  shadow: "#090d1c",
+                  hovered: hoveredIdRef.current === "kot-mob-keep-next",
+                });
+                ctx.fillStyle = "#fde047";
+                ctx.font = `900 14px ${fonts.sans}`;
+                ctx.fillText("▶", nC.cx, nC.cy + 0.5);
+              } else {
+                newHitRegions.push({
+                  id: "kot-mob-close",
+                  shape: "rect",
+                  x: zX,
+                  y: actY,
+                  width: zW,
+                  height: zBtnH,
+                  cursor: "pointer",
+                  data: { type: "mobile-close-inspect" },
+                });
+                const cC = drawKotComicButton2D(ctx, zX, actY, zW, zBtnH, {
+                  radius: 10,
+                  fill: "#334155",
+                  border: "#140b18",
+                  shadow: "#090d1c",
+                  hovered: hoveredIdRef.current === "kot-mob-close",
+                });
+                ctx.fillStyle = "#f8fafc";
+                ctx.font = `900 12px ${fonts.sans}`;
+                ctx.fillText("Đóng ✕", cC.cx, cC.cy + 0.5);
+              }
+
+              ctx.restore();
             }
           }
         }
@@ -1899,8 +2437,27 @@ export function KingOfTokyoDuelCanvas({
       fireKotSakugaClick("resolve", canvasRef.current, hitCx, hitCy, hitW, hitH);
       dispatch({ type: "RESOLVE_DICE" });
     } else if (data.type === "buy-card") {
+      mobileInspectRef.current = null;
       fireKotSakugaClick("buy-card", canvasRef.current, hitCx, hitCy, hitW, hitH);
       dispatch({ type: "BUY_CARD", cardId: data.cardId });
+    } else if (data.type === "mobile-inspect-market") {
+      mobileInspectRef.current = { kind: "market", cardId: String(data.cardId) };
+    } else if (data.type === "mobile-inspect-keep") {
+      mobileInspectRef.current = {
+        kind: "keep",
+        seatNo: Number(data.seatNo),
+        index: 0,
+      };
+    } else if (data.type === "mobile-keep-step") {
+      const cur = mobileInspectRef.current;
+      if (cur && cur.kind === "keep") {
+        mobileInspectRef.current = {
+          ...cur,
+          index: cur.index + Number(data.delta || 1),
+        };
+      }
+    } else if (data.type === "mobile-close-inspect") {
+      mobileInspectRef.current = null;
     } else if (data.type === "place-buzz") {
       dispatch({
         type: "PLACE_BUZZ",

@@ -204,6 +204,23 @@ function playIkBombSfx(
   }
 }
 
+export interface IkTourRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface IkTourAnchors {
+  width: number;
+  height: number;
+  opponents: IkTourRect;
+  drawPile: IkTourRect;
+  discardPile: IkTourRect;
+  handDock: IkTourRect;
+  actionBarZone: IkTourRect;
+}
+
 export interface ImplodingKittensCanvasProps {
   mode: "lobby" | "match";
   lobbySeats: LobbySeatItem[];
@@ -212,6 +229,7 @@ export interface ImplodingKittensCanvasProps {
   selectedCardIds: string[];
   selectedTargetSeatNo: number | null;
   soundEnabled?: boolean;
+  tourAnchorsRef?: React.MutableRefObject<IkTourAnchors | null>;
   onToggleCard: (cardId: string) => void;
   onSelectTargetSeat: (seatNo: number) => void;
   onDispatchCommand: (cmd: IkCommand) => void;
@@ -225,6 +243,7 @@ export function ImplodingKittensCanvas({
   selectedCardIds,
   selectedTargetSeatNo,
   soundEnabled = true,
+  tourAnchorsRef,
   onToggleCard,
   onSelectTargetSeat,
   onDispatchCommand,
@@ -1141,6 +1160,44 @@ export function ImplodingKittensCanvas({
           dockTopY: dockY,
           oppBottomY: oppBottom,
         };
+        if (tourAnchorsRef) {
+          const actionH = Math.max(40, Math.min(54, Math.round(height * 0.08)));
+          const actionW = Math.min(width - 20, Math.max(260, Math.round(width * 0.56)));
+          tourAnchorsRef.current = {
+            width,
+            height,
+            opponents: {
+              x: 10,
+              y: 6,
+              w: Math.max(120, width - 20),
+              h: Math.max(54, oppBottom - 2),
+            },
+            drawPile: {
+              x: Math.max(4, drawX - 10),
+              y: Math.max(4, drawY - 12),
+              w: pileW + 20,
+              h: pileH + 34,
+            },
+            discardPile: {
+              x: Math.max(4, discardX - 10),
+              y: Math.max(4, discardY - 12),
+              w: pileW + 20,
+              h: pileH + 34,
+            },
+            handDock: {
+              x: 8,
+              y: Math.max(0, dockY - 4),
+              w: Math.max(120, width - 16),
+              h: Math.max(80, height - dockY),
+            },
+            actionBarZone: {
+              x: Math.round((width - actionW) / 2),
+              y: Math.max(oppBottom + 6, dockY - actionH - 10),
+              w: actionW,
+              h: actionH,
+            },
+          };
+        }
 
         // Keep the Favor begging cat paw visible throughout NopeWindow(favor) & FavorGiveStep!
         const activeFavorActorSeatNo =

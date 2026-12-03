@@ -592,4 +592,41 @@ describe("UNO Cartridge (Official Mattel + Default 7–0 Rule)", () => {
     expect(res.state.hands[2].map((c) => c.id)).toEqual(["p9"]);
     expect(res.state.lastAnim?.kind).toBe("SWAP_HANDS");
   });
+
+  it("15. Preserves strictly monotonic animSeq across START_NEXT_ROUND so Round 2 animations never get dropped", () => {
+    const round1Over = makePinnedState({
+      config: { ...unoCartridge.defaultConfig(2), targetScore: 500 },
+      seats: SEATS_2.map((x) => ({ ...x, connected: true, score: 45, saidUno: false })),
+      roundNo: 1,
+      phase: "round_over",
+      animSeq: 42,
+      roundWinnerSeatNo: 1,
+      hands: { 1: [], 2: [{ id: "r5", color: "red", value: "5" }] },
+    });
+
+    const round2 = unoCartridge.reduce({
+      state: round1Over,
+      command: { type: "START_NEXT_ROUND" },
+      actorSeatNo: 1,
+      nowMs: 5000,
+    });
+    expect(round2.state.roundNo).toBe(2);
+    expect(round2.state.animSeq).toBe(42);
+
+    // Take an action in Round 2 (either choose opening color or draw a card)
+    const cmd =
+      round2.state.phase === "awaiting_opening_color"
+        ? ({ type: "CHOOSE_OPENING_COLOR", color: "red" } as const)
+        : ({ type: "DRAW_CARD" } as const);
+    const afterMove = unoCartridge.reduce({
+      state: round2.state,
+      command: cmd,
+      actorSeatNo: round2.state.activeSeatNo,
+      nowMs: 5500,
+    });
+
+    expect(afterMove.state.animSeq).toBeGreaterThan(42);
+    expect(afterMove.state.lastAnim?.id).toBeGreaterThan(42);
+    expect(afterMove.state.recentAnims?.every((a) => a.id > 42)).toBe(true);
+  });
 });

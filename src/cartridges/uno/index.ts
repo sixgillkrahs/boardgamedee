@@ -709,7 +709,8 @@ function setupRound(
   dealerSeatNo: number,
   rngSeed: number,
   nowMs: number,
-  rngOverride?: () => number
+  rngOverride?: () => number,
+  initialAnimSeq = 0
 ): CartridgeTransitionResult<UnoState> {
   let seed = rngSeed || 1337;
   const rng =
@@ -786,7 +787,7 @@ function setupRound(
     roundPointsAwarded: 0,
     matchWinnerSeatNo: null,
     winReasonVi: null,
-    animSeq: 0,
+    animSeq: initialAnimSeq,
     lastAnim: null,
     recentAnims: [],
     rngSeed: seed,
@@ -1615,7 +1616,9 @@ export const unoCartridge: GameCartridge<
         state.roundNo + 1,
         nextDealer,
         state.rngSeed + 97,
-        nowMs
+        nowMs,
+        undefined,
+        state.animSeq
       );
     }
 

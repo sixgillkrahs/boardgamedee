@@ -1,11 +1,15 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   getIkCardSpriteBgStyle,
   preloadIkCardAtlases,
 } from "@/canvas/imploding-kittens-art";
-import { ImplodingKittensCanvas } from "@/components/imploding-kittens-canvas";
+import {
+  ImplodingKittensCanvas,
+  type IkTourAnchors,
+} from "@/components/imploding-kittens-canvas";
+import { ImplodingKittensTourOverlay } from "@/components/rooms/imploding-kittens-tour";
 import {
   getDefaultExplodingKittenCount,
   IK_ATTACK_CARD_TYPES,
@@ -109,6 +113,9 @@ export function ImplodingKittensRoom({
   const [focusedPreviewType, setFocusedPreviewType] =
     useState<IkCardType | null>(null);
   const [nopeNowMs, setNopeNowMs] = useState<number>(() => Date.now());
+  const [tourOpen, setTourOpen] = useState<boolean>(false);
+  const roomContainerRef = useRef<HTMLDivElement | null>(null);
+  const tourAnchorsRef = useRef<IkTourAnchors | null>(null);
 
   useEffect(() => {
     if (ikView?.step !== "NopeWindowStep") return;
@@ -379,7 +386,7 @@ export function ImplodingKittensRoom({
         isExpanded ? "p-0" : "p-0.5 sm:p-1.5"
       }`}
     >
-      <div className="flex-1 min-h-0 h-full relative w-full">
+      <div ref={roomContainerRef} className="flex-1 min-h-0 h-full relative w-full">
         <ImplodingKittensCanvas
           mode={isLobby ? "lobby" : "match"}
           lobbySeats={snapshot?.seats ?? []}
@@ -388,12 +395,26 @@ export function ImplodingKittensRoom({
           selectedCardIds={selectedCardIds}
           selectedTargetSeatNo={selectedTargetSeatNo}
           soundEnabled={soundEnabled}
+          tourAnchorsRef={tourAnchorsRef}
           onToggleCard={handleToggleCard}
           onSelectTargetSeat={setSelectedTargetSeatNo}
           onDispatchCommand={(cmd) =>
             void sendRoomAction({ type: "MATCH_COMMAND", command: cmd })
           }
         />
+
+        {/* Compact In-Match Guided Tour Launcher Pill */}
+        {!isLobby && ikView && (
+          <button
+            type="button"
+            onClick={() => setTourOpen(true)}
+            className="absolute left-2 top-[calc(var(--ik-opp-bottom,90px)+6px)] z-20 inline-flex items-center gap-1 rounded-full border border-amber-400/70 bg-slate-950/88 hover:bg-amber-500/20 px-2.5 py-1 text-[10.5px] sm:text-xs font-extrabold text-amber-200 shadow-lg backdrop-blur-sm transition cursor-pointer"
+            title="Mở Tour Hướng Dẫn Chơi Mèo Nổ"
+          >
+            <span>🎓</span>
+            <span>Hướng dẫn</span>
+          </button>
+        )}
 
         {/* 1. LOBBY FLOATING OVERLAY WITH EXPANSION PACK TOGGLES */}
         {(isLobby || !ikView) && snapshot && (
@@ -410,10 +431,21 @@ export function ImplodingKittensRoom({
                     khi bắt đầu!
                   </p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setTourOpen(true)}
+                  className="shrink-0 inline-flex items-center gap-1 rounded-full border border-amber-400/75 bg-amber-500/15 hover:bg-amber-500/25 px-2.5 py-1 text-[10.5px] sm:text-xs font-extrabold text-amber-200 shadow cursor-pointer transition"
+                >
+                  <span>🎓</span>
+                  <span>Hướng dẫn chơi</span>
+                </button>
               </div>
 
               {/* 6 Expansion Toggles right in Lobby */}
-              <div className="grid grid-cols-2 [@media(min-width:540px)]:grid-cols-3 gap-1.5">
+              <div
+                data-tour="ik-lobby-expansions"
+                className="grid grid-cols-2 [@media(min-width:540px)]:grid-cols-3 gap-1.5"
+              >
                 {IK_EXPANSION_IDS.map((expId) => {
                   const meta = IK_EXPANSION_META[expId];
                   const enabled = expansionsConfig[expId];
@@ -451,7 +483,10 @@ export function ImplodingKittensRoom({
               </div>
 
               {/* Host Customizable Exploding Kittens Bomb Count */}
-              <div className="rounded-xl border border-rose-500/35 bg-rose-950/20 px-2.5 py-2 flex flex-wrap items-center justify-between gap-2">
+              <div
+                data-tour="ik-lobby-bombs"
+                className="rounded-xl border border-rose-500/35 bg-rose-950/20 px-2.5 py-2 flex flex-wrap items-center justify-between gap-2"
+              >
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-rose-200">
                     <span>💣 Số Lá Mèo Nổ</span>
@@ -520,7 +555,10 @@ export function ImplodingKittensRoom({
               </div>
 
               {/* Seated Players Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              <div
+                data-tour="ik-lobby-players"
+                className="grid grid-cols-2 sm:grid-cols-3 gap-1.5"
+              >
                 {snapshot.seats.map((seat) => {
                   const isRoomHost = seat.actorId === snapshot.room.hostActorId;
                   const canRemove = snapshot.isHost && !isRoomHost;
@@ -553,7 +591,10 @@ export function ImplodingKittensRoom({
                 })}
               </div>
 
-              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <div
+                data-tour="ik-lobby-start"
+                className="flex flex-wrap items-center justify-end gap-2 pt-1"
+              >
                 {snapshot.isHost ? (
                   <>
                     {snapshot.seats.length < 6 && (
@@ -899,6 +940,7 @@ export function ImplodingKittensRoom({
 
         {/* 3. PRIVATE VISION BANNER (See the Future / Clairvoyance / Share the Future) — Full Cards + Vietnamese Functions */}
         {!isLobby &&
+          !tourOpen &&
           ikView?.myPrivateVision &&
           visionKey !== dismissedVisionKey && (
             <div className="absolute inset-0 z-30 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
@@ -2047,6 +2089,14 @@ export function ImplodingKittensRoom({
             </div>
           </div>
         )}
+        {/* INTERACTIVE SPOTLIGHT GUIDED TOUR OVERLAY */}
+        <ImplodingKittensTourOverlay
+          open={tourOpen}
+          mode={isLobby || !ikView ? "lobby" : "match"}
+          containerRef={roomContainerRef}
+          canvasAnchorsRef={tourAnchorsRef}
+          onClose={() => setTourOpen(false)}
+        />
       </div>
     </main>
   );

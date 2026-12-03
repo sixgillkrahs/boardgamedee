@@ -165,6 +165,7 @@ export function UnoRoom({
       <div className="flex-1 min-h-0 h-full relative w-full rounded-xl sm:rounded-2xl overflow-hidden border-[2px] border-[#2A253D] bg-[#12101A]">
         <UnoCanvas
           mode={isLobby ? "lobby" : "match"}
+          matchId={snapshot?.room.activeMatchId ?? null}
           lobbyMode={cfg.mode ?? "classic"}
           lobbySeats={snapshot?.seats ?? []}
           viewerSeatNo={snapshot?.viewerSeatNo ?? null}

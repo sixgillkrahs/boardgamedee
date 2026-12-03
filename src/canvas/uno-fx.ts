@@ -346,6 +346,17 @@ export class UnoFxEngine {
     canvasEl: HTMLCanvasElement | null,
     soundEnabled: boolean
   ) {
+    // Recover cleanly if the browser clock ever jumped backwards or stalled while backgrounded
+    if (this.nextDequeueMs - nowMs > 6000) {
+      this.nextDequeueMs = nowMs;
+    }
+    if (this.activeAnimEndMs - nowMs > 6000) {
+      this.activeAnimEndMs = nowMs;
+    }
+    if (this.holdDiscardUntilMs - nowMs > 6000) {
+      this.holdDiscardUntilMs = nowMs;
+    }
+
     if (this.queue.length === 0) {
       if (this.activeAnim && nowMs >= this.activeAnimEndMs) {
         this.activeAnim = null;
@@ -362,7 +373,11 @@ export class UnoFxEngine {
     this.nextDequeueMs = nowMs + stepDur;
 
     this.triggerAnim(next, anchors, nowMs, soundEnabled);
-    fireUnoSakugaAnim(next, anchors, canvasEl);
+    try {
+      fireUnoSakugaAnim(next, anchors, canvasEl);
+    } catch {
+      // Never allow an overlay VFX error to stall the UNO animation queue
+    }
   }
 
   /**
@@ -436,8 +451,9 @@ export class UnoFxEngine {
     const discardCy = anchors.discardPile.y + anchors.discardPile.h * 0.5;
     const cw = anchors.discardPile.w;
     const ch = anchors.discardPile.h;
-    const accentHex = anim.color ? UNO_COLOR_HEX[anim.color].light : "#F8E334";
-    const mainHex = anim.color ? UNO_COLOR_HEX[anim.color].main : "#ECD407";
+    const colorEntry = anim.color ? UNO_COLOR_HEX[anim.color] : undefined;
+    const accentHex = colorEntry?.light ?? "#F8E334";
+    const mainHex = colorEntry?.main ?? "#ECD407";
     const stampY = Math.max(
       anchors.center.y - ch * 0.68 - 22,
       anchors.center.y - 84
@@ -1336,7 +1352,7 @@ export function fireUnoSakugaAnim(
       : anchors.center;
   const actor = toPage(canvasEl, actorLocal.x, actorLocal.y);
   const target = toPage(canvasEl, targetLocal.x, targetLocal.y);
-  const colorHex = anim.color ? UNO_COLOR_HEX[anim.color].light : "#F8E334";
+  const colorHex = (anim.color ? UNO_COLOR_HEX[anim.color]?.light : undefined) ?? "#F8E334";
 
   switch (anim.kind) {
     case "ROTATE_HANDS":

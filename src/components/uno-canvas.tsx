@@ -29,6 +29,7 @@ import type { LobbySeatItem } from "@/components/werewolf-canvas";
 
 export interface UnoCanvasProps {
   mode: "lobby" | "match";
+  matchId?: string | null;
   lobbyMode?: UnoMode;
   lobbySeats: LobbySeatItem[];
   viewerSeatNo: number | null;
@@ -77,6 +78,7 @@ const VALUE_ORDER: Record<string, number> = {
 
 export function UnoCanvas({
   mode,
+  matchId = null,
   lobbyMode = "classic",
   lobbySeats,
   viewerSeatNo,
@@ -91,6 +93,8 @@ export function UnoCanvas({
   const hoveredIdRef = useRef<string | null>(null);
   const fxRef = useRef<UnoFxEngine>(new UnoFxEngine());
   const lastAnimIdRef = useRef<number>(0);
+  const lastMatchIdRef = useRef<string | null>(null);
+  const lastRoundNoRef = useRef<number>(0);
   const seenMatchMountRef = useRef<boolean>(false);
   const orbitPhaseRef = useRef<number>(0);
   const lastFrameMsRef = useRef<number>(0);
@@ -134,6 +138,8 @@ export function UnoCanvas({
     if (mode !== "match" || !playerView) {
       seenMatchMountRef.current = false;
       lastAnimIdRef.current = 0;
+      lastMatchIdRef.current = null;
+      lastRoundNoRef.current = 0;
       fxRef.current.clear();
       if (lastBusyRef.current) {
         lastBusyRef.current = false;
@@ -148,11 +154,27 @@ export function UnoCanvas({
         : playerView.lastAnim
           ? [playerView.lastAnim]
           : [];
+    const latestId = anims.length > 0 ? anims[anims.length - 1].id : 0;
+
+    // Detect brand-new match started directly from match_over (mode stays "match"!)
+    const matchChanged =
+      seenMatchMountRef.current &&
+      matchId !== null &&
+      lastMatchIdRef.current !== null &&
+      matchId !== lastMatchIdRef.current;
+
+    // Detect new round inside the same multi-round match
+    const roundChanged =
+      seenMatchMountRef.current &&
+      lastRoundNoRef.current > 0 &&
+      playerView.roundNo !== lastRoundNoRef.current;
+
+    lastMatchIdRef.current = matchId;
+    lastRoundNoRef.current = playerView.roundNo;
 
     if (!seenMatchMountRef.current) {
       seenMatchMountRef.current = true;
       if (anims.length > 0) {
-        const latestId = anims[anims.length - 1].id;
         // If joining/reloading mid-game, don't replay stale history; on fresh match start, play the opening turns smoothly!
         if (playerView.turnNo > 6) {
           lastAnimIdRef.current = latestId;
@@ -169,6 +191,23 @@ export function UnoCanvas({
       return;
     }
 
+    // Resync sequence cleanly if a new match began OR if animSeq ever reset below lastAnimIdRef
+    if (matchChanged || (latestId > 0 && latestId < lastAnimIdRef.current)) {
+      lastAnimIdRef.current = 0;
+      fxRef.current.clear();
+      if (lastBusyRef.current) {
+        lastBusyRef.current = false;
+        onAnimQueueBusyChange?.(false);
+      }
+    } else if (roundChanged) {
+      // Clear leftover visual cards / discard-hold from previous round before playing the new round's anims
+      fxRef.current.clear();
+      if (lastBusyRef.current) {
+        lastBusyRef.current = false;
+        onAnimQueueBusyChange?.(false);
+      }
+    }
+
     const newAnims = anims.filter((a) => a.id > lastAnimIdRef.current);
     if (newAnims.length > 0) {
       lastAnimIdRef.current = newAnims[newAnims.length - 1].id;
@@ -180,6 +219,7 @@ export function UnoCanvas({
     }
   }, [
     mode,
+    matchId,
     lobbyMode,
     lobbySeats,
     viewerSeatNo,
@@ -197,6 +237,7 @@ export function UnoCanvas({
     if (!ctx) return;
 
     let rafId = 0;
+    let alive = true;
 
     const resize = () => {
       const parent = canvas.parentElement;
@@ -332,6 +373,7 @@ export function UnoCanvas({
     };
 
     const renderFrame = (now: number) => {
+      if (!alive) return;
       const dpr = Math.min(2.5, window.devicePixelRatio || 1);
       const width = canvas.width / dpr;
       const height = canvas.height / dpr;
@@ -343,6 +385,7 @@ export function UnoCanvas({
       } = stateRef.current;
 
       ctx.save();
+      try {
       ctx.scale(dpr, dpr);
 
       const shake = fxRef.current.getShakeOffset(now);
@@ -369,8 +412,10 @@ export function UnoCanvas({
         fxRef.current.setBackVariant(backVariant);
         const flipScaleX = fxRef.current.getFlipCardScaleX(now);
 
-        const activeHex = UNO_COLOR_HEX[pv.activeColor].main;
-        const activeLight = UNO_COLOR_HEX[pv.activeColor].light;
+        const activeColorEntry =
+          UNO_COLOR_HEX[pv.activeColor] ?? UNO_COLOR_HEX.yellow;
+        const activeHex = activeColorEntry.main;
+        const activeLight = activeColorEntry.light;
 
         // Deep charcoal felt (Light Side) or neon obsidian-indigo (Dark Side!)
         ctx.fillStyle = isDarkSide ? "#090614" : "#12101A";
@@ -1012,12 +1057,19 @@ export function UnoCanvas({
       }
 
       hitRegionsRef.current = newHitRegions;
-      ctx.restore();
-      rafId = requestAnimationFrame(renderFrame);
+      } catch {
+        // Guard against any transient render error so the 60fps animation loop never stalls
+      } finally {
+        ctx.restore();
+        if (alive) {
+          rafId = requestAnimationFrame(renderFrame);
+        }
+      }
     };
 
     rafId = requestAnimationFrame(renderFrame);
     return () => {
+      alive = false;
       cancelAnimationFrame(rafId);
       observer.disconnect();
     };

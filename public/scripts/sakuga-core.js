@@ -56,7 +56,7 @@ function tick(dt) {
     g = L.g; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, L.c.width / dpr, L.c.height / dpr);
     g.translate(-ox, -oy); g.lineJoin = g.lineCap = 'round';
     L.live = L.live.filter((p) => !p.dead && (p.t += dt) < p.life);
-    for (const p of L.live) { g.save(); p.draw(p.t / p.life, p.t, dt); g.restore(); }
+    for (const p of L.live) { g.save(); try { p.draw(p.t / p.life, p.t, dt); } catch {} g.restore(); }
     L.dirty = L.live.length > 0;
   }
 }
@@ -69,14 +69,18 @@ const later = (ms, f) => { timers.push({ at: now + ms / 1000, f }); start(); };
 function advance(dt) {
   now += dt;
   const due = timers.filter((q) => q.at <= now).sort((a, b) => a.at - b.at); if (due.length) for (const q of due) timers.splice(timers.indexOf(q), 1);
-  for (const q of due) q.f();
-  for (const f of frames) f(dt);
+  for (const q of due) { try { q.f(); } catch {} }
+  for (const f of frames) { try { f(dt); } catch {} }
   tick(dt);
 }
 function loop(ms) {
   if (!running) return;
-  const dt = clamp((ms - last) / 1000, 0, 0.034); last = ms;   // a frame's timestamp can be earlier than the moment the loop started
-  if (!api.paused) advance(dt);
+  try {
+    const dt = clamp((ms - last) / 1000, 0, 0.034); last = ms;   // a frame's timestamp can be earlier than the moment the loop started
+    if (!api.paused) advance(dt);
+  } catch {
+    // Keep the shared VFX clock alive even if a transient callback throws
+  }
   if (!frames.size && !timers.length && layers.every((L) => !L.live.length && !L.dirty)) { running = false; return; }
   requestAnimationFrame(loop);
 }

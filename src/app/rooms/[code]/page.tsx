@@ -103,9 +103,19 @@ import {
   TicketToRideRoom,
   TicketToRideRulesContent,
 } from "@/components/rooms/ticket-to-ride-room";
+import {
+  SushiGoConfigContent,
+  SushiGoRoom,
+  SushiGoRulesContent,
+} from "@/components/rooms/sushi-go-room";
 import type { GameRoomModuleProps } from "@/components/rooms/types";
 
 const RULES_MODAL_META: Record<string, { title: string; subtitle: string }> = {
+  "sushi-go": {
+    title: "Luật Chơi Sushi Go! (Băng Chuyền Sushi • 2–5 Người)",
+    subtitle:
+      "108 Lá Chính Thức • Chọn & Chuyền Đồng Thời • 3 Ván Đại Tiệc • Wasabi ×3, Đũa Thần & Bánh Pudding",
+  },
   "ticket-to-ride": {
     title: "Luật Chơi Ticket to Ride (Chuyến Tàu Huyền Thoại • 2–5 Người)",
     subtitle:
@@ -556,7 +566,8 @@ function RoomPageContent({
     cartridgeId === "jaipur" ||
     cartridgeId === "uno" ||
     cartridgeId === "azul" ||
-    cartridgeId === "ticket-to-ride";
+    cartridgeId === "ticket-to-ride" ||
+    cartridgeId === "sushi-go";
 
   return (
     <div
@@ -791,6 +802,8 @@ function RoomPageContent({
       {/* Active Game Room Module (mounts once all assets are preloaded) */}
       {!assetLoader.ready ? (
         <div className="flex-1 min-h-0 bg-slate-950" />
+      ) : cartridgeId === "sushi-go" ? (
+        <SushiGoRoom {...roomProps} />
       ) : cartridgeId === "ticket-to-ride" ? (
         <TicketToRideRoom {...roomProps} />
       ) : cartridgeId === "azul" ? (
@@ -880,7 +893,14 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {cartridgeId === "ticket-to-ride" ? (
+              {cartridgeId === "sushi-go" ? (
+                <SushiGoConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
+              ) : cartridgeId === "ticket-to-ride" ? (
                 <TicketToRideConfigContent
                   snapshot={snapshot}
                   isLobby={isLobby}
@@ -1043,7 +1063,9 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              {cartridgeId === "ticket-to-ride" ? (
+              {cartridgeId === "sushi-go" ? (
+                <SushiGoRulesContent />
+              ) : cartridgeId === "ticket-to-ride" ? (
                 <TicketToRideRulesContent />
               ) : cartridgeId === "azul" ? (
                 <AzulRulesContent />
