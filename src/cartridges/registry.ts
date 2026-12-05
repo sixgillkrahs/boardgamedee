@@ -22,6 +22,7 @@ import { sushiGoCartridge } from "@/cartridges/sushi-go";
 import { kingOfTokyoCartridge } from "@/cartridges/king-of-tokyo";
 import { citadelsDuelCartridge } from "@/cartridges/citadels-duel";
 import { catanCartridge } from "@/cartridges/catan";
+import { zucZacCartridge } from "@/cartridges/zuc-zac";
 
 export type CatalogCategory =
   | "duel"
@@ -71,6 +72,7 @@ const CARTRIDGES = new Map<string, GameCartridge<any, any, any, any>>([
   [kingOfTokyoCartridge.cartridgeId, kingOfTokyoCartridge],
   [citadelsDuelCartridge.cartridgeId, citadelsDuelCartridge],
   [catanCartridge.cartridgeId, catanCartridge],
+  [zucZacCartridge.cartridgeId, zucZacCartridge],
 ]);
 
 export function getCartridge(
@@ -409,6 +411,20 @@ export function listCartridges(): CatalogEntry[] {
       badgeVi: "Mới • Việt Hóa 100% • 2–4P",
       accentColor: "#f59e0b",
       coverImage: "/covers/catan-cover.webp?v=3",
+    },
+    {
+      cartridgeId: zucZacCartridge.cartridgeId,
+      title: zucZacCartridge.title,
+      genreVi: "Tiệc tùng thuần Việt • 5 Xúc Xắc & 38 Lá Bài Mục Tiêu",
+      categories: ["party", "card"],
+      subtitle: zucZacCartridge.subtitle,
+      description: zucZacCartridge.description,
+      minSeats: zucZacCartridge.minSeats,
+      maxSeats: zucZacCartridge.maxSeats,
+      available: true,
+      badgeVi: "Mới • 1–6P • 4 Chế Độ",
+      accentColor: "#f59e0b",
+      coverImage: "/covers/zuc-zac-cover.webp?v=2",
     },
   ];
   return entries.filter((entry) => !entry.hidden);

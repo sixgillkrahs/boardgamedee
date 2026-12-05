@@ -467,9 +467,12 @@ export async function addBotSeat(input: { code: string; hostActorId: string }) {
   return allocateNextSeat(room, botActor, true);
 }
 
-export async function leaveRoom(input: { code: string; actorId: string }) {
+export async function leaveRoom(input: {
+  code: string;
+  actorId: string;
+}): Promise<{ roomDeleted: boolean }> {
   const room = await findRoomByCode(input.code);
-  if (!room) return;
+  if (!room) return { roomDeleted: true };
 
   if (room.status !== "lobby") {
     await db
@@ -477,7 +480,7 @@ export async function leaveRoom(input: { code: string; actorId: string }) {
       .set({ connected: false, lastSeenAt: new Date() })
       .where(and(eq(seats.roomId, room.id), eq(seats.actorId, input.actorId)));
     publishRoomUpdate(room.code);
-    return;
+    return { roomDeleted: false };
   }
 
   await db
@@ -495,7 +498,7 @@ export async function leaveRoom(input: { code: string; actorId: string }) {
   if (remainingHumans.length === 0) {
     await db.delete(rooms).where(eq(rooms.id, room.id));
     publishRoomUpdate(room.code);
-    return;
+    return { roomDeleted: true };
   }
 
   for (let idx = 0; idx < remaining.length; idx++) {
@@ -528,6 +531,7 @@ export async function leaveRoom(input: { code: string; actorId: string }) {
 
   await db.update(rooms).set(updatedFields).where(eq(rooms.id, room.id));
   publishRoomUpdate(room.code);
+  return { roomDeleted: false };
 }
 
 export async function removeSeatFromRoom(input: {

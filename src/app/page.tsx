@@ -146,8 +146,11 @@ export default function HomePage() {
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [showFloatingJoin, setShowFloatingJoin] = useState(false);
+  const [headerHeight, setHeaderHeight] = useState(68);
 
-  const codeInputRef = useRef<HTMLInputElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const joinPanelRef = useRef<HTMLElement | null>(null);
 
   // Google OAuth setup guide modal (shown only when .env doesn't have GOOGLE_CLIENT_ID/SECRET yet)
   const [showGoogleSetupModal, setShowGoogleSetupModal] = useState(false);
@@ -216,6 +219,46 @@ export default function HomePage() {
         nextSearch ? `${window.location.pathname}?${nextSearch}` : window.location.pathname
       );
     }
+  }, []);
+
+  useEffect(() => {
+    let rafId = 0;
+
+    const updateFloatingState = () => {
+      rafId = 0;
+      const headerEl = headerRef.current;
+      const panelEl = joinPanelRef.current;
+      const measuredHeader = headerEl
+        ? Math.ceil(headerEl.getBoundingClientRect().height)
+        : 68;
+      setHeaderHeight((prev) =>
+        prev === measuredHeader ? prev : measuredHeader
+      );
+
+      if (!panelEl) {
+        setShowFloatingJoin(false);
+        return;
+      }
+      const panelRect = panelEl.getBoundingClientRect();
+      const scrolledPast = panelRect.bottom <= measuredHeader + 4;
+      setShowFloatingJoin((prev) =>
+        prev === scrolledPast ? prev : scrolledPast
+      );
+    };
+
+    const scheduleUpdate = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(updateFloatingState);
+    };
+
+    updateFloatingState();
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", scheduleUpdate);
+    };
   }, []);
 
   const handleSaveGuestName = async (e: React.FormEvent) => {
@@ -342,10 +385,13 @@ export default function HomePage() {
     }
   };
 
-  const handleRoomCodeChange = (nextRaw: string) => {
+  const handleRoomCodeChange = (
+    nextRaw: string,
+    inputEl: HTMLInputElement | null
+  ) => {
     const next = nextRaw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
     if (next.length === 6 && roomCode.length < 6) {
-      fireSakugaCodeReady(codeInputRef.current);
+      fireSakugaCodeReady(inputEl);
     }
     setRoomCode(next);
   };
@@ -361,10 +407,13 @@ export default function HomePage() {
       }}
     >
       {/* Top Sakuga Ink-and-Paper Navbar */}
-      <header className="sticky top-0 z-20 border-b-[3px] border-[#1d1a4a] bg-white">
-        <div className="max-w-6xl mx-auto px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <header
+        ref={headerRef}
+        className="sticky top-0 z-30 border-b-[3px] border-[#1d1a4a] bg-white"
+      >
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2.5 sm:py-3 [@media(max-height:500px)]:py-1.5 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-10 w-10 items-center justify-center overflow-hidden rounded-xl border-[2.6px] border-[#1d1a4a] bg-[#1e1854] shadow-[3px_3px_0_#1d1a4a]">
+            <span className="inline-flex h-9 w-9 sm:h-10 sm:w-10 [@media(max-height:500px)]:h-8 [@media(max-height:500px)]:w-8 items-center justify-center overflow-hidden rounded-xl border-[2.6px] border-[#1d1a4a] bg-[#1e1854] shadow-[3px_3px_0_#1d1a4a] shrink-0">
               <img
                 src="/icons/icon-192.png?v=2"
                 alt="BoardGameDee"
@@ -372,10 +421,10 @@ export default function HomePage() {
               />
             </span>
             <div>
-              <h1 className="text-base sm:text-lg font-black tracking-wide text-[#1d1a4a] leading-none">
+              <h1 className="text-base sm:text-lg [@media(max-height:500px)]:text-sm font-black tracking-wide text-[#1d1a4a] leading-none">
                 BoardGameDee
               </h1>
-              <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#5a4fd8]">
+              <span className="block [@media(max-height:500px)]:hidden text-[10px] font-extrabold uppercase tracking-widest text-[#5a4fd8] mt-0.5">
                 Tabletop Arcade • {cartridges.length} Games
               </span>
             </div>
@@ -393,14 +442,14 @@ export default function HomePage() {
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="Tên hiển thị của bạn..."
                 aria-label="Tên hiển thị của bạn"
-                className="w-36 sm:w-44 rounded-xl border-[2.4px] border-[#1d1a4a] bg-[#fbfaff] px-3 py-1.5 text-xs font-bold text-[#1d1a4a] placeholder:text-[#8580b0] focus:border-[#ff5fa8] focus:outline-none"
+                className="w-36 sm:w-44 [@media(max-height:500px)]:w-32 rounded-xl border-[2.4px] border-[#1d1a4a] bg-[#fbfaff] px-3 py-1.5 [@media(max-height:500px)]:py-1 text-xs font-bold text-[#1d1a4a] placeholder:text-[#8580b0] focus:border-[#ff5fa8] focus:outline-none"
               />
               <SakugaButton
                 type="submit"
                 disabled={busy}
                 preset="click"
                 tone="primary"
-                className="px-3 py-1.5 text-xs"
+                className="px-3 py-1.5 [@media(max-height:500px)]:py-1 text-xs"
               >
                 {savedNotice ? "✓ Đã lưu" : "Lưu tên"}
               </SakugaButton>
@@ -429,7 +478,7 @@ export default function HomePage() {
                   onClick={handleLogout}
                   preset="quiet"
                   tone="paper"
-                  className="px-2.5 py-1.5 text-xs"
+                  className="px-2.5 py-1.5 [@media(max-height:500px)]:py-1 text-xs"
                   title="Đăng xuất khỏi tài khoản Google"
                 >
                   Đăng xuất
@@ -441,7 +490,7 @@ export default function HomePage() {
                 onClick={handleGoogleSignInClick}
                 preset="pop"
                 tone="paper"
-                className="px-3 py-1.5 text-xs inline-flex items-center gap-1.5"
+                className="px-3 py-1.5 [@media(max-height:500px)]:py-1 text-xs inline-flex items-center gap-1.5"
               >
                 <GoogleLogoSvg className="h-4 w-4 shrink-0" />
                 <span>{actor ? "Liên kết Google" : "Đăng nhập Google"}</span>
@@ -451,9 +500,138 @@ export default function HomePage() {
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-3 sm:px-4 py-6 sm:py-8 space-y-6 sm:space-y-8">
-        {/* Quick Join Room Panel */}
-        <section className="rounded-[18px] border-[3px] border-[#1d1a4a] bg-white p-4 sm:p-5 shadow-[6px_7px_0_#b8b3ff]">
+      {/* Floating Feedback Toasts (always visible even when scrolled deep in the catalog) */}
+      {(successMsg || errorMsg) && (
+        <div
+          className={`fixed left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-xl space-y-2 pointer-events-none ${
+            showFloatingJoin ? "sm:mt-[60px] [@media(max-height:500px)]:mt-0" : ""
+          }`}
+          style={{ top: headerHeight + 10 }}
+        >
+          {successMsg && (
+            <div className="pointer-events-auto rounded-2xl border-[3px] border-[#1d1a4a] bg-[#dffbe9] px-4 py-2.5 text-xs font-extrabold text-[#1d1a4a] shadow-[5px_5px_0_#22c55e] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-[2px] border-[#1d1a4a] bg-[#22c55e] text-[10px] font-black text-white">
+                  OK
+                </span>
+                <span className="break-words">{successMsg}</span>
+              </div>
+              <SakugaButton
+                type="button"
+                preset="quiet"
+                tone="paper"
+                onClick={() => setSuccessMsg(null)}
+                className="shrink-0 px-2 py-0.5 text-xs"
+                aria-label="Đóng thông báo thành công"
+              >
+                ✕
+              </SakugaButton>
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="pointer-events-auto rounded-2xl border-[3px] border-[#1d1a4a] bg-[#ffe4ef] px-4 py-2.5 text-xs font-extrabold text-[#1d1a4a] shadow-[5px_5px_0_#ff5fa8] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-[2px] border-[#1d1a4a] bg-[#ff5fa8] text-[11px] font-black text-white">
+                  !
+                </span>
+                <span className="break-words">{errorMsg}</span>
+              </div>
+              <SakugaButton
+                type="button"
+                preset="quiet"
+                tone="paper"
+                onClick={() => setErrorMsg(null)}
+                className="shrink-0 px-2 py-0.5 text-xs"
+                aria-label="Đóng thông báo lỗi"
+              >
+                ✕
+              </SakugaButton>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Fixed Join Room Bar — appears smoothly once the original Quick Join section scrolls out of view */}
+      {showFloatingJoin && (
+        <>
+          {/* Desktop & Tablet (>= 640px and height > 500px): compact fixed pill right below header */}
+          <div
+            className="hidden sm:block [@media(max-height:500px)]:hidden fixed left-1/2 -translate-x-1/2 z-30 w-[calc(100%-2rem)] max-w-md"
+            style={{ top: headerHeight + 8 }}
+          >
+            <form
+              onSubmit={handleJoinRoom}
+              className="flex items-center gap-2 rounded-2xl border-[3px] border-[#1d1a4a] bg-white/95 backdrop-blur-sm px-3 py-2 shadow-[5px_6px_0_#b8b3ff]"
+            >
+              <span className="shrink-0 rounded-md border-[2px] border-[#1d1a4a] bg-[#ff5fa8] px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
+                Vào Phòng
+              </span>
+              <input
+                type="text"
+                maxLength={6}
+                value={roomCode}
+                onChange={(e) =>
+                  handleRoomCodeChange(e.target.value, e.currentTarget)
+                }
+                placeholder="VD: WOLF88"
+                aria-label="Mã phòng 6 ký tự (thanh cố định)"
+                className="flex-1 min-w-0 rounded-xl border-[2.4px] border-[#1d1a4a] bg-[#fbfaff] px-3 py-1.5 text-center font-mono text-sm font-black tracking-widest uppercase text-[#1d1a4a] placeholder:text-[#9c96c7] shadow-[2px_3px_0_#d7d3ff] focus:border-[#ff5fa8] focus:outline-none"
+              />
+              <SakugaButton
+                type="submit"
+                disabled={busy}
+                preset="swish"
+                tone="accent"
+                sfxWord="shu"
+                className="shrink-0 px-4 py-1.5 text-xs uppercase tracking-wider"
+              >
+                Tham Gia →
+              </SakugaButton>
+            </form>
+          </div>
+
+          {/* Mobile Portrait (< 640px) & Mobile Landscape (h <= 500px): compact bottom fixed dock */}
+          <div className="sm:hidden [@media(max-height:500px)]:block fixed bottom-0 inset-x-0 [@media(max-height:500px)]:bottom-2 [@media(max-height:500px)]:left-1/2 [@media(max-height:500px)]:right-auto [@media(max-height:500px)]:-translate-x-1/2 [@media(max-height:500px)]:w-[calc(100%-1.5rem)] [@media(max-height:500px)]:max-w-md z-30 border-t-[3px] [@media(max-height:500px)]:border-[3px] [@media(max-height:500px)]:rounded-2xl border-[#1d1a4a] bg-white/95 backdrop-blur-sm px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] [@media(max-height:500px)]:py-1.5 shadow-[0_-4px_0_rgba(29,26,74,0.12)] [@media(max-height:500px)]:shadow-[4px_5px_0_#b8b3ff]">
+            <form
+              onSubmit={handleJoinRoom}
+              className="flex items-center gap-2 max-w-lg mx-auto"
+            >
+              <span className="shrink-0 rounded-md border-[2px] border-[#1d1a4a] bg-[#ff5fa8] px-2 py-1 text-[10px] font-black uppercase tracking-wider text-white">
+                Mã Phòng
+              </span>
+              <input
+                type="text"
+                maxLength={6}
+                value={roomCode}
+                onChange={(e) =>
+                  handleRoomCodeChange(e.target.value, e.currentTarget)
+                }
+                placeholder="VD: WOLF88"
+                aria-label="Mã phòng 6 ký tự (thanh cố định)"
+                className="flex-1 min-w-0 h-10 [@media(max-height:500px)]:h-8 rounded-xl border-[2.4px] border-[#1d1a4a] bg-[#fbfaff] px-2.5 text-center font-mono text-sm font-black tracking-widest uppercase text-[#1d1a4a] placeholder:text-[#9c96c7] placeholder:tracking-normal shadow-[2px_3px_0_#d7d3ff] focus:border-[#ff5fa8] focus:outline-none"
+              />
+              <SakugaButton
+                type="submit"
+                disabled={busy}
+                preset="swish"
+                tone="accent"
+                sfxWord="shu"
+                className="shrink-0 h-10 [@media(max-height:500px)]:h-8 px-3.5 text-xs uppercase tracking-wider"
+              >
+                Vào →
+              </SakugaButton>
+            </form>
+          </div>
+        </>
+      )}
+
+      <main className="max-w-6xl mx-auto px-3 sm:px-4 pt-6 sm:pt-8 [@media(max-height:500px)]:pt-4 pb-24 sm:pb-8 [@media(max-height:500px)]:pb-20 space-y-6 sm:space-y-8">
+        {/* Quick Join Room Panel (original top position) */}
+        <section
+          ref={joinPanelRef}
+          className="rounded-[18px] border-[3px] border-[#1d1a4a] bg-white p-4 sm:p-5 shadow-[6px_7px_0_#b8b3ff]"
+        >
           <form
             onSubmit={handleJoinRoom}
             className="flex flex-col md:flex-row md:items-center justify-between gap-4"
@@ -475,11 +653,12 @@ export default function HomePage() {
 
             <div className="flex items-center gap-2.5 w-full md:w-auto md:min-w-[350px]">
               <input
-                ref={codeInputRef}
                 type="text"
                 maxLength={6}
                 value={roomCode}
-                onChange={(e) => handleRoomCodeChange(e.target.value)}
+                onChange={(e) =>
+                  handleRoomCodeChange(e.target.value, e.currentTarget)
+                }
                 placeholder="VD: WOLF88"
                 aria-label="Mã phòng 6 ký tự"
                 className="flex-1 min-w-0 rounded-[13px] border-[2.6px] border-[#1d1a4a] bg-[#fbfaff] px-3.5 py-2.5 text-center font-mono text-base font-black tracking-widest uppercase text-[#1d1a4a] placeholder:text-[#a29cc8] shadow-[3px_4px_0_#d7d3ff] focus:border-[#ff5fa8] focus:outline-none"
@@ -497,38 +676,6 @@ export default function HomePage() {
             </div>
           </form>
         </section>
-
-        {successMsg && (
-          <div className="rounded-2xl border-[3px] border-[#1d1a4a] bg-[#dffbe9] px-4 py-3 text-xs font-extrabold text-[#1d1a4a] shadow-[5px_5px_0_#22c55e] flex items-center justify-between gap-3">
-            <span>✅ {successMsg}</span>
-            <SakugaButton
-              type="button"
-              preset="quiet"
-              tone="paper"
-              onClick={() => setSuccessMsg(null)}
-              className="px-2 py-0.5 text-xs"
-              aria-label="Đóng thông báo thành công"
-            >
-              ✕
-            </SakugaButton>
-          </div>
-        )}
-
-        {errorMsg && (
-          <div className="rounded-2xl border-[3px] border-[#1d1a4a] bg-[#ffe4ef] px-4 py-3 text-xs font-extrabold text-[#1d1a4a] shadow-[5px_5px_0_#ff5fa8] flex items-center justify-between gap-3">
-            <span>⚠️ {errorMsg}</span>
-            <SakugaButton
-              type="button"
-              preset="quiet"
-              tone="paper"
-              onClick={() => setErrorMsg(null)}
-              className="px-2 py-0.5 text-xs"
-              aria-label="Đóng thông báo lỗi"
-            >
-              ✕
-            </SakugaButton>
-          </div>
-        )}
 
         {/* Admin Live Tables Monitor (visible strictly for verified Google admin dvq2804@gmail.com) */}
         {isAdmin && <AdminLiveRoomsPanel adminEmail={actor?.email} />}

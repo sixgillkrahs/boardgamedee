@@ -381,6 +381,18 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
       { url: "/sprites/catan-trade-icon.png", labelVi: "Biểu tượng Giao thương" },
     ],
   },
+  "zuc-zac": {
+    titleVi: "Zuc Zac • Tiệc Tùng 5 Xúc Xắc",
+    assets: [
+      { url: "/covers/zuc-zac-cover.webp?v=2", labelVi: "Ảnh bìa hộp Zuc Zac" },
+      { url: "/sprites/zuc-zac-lobby-bg.webp", labelVi: "Ảnh nền sảnh Zuc Zac" },
+      { url: "/sprites/zuc-zac-table-bg.webp", labelVi: "Mặt bàn nỉ xanh Zuc Zac" },
+      { url: "/sprites/zuc-zac-card-bg.png", labelVi: "Khung nền thẻ bài Zuc Zac" },
+      { url: "/sprites/zuc-zac-dice.png", labelVi: "Bộ sprite xúc xắc Zuc Zac" },
+      { url: "/sprites/zuc-zac-numbers.png", labelVi: "Bộ chữ số điểm Zuc Zac" },
+      { url: "/sprites/zuc-zac-sum-cluster.png", labelVi: "Biểu tượng cụm 5 xúc xắc lá Tổng" },
+    ],
+  },
 };
 
 /** Session-level cache so re-entering or re-rendering an already loaded game is instant */
@@ -547,36 +559,44 @@ export function GameLoadingOverlay({
   loader: GameAssetLoaderState;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 backdrop-blur-md p-4">
-      <div className="w-full max-w-md rounded-2xl border border-amber-400/30 bg-slate-900/90 p-6 shadow-2xl text-center space-y-4">
-        <div className="space-y-1">
-          <div className="text-[11px] font-bold uppercase tracking-widest text-amber-400">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 text-[#1d1a4a]"
+      style={{
+        backgroundColor: "#f7f5ff",
+        backgroundImage:
+          "radial-gradient(#d5cffc 1.25px, transparent 1.25px)",
+        backgroundSize: "22px 22px",
+      }}
+    >
+      <div className="w-full max-w-md rounded-[20px] border-[3px] border-[#1d1a4a] bg-white p-6 [@media(max-height:500px)]:p-4 shadow-[7px_8px_0_#b8b3ff] text-center space-y-4 [@media(max-height:500px)]:space-y-2.5">
+        <div className="space-y-1.5">
+          <span className="inline-block rounded-md border-[2px] border-[#1d1a4a] bg-[#ff5fa8] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
             Đang tải trò chơi
-          </div>
-          <h2 className="text-lg font-extrabold text-white tracking-wide">
+          </span>
+          <h2 className="text-lg sm:text-xl font-black text-[#1d1a4a] tracking-wide">
             {loader.titleVi}
           </h2>
-          <p className="text-xs text-slate-300 min-h-[18px]">
+          <p className="text-xs font-semibold text-[#5e588c] min-h-[18px]">
             {loader.messageVi}
           </p>
         </div>
 
-        {/* Progress Bar */}
+        {/* Sakuga Ink-and-Paper Progress Bar */}
         <div className="space-y-2">
-          <div className="w-full h-3 rounded-full bg-slate-800 border border-slate-700/80 overflow-hidden p-0.5">
+          <div className="w-full h-4 rounded-full bg-[#f1eeff] border-[2.4px] border-[#1d1a4a] overflow-hidden p-0.5 shadow-[inset_0_2px_0_rgba(29,26,74,0.08)]">
             <div
               style={{ width: `${Math.max(4, Math.min(100, loader.percent))}%` }}
-              className="h-full rounded-full bg-gradient-to-r from-amber-400 via-orange-400 to-emerald-400 transition-[width] duration-200 ease-out shadow-[0_0_12px_rgba(251,191,36,0.65)]"
+              className="h-full rounded-full bg-gradient-to-r from-[#ff5fa8] via-[#5a4fd8] to-[#facc15] transition-[width] duration-200 ease-out"
             />
           </div>
 
           <div className="flex items-center justify-between text-[11px] font-mono">
-            <span className="text-slate-400">
+            <span className="font-bold text-[#5e588c]">
               {loader.totalCount > 0
                 ? `Tài nguyên: ${loader.loadedCount}/${loader.totalCount}`
                 : "Đang khởi tạo…"}
             </span>
-            <span className="font-extrabold text-amber-300 text-sm">
+            <span className="rounded-lg border-[2px] border-[#1d1a4a] bg-[#fef08a] px-2 py-0.5 font-black text-[#1d1a4a] text-xs shadow-[2px_2px_0_#1d1a4a]">
               {loader.percent}%
             </span>
           </div>

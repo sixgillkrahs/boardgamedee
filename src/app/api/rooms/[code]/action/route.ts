@@ -165,7 +165,15 @@ export async function POST(
         break;
       }
       case "LEAVE": {
-        await leaveRoom({ code, actorId: actor.id });
+        const result = await leaveRoom({ code, actorId: actor.id });
+        if (result?.roomDeleted) {
+          return NextResponse.json({
+            ok: true,
+            roomDeleted: true,
+            snapshot: null,
+            actor,
+          });
+        }
         break;
       }
       case "UPDATE_CONFIG": {

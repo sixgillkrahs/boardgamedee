@@ -123,9 +123,19 @@ import {
   CatanRoom,
   CatanRulesContent,
 } from "@/components/rooms/catan-room";
+import {
+  ZucZacConfigContent,
+  ZucZacRoom,
+  ZucZacRulesContent,
+} from "@/components/rooms/zuc-zac-room";
 import type { GameRoomModuleProps } from "@/components/rooms/types";
 
 const RULES_MODAL_META: Record<string, { title: string; subtitle: string }> = {
+  "zuc-zac": {
+    title: "Luật Chơi Zuc Zac (Tiệc Tùng Xúc Xắc • 1–6 Người)",
+    subtitle:
+      "5 Xúc Xắc • 38 Lá Bài Mục Tiêu • Xu Vàng +15đ & Xu Đỏ -5đ • 4 Chế Độ: Cơ Bản, Cướp Bài, Combo x2, Đấu Trường",
+  },
   catan: {
     title: "Luật Chơi Catan (Những Người Khai Hoang • 2–4 Người)",
     subtitle:
@@ -247,8 +257,23 @@ export default function RoomPage({
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-slate-950 text-slate-300 flex items-center justify-center text-sm">
-          Đang tải bàn chơi...
+        <div
+          className="min-h-screen text-[#1d1a4a] flex items-center justify-center p-4"
+          style={{
+            backgroundColor: "#f7f5ff",
+            backgroundImage:
+              "radial-gradient(#d5cffc 1.25px, transparent 1.25px)",
+            backgroundSize: "22px 22px",
+          }}
+        >
+          <div className="rounded-[18px] border-[3px] border-[#1d1a4a] bg-white px-6 py-4 shadow-[6px_7px_0_#b8b3ff] text-center space-y-1.5">
+            <span className="inline-block rounded-md border-[2px] border-[#1d1a4a] bg-[#ff5fa8] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
+              Đang kết nối
+            </span>
+            <p className="text-sm font-black text-[#1d1a4a]">
+              Đang tải bàn chơi…
+            </p>
+          </div>
         </div>
       }
     >
@@ -285,6 +310,8 @@ function RoomPageContent({
   const [unreadChatCount, setUnreadChatCount] = useState(0);
   const seenMessageIdsRef = useRef<Set<string>>(new Set());
   const hasInitializedChatRef = useRef(false);
+  const leavingRef = useRef(false);
+  const eventSourceRef = useRef<EventSource | null>(null);
   const [configModalOpen, setConfigModalOpen] = useState(false);
   const [rulesModalOpen, setRulesModalOpen] = useState(false);
   const [incomingPing, setIncomingPing] = useState<RoomPingEvent | null>(null);
@@ -318,12 +345,14 @@ function RoomPageContent({
   // Connect to Real-Time SSE stream
   useEffect(() => {
     const es = new EventSource(`/api/rooms/${normalizedCode}/stream`);
+    eventSourceRef.current = es;
 
     es.onopen = () => {
       setConnected(true);
     };
 
     es.onmessage = (event) => {
+      if (leavingRef.current) return;
       try {
         const data = JSON.parse(event.data);
         if (data.error) {
@@ -365,6 +394,9 @@ function RoomPageContent({
 
     return () => {
       es.close();
+      if (eventSourceRef.current === es) {
+        eventSourceRef.current = null;
+      }
     };
   }, [normalizedCode]);
 
@@ -381,10 +413,14 @@ function RoomPageContent({
       if (!res.ok) {
         throw new Error(data.error || "Thao tác thất bại");
       }
-      if (data.snapshot) setSnapshot(data.snapshot);
-      if (data.actor) setActor(data.actor);
+      if (!leavingRef.current) {
+        if (data.snapshot) setSnapshot(data.snapshot);
+        if (data.actor) setActor(data.actor);
+      }
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : "Có lỗi xảy ra");
+      if (!leavingRef.current) {
+        setErrorMsg(err instanceof Error ? err.message : "Có lỗi xảy ra");
+      }
     } finally {
       setBusy(false);
     }
@@ -599,7 +635,8 @@ function RoomPageContent({
     cartridgeId === "ticket-to-ride" ||
     cartridgeId === "sushi-go" ||
     cartridgeId === "catan" ||
-    cartridgeId === "king-of-tokyo-duel";
+    cartridgeId === "king-of-tokyo-duel" ||
+    cartridgeId === "zuc-zac";
 
   return (
     <div
@@ -613,21 +650,23 @@ function RoomPageContent({
     >
       {/* Compact Floating Controls when Expanded / iPhone Zen Fullscreen is active */}
       {isExpanded && (
-        <div className="fixed top-[max(0.375rem,env(safe-area-inset-top))] right-[max(0.375rem,env(safe-area-inset-right))] z-40 flex items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900/85 backdrop-blur-md p-1 shadow-xl">
+        <div className="fixed top-[max(0.375rem,env(safe-area-inset-top))] right-[max(0.375rem,env(safe-area-inset-right))] z-40 flex items-center gap-1.5 rounded-xl border-[2.4px] border-[#1d1a4a] bg-white/95 backdrop-blur-md p-1 shadow-[3px_3px_0_#1d1a4a]">
           <button
             type="button"
             onClick={() => openDrawer()}
-            className="relative h-7 rounded-lg border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 px-2 text-[11px] font-bold text-amber-300 cursor-pointer inline-flex items-center justify-center"
+            className="relative h-7 rounded-lg border-[2px] border-[#1d1a4a] bg-[#ff5fa8] hover:bg-[#ff4799] px-2 text-[11px] font-black text-white shadow-[1.5px_1.5px_0_#1d1a4a] cursor-pointer inline-flex items-center justify-center"
             title={
               unreadChatCount > 0
                 ? `Mở Kênh Chat (${unreadChatCount} tin nhắn mới)`
                 : "Mở Kênh Chat"
             }
           >
-            <span>💬</span>
+            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
             {unreadChatCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-mono font-black leading-none inline-flex items-center justify-center shadow-lg ring-2 ring-slate-900">
-                <span className="absolute inset-0 rounded-full bg-rose-400 animate-ping opacity-60 pointer-events-none" />
+              <span className="absolute -top-1.5 -right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#ef4444] text-white text-[10px] font-mono font-black leading-none inline-flex items-center justify-center shadow ring-2 ring-white">
+                <span className="absolute inset-0 rounded-full bg-[#f87171] animate-ping opacity-60 pointer-events-none" />
                 <span className="relative">
                   {unreadChatCount > 99 ? "99+" : unreadChatCount}
                 </span>
@@ -637,7 +676,7 @@ function RoomPageContent({
           <button
             type="button"
             onClick={() => setRulesModalOpen(true)}
-            className="w-7 h-7 rounded-lg border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 inline-flex items-center justify-center font-serif italic font-extrabold text-xs text-sky-300 cursor-pointer"
+            className="w-7 h-7 rounded-lg border-[2px] border-[#1d1a4a] bg-[#e0f2fe] hover:bg-[#bae6fd] inline-flex items-center justify-center font-serif italic font-black text-xs text-[#1d1a4a] shadow-[1.5px_1.5px_0_#1d1a4a] cursor-pointer"
             title="Xem luật chơi"
           >
             i
@@ -645,10 +684,10 @@ function RoomPageContent({
           <button
             type="button"
             onClick={() => void handleToggleExpand()}
-            className="h-7 rounded-lg border border-rose-500/50 bg-rose-500/20 hover:bg-rose-500/35 px-2.5 text-[11px] font-extrabold text-rose-200 cursor-pointer"
+            className="h-7 rounded-lg border-[2px] border-[#1d1a4a] bg-[#fee2e2] hover:bg-[#fecaca] px-2.5 text-[11px] font-black text-[#991b1b] shadow-[1.5px_1.5px_0_#1d1a4a] cursor-pointer"
             title="Thu nhỏ / Thoát toàn màn hình"
           >
-            ✕ Thu nhỏ
+            Thu nhỏ
           </button>
         </div>
       )}
@@ -674,41 +713,56 @@ function RoomPageContent({
         </div>
       )}
 
-      {/* Top Platform Header Bar (hidden in Expanded/iPhone Zen Fullscreen mode, single-row slim on mobile) */}
+      {/* Top Sakuga Ink-and-Paper Platform Header Bar (synced with Homepage, single-row slim on mobile) */}
       {!isExpanded && (
-      <header className="shrink-0 border-b border-slate-800/80 bg-slate-900/85 backdrop-blur pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 [@media(max-height:500px)]:pb-1 sm:pt-[max(0.625rem,env(safe-area-inset-top))] sm:pb-2.5 pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] sm:px-4 flex flex-nowrap items-center justify-between gap-1.5 sm:gap-2 z-30">
-        <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
+      <header className="shrink-0 border-b-[3px] border-[#1d1a4a] bg-white text-[#1d1a4a] pt-[max(0.375rem,env(safe-area-inset-top))] pb-1.5 [@media(max-height:500px)]:py-1 sm:pt-[max(0.5rem,env(safe-area-inset-top))] sm:pb-2 pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] sm:px-4 flex flex-nowrap items-center justify-between gap-1.5 sm:gap-2.5 z-30">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
           <button
             type="button"
             onClick={async () => {
+              leavingRef.current = true;
+              eventSourceRef.current?.close();
+              eventSourceRef.current = null;
+              setErrorMsg(null);
               await sendRoomAction({ type: "LEAVE" });
               window.location.href = "/";
             }}
-            className="shrink-0 rounded-lg border border-slate-700 bg-slate-800/80 px-2 sm:px-2.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 transition cursor-pointer whitespace-nowrap"
+            className="shrink-0 h-8 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] bg-[#fbfaff] hover:bg-[#f1eeff] px-2 sm:px-2.5 text-xs font-black text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1"
             title="Rời Phòng"
           >
-            ← <span className="hidden sm:inline">Rời Phòng</span>
+            <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M19 12H5" />
+              <path d="m12 19-7-7 7-7" />
+            </svg>
+            <span className="hidden sm:inline">Rời Phòng</span>
           </button>
-          <div className="flex items-center gap-1 sm:gap-2 min-w-0">
-            <span className="hidden md:inline text-xs uppercase tracking-wider text-slate-400">
+
+          <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
+            <span className="hidden xl:inline text-[11px] font-extrabold uppercase tracking-wider text-[#5a4fd8]">
               Mã phòng:
             </span>
-            <span className="shrink-0 rounded-lg bg-amber-500/15 border border-amber-500/40 px-1.5 sm:px-2 py-1 font-mono text-xs sm:text-sm font-bold text-amber-300">
+            <span className="shrink-0 h-8 [@media(max-height:500px)]:h-7 inline-flex items-center rounded-xl bg-[#fef08a] border-[2px] border-[#1d1a4a] px-2 sm:px-2.5 font-mono text-xs sm:text-sm font-black tracking-wider text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a]">
               {normalizedCode}
             </span>
             <button
               type="button"
               onClick={handleCopyCode}
-              className="shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 px-2 sm:px-2.5 py-1 text-xs font-medium text-slate-200 border border-slate-700 transition cursor-pointer whitespace-nowrap"
+              className="shrink-0 h-8 [@media(max-height:500px)]:h-7 rounded-xl bg-[#f4f1ff] hover:bg-[#e8e2ff] px-2 sm:px-2.5 text-xs font-extrabold text-[#1d1a4a] border-[2px] border-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
               title="Sao chép link mời"
             >
               {copied ? (
                 <>
-                  ✓ <span className="hidden sm:inline">Đã chép</span>
+                  <svg className="h-3.5 w-3.5 text-[#15803d]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                  <span className="hidden sm:inline text-[#15803d]">Đã chép</span>
                 </>
               ) : (
                 <>
-                  <span className="sm:hidden">📋</span>
+                  <svg className="h-3.5 w-3.5 text-[#5a4fd8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                  </svg>
                   <span className="hidden sm:inline">Sao chép link</span>
                 </>
               )}
@@ -716,23 +770,25 @@ function RoomPageContent({
           </div>
         </div>
 
-        <div className="flex items-center gap-1 sm:gap-2 text-xs shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 text-xs shrink-0">
           {/* Quick Button to Open Chat Drawer */}
           <button
             type="button"
             onClick={() => openDrawer()}
-            className="relative h-8 rounded-lg border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 px-2 sm:px-2.5 text-xs font-bold text-amber-300 transition cursor-pointer inline-flex items-center gap-1.5"
+            className="relative h-8 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] bg-[#ff5fa8] hover:bg-[#ff4799] px-2 sm:px-2.5 text-xs font-black text-white shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer inline-flex items-center gap-1.5"
             title={
               unreadChatCount > 0
                 ? `Mở Kênh Chat (${unreadChatCount} tin nhắn mới)`
                 : "Mở Kênh Chat"
             }
           >
-            <span>💬</span>
+            <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
             <span className="hidden sm:inline">Chat</span>
             {unreadChatCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-mono font-black leading-none inline-flex items-center justify-center shadow-lg ring-2 ring-slate-900">
-                <span className="absolute inset-0 rounded-full bg-rose-400 animate-ping opacity-60 pointer-events-none" />
+              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#1d1a4a] text-[#fde047] text-[10px] font-mono font-black leading-none inline-flex items-center justify-center shadow ring-2 ring-white">
+                <span className="absolute inset-0 rounded-full bg-[#ff5fa8] animate-ping opacity-50 pointer-events-none" />
                 <span className="relative">
                   {unreadChatCount > 99 ? "99+" : unreadChatCount}
                 </span>
@@ -744,7 +800,7 @@ function RoomPageContent({
           <button
             type="button"
             onClick={() => setRulesModalOpen(true)}
-            className="w-8 h-8 rounded-lg border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 inline-flex items-center justify-center font-serif italic font-extrabold text-sm text-sky-300 transition cursor-pointer"
+            className="w-8 h-8 [@media(max-height:500px)]:w-7 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] bg-[#e0f2fe] hover:bg-[#bae6fd] inline-flex items-center justify-center font-serif italic font-black text-sm text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer"
             title="Xem luật chơi"
             aria-label="Xem luật chơi"
           >
@@ -755,56 +811,84 @@ function RoomPageContent({
           <button
             type="button"
             onClick={() => setConfigModalOpen(true)}
-            className="w-8 h-8 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 inline-flex items-center justify-center text-xs text-slate-200 transition cursor-pointer"
+            className="w-8 h-8 [@media(max-height:500px)]:w-7 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] bg-[#fbfaff] hover:bg-[#f1eeff] inline-flex items-center justify-center text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer"
             title="Cấu hình vai trò & thời gian"
             aria-label="Cấu hình vai trò & thời gian"
           >
-            ⚙️
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
           </button>
 
           <button
             type="button"
             onClick={() => setSoundEnabled((v) => !v)}
-            className="w-8 h-8 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 inline-flex items-center justify-center text-xs text-slate-200 transition cursor-pointer"
+            className={`w-8 h-8 [@media(max-height:500px)]:w-7 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] inline-flex items-center justify-center shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer ${
+              soundEnabled
+                ? "bg-[#fbfaff] hover:bg-[#f1eeff] text-[#1d1a4a]"
+                : "bg-[#fee2e2] hover:bg-[#fecaca] text-[#991b1b]"
+            }`}
             title="Bật/Tắt âm thanh"
             aria-label="Bật/Tắt âm thanh"
           >
-            {soundEnabled ? "🔊" : "🔇"}
+            {soundEnabled ? (
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </svg>
+            ) : (
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                <line x1="22" x2="16" y1="9" y2="15" />
+                <line x1="16" x2="22" y1="9" y2="15" />
+              </svg>
+            )}
           </button>
 
           <button
             type="button"
             onClick={() => void handleToggleExpand()}
-            className="inline-flex w-8 h-8 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 items-center justify-center text-xs text-slate-200 transition cursor-pointer"
+            className="inline-flex w-8 h-8 [@media(max-height:500px)]:w-7 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] bg-[#fbfaff] hover:bg-[#f1eeff] items-center justify-center text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer"
             title="Phóng to toàn màn hình"
             aria-label="Phóng to toàn màn hình"
           >
-            ⛶
+            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polyline points="15 3 21 3 21 9" />
+              <polyline points="9 21 3 21 3 15" />
+              <line x1="21" x2="14" y1="3" y2="10" />
+              <line x1="3" x2="10" y1="21" y2="14" />
+            </svg>
           </button>
 
           {actor && (
-            <div className="hidden sm:flex h-8 items-center gap-2 rounded-lg bg-slate-800/90 border border-slate-700 px-2.5">
+            <div
+              className={`hidden sm:flex h-8 [@media(max-height:500px)]:h-7 items-center gap-1.5 rounded-xl border-[2px] border-[#1d1a4a] px-2.5 shadow-[2px_2px_0_#1d1a4a] ${
+                !actor.isGuest ? "bg-[#dffbe9]" : "bg-[#fbfaff]"
+              }`}
+            >
               {actor.avatarUrl && !actor.isGuest && (
                 <img
                   src={actor.avatarUrl}
                   alt={actor.displayName}
                   referrerPolicy="no-referrer"
-                  className="h-5 w-5 rounded-full border border-sky-400/50 object-cover"
+                  className="h-5 w-5 rounded-full border border-[#1d1a4a] object-cover"
                 />
               )}
-              <span className="font-semibold text-sky-300 max-w-28 truncate">
+              <span className="font-extrabold text-[#1d1a4a] max-w-28 truncate">
                 {actor.displayName}
               </span>
               {actor.isGuest ? (
                 <a
                   href={`/api/auth/google?returnTo=${encodeURIComponent(`/rooms/${normalizedCode}`)}`}
-                  className="rounded bg-sky-500/20 border border-sky-400/40 hover:bg-sky-500/35 px-1.5 py-0.5 text-[10px] font-bold text-sky-200 transition whitespace-nowrap"
+                  className="rounded-md bg-[#5a4fd8] hover:bg-[#4c42c4] border-[1.5px] border-[#1d1a4a] px-1.5 py-0.5 text-[10px] font-black text-white transition whitespace-nowrap"
                   title="Liên kết tài khoản Google mà không mất ghế trong phòng"
                 >
                   Liên kết G
                 </a>
               ) : (
-                <span className="rounded bg-emerald-500/20 border border-emerald-400/40 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                <span className="rounded-md bg-white border-[1.5px] border-[#1d1a4a] px-1.5 py-0.5 text-[10px] font-black text-[#15803d]">
                   Google
                 </span>
               )}
@@ -833,7 +917,17 @@ function RoomPageContent({
 
       {/* Active Game Room Module (mounts once all assets are preloaded) */}
       {!assetLoader.ready ? (
-        <div className="flex-1 min-h-0 bg-slate-950" />
+        <div
+          className="flex-1 min-h-0"
+          style={{
+            backgroundColor: "#f7f5ff",
+            backgroundImage:
+              "radial-gradient(#d5cffc 1.25px, transparent 1.25px)",
+            backgroundSize: "22px 22px",
+          }}
+        />
+      ) : cartridgeId === "zuc-zac" ? (
+        <ZucZacRoom {...roomProps} />
       ) : cartridgeId === "catan" ? (
         <CatanRoom {...roomProps} />
       ) : cartridgeId === "citadels-duel" ? (
@@ -892,30 +986,34 @@ function RoomPageContent({
         sendRoomAction={sendRoomAction}
       />
 
-      {/* Gear Icon Configuration Modal */}
+      {/* Gear Icon Configuration Modal (Sakuga Ink-and-Paper) */}
       {configModalOpen && (
         <div
           onClick={() => setConfigModalOpen(false)}
-          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1d1a4a]/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg max-h-[85vh] rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl flex flex-col overflow-hidden text-xs"
+            className="w-full max-w-lg max-h-[90dvh] rounded-[20px] border-[3px] border-[#1d1a4a] bg-[#f7f5ff] text-[#1d1a4a] shadow-[8px_9px_0_#1d1a4a] flex flex-col overflow-hidden text-xs"
           >
-            <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950/70 px-4 py-3">
-              <div className="flex items-center gap-2">
-                <span className="text-base">⚙️</span>
-                <span className="font-bold text-sm text-white">
-                  Cấu Hình Vai Trò & Thời Gian ({snapshot?.seats.length ?? 0}{" "}
-                  người chơi)
+            <div className="shrink-0 flex items-center justify-between gap-2 border-b-[3px] border-[#1d1a4a] bg-white px-4 py-3 [@media(max-height:500px)]:py-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-7 h-7 shrink-0 rounded-lg border-[2px] border-[#1d1a4a] bg-[#fef08a] shadow-[2px_2px_0_#1d1a4a] inline-flex items-center justify-center text-[#1d1a4a]">
+                  <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3" />
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                  </svg>
+                </span>
+                <span className="font-black text-sm text-[#1d1a4a] truncate">
+                  Cấu Hình Phòng ({snapshot?.seats.length ?? 0} người chơi)
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <span
-                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                  className={`rounded-lg border-[2px] border-[#1d1a4a] px-2 py-0.5 text-[10px] font-black shadow-[1.5px_1.5px_0_#1d1a4a] ${
                     snapshot?.configValidation.valid
-                      ? "bg-emerald-500/20 text-emerald-300"
-                      : "bg-rose-500/20 text-rose-300"
+                      ? "bg-[#dffbe9] text-[#15803d]"
+                      : "bg-[#fee2e2] text-[#b91c1c]"
                   }`}
                 >
                   {snapshot?.configValidation.valid ? "Hợp lệ" : "Chưa khớp"}
@@ -923,15 +1021,30 @@ function RoomPageContent({
                 <button
                   type="button"
                   onClick={() => setConfigModalOpen(false)}
-                  className="rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2.5 py-1 font-bold text-slate-300 cursor-pointer"
+                  className="rounded-xl border-[2px] border-[#1d1a4a] bg-[#fbfaff] hover:bg-[#f1eeff] px-2.5 py-1 font-black text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] cursor-pointer"
                 >
-                  ✕
+                  Đóng
                 </button>
               </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {cartridgeId === "catan" ? (
+            <div
+              className="flex-1 overflow-y-auto p-4 [@media(max-height:500px)]:p-3 space-y-3 sakuga-modal-body"
+              style={{
+                backgroundColor: "#f7f5ff",
+                backgroundImage:
+                  "radial-gradient(#d5cffc 1.15px, transparent 1.15px)",
+                backgroundSize: "20px 20px",
+              }}
+            >
+              {cartridgeId === "zuc-zac" ? (
+                <ZucZacConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
+              ) : cartridgeId === "catan" ? (
                 <CatanConfigContent
                   snapshot={snapshot}
                   isLobby={isLobby}
@@ -1088,26 +1201,26 @@ function RoomPageContent({
         </div>
       )}
 
-      {/* Info 'i' Game Rules Modal */}
+      {/* Info 'i' Game Rules Modal (Sakuga Ink-and-Paper) */}
       {rulesModalOpen && (
         <div
           onClick={() => setRulesModalOpen(false)}
-          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-[#1d1a4a]/55 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[88vh] rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl flex flex-col overflow-hidden text-xs"
+            className="w-full max-w-2xl max-h-[90dvh] rounded-[20px] border-[3px] border-[#1d1a4a] bg-[#f7f5ff] text-[#1d1a4a] shadow-[8px_9px_0_#1d1a4a] flex flex-col overflow-hidden text-xs"
           >
-            <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950/75 px-4 py-3">
-              <div className="flex items-center gap-2.5">
-                <span className="w-7 h-7 rounded-lg border border-sky-500/40 bg-sky-500/15 flex items-center justify-center font-serif italic font-extrabold text-sm text-sky-300">
+            <div className="shrink-0 flex items-center justify-between gap-2.5 border-b-[3px] border-[#1d1a4a] bg-white px-4 py-3 [@media(max-height:500px)]:py-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-7 h-7 shrink-0 rounded-lg border-[2px] border-[#1d1a4a] bg-[#e0f2fe] shadow-[2px_2px_0_#1d1a4a] flex items-center justify-center font-serif italic font-black text-sm text-[#1d1a4a]">
                   i
                 </span>
-                <div>
-                  <h2 className="font-bold text-sm text-white">
+                <div className="min-w-0">
+                  <h2 className="font-black text-sm text-[#1d1a4a] truncate">
                     {rulesMeta.title}
                   </h2>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[11px] font-semibold text-[#5e588c] truncate">
                     {rulesMeta.subtitle}
                   </p>
                 </div>
@@ -1115,14 +1228,24 @@ function RoomPageContent({
               <button
                 type="button"
                 onClick={() => setRulesModalOpen(false)}
-                className="rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2.5 py-1 font-bold text-slate-300 cursor-pointer"
+                className="shrink-0 rounded-xl border-[2px] border-[#1d1a4a] bg-[#fbfaff] hover:bg-[#f1eeff] px-2.5 py-1 font-black text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] cursor-pointer"
               >
-                Đóng ✕
+                Đóng
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              {cartridgeId === "catan" ? (
+            <div
+              className="flex-1 overflow-y-auto p-4 [@media(max-height:500px)]:p-3 space-y-4 sakuga-modal-body"
+              style={{
+                backgroundColor: "#f7f5ff",
+                backgroundImage:
+                  "radial-gradient(#d5cffc 1.15px, transparent 1.15px)",
+                backgroundSize: "20px 20px",
+              }}
+            >
+              {cartridgeId === "zuc-zac" ? (
+                <ZucZacRulesContent />
+              ) : cartridgeId === "catan" ? (
                 <CatanRulesContent />
               ) : cartridgeId === "citadels-duel" ? (
                 <CitadelsDuelRulesContent />
