@@ -377,7 +377,7 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
       { url: "/sprites/catan-robber.png", labelVi: "Quân Tên Cướp gỗ nguyên bản" },
       { url: "/sprites/catan-icons.webp", labelVi: "Biểu tượng tài nguyên & quân gỗ 3D 8 màu" },
       { url: "/sprites/catan-cards-vi.webp", labelVi: "Bộ thẻ Tài nguyên & Phát triển Việt hóa" },
-      { url: "/sprites/catan-summary-vi.webp?v=3", labelVi: "Bảng Chi Phí Xây Dựng Việt hóa" },
+      { url: "/sprites/catan-summary-vi.webp?v=4", labelVi: "Bảng Chi Phí Xây Dựng Việt hóa" },
       { url: "/sprites/catan-trade-icon.png", labelVi: "Biểu tượng Giao thương" },
     ],
   },

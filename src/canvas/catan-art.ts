@@ -29,7 +29,7 @@ export const CATAN_ART_URLS = {
   /** 5 cols x 4 rows (1200x1520, cell 240x380): Vietnamese-localized resource & development cards + backs */
   cardsVi: "/sprites/catan-cards-vi.webp",
   /** 900x1146 HD Vietnamese-localized official Building Costs parchment card */
-  summaryVi: "/sprites/catan-summary-vi.webp?v=3",
+  summaryVi: "/sprites/catan-summary-vi.webp?v=4",
   /** 128x128 white trade exchange icon */
   tradeIcon: "/sprites/catan-trade-icon.png",
 } as const;
