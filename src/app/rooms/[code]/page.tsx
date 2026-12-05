@@ -598,7 +598,8 @@ function RoomPageContent({
     cartridgeId === "azul" ||
     cartridgeId === "ticket-to-ride" ||
     cartridgeId === "sushi-go" ||
-    cartridgeId === "catan";
+    cartridgeId === "catan" ||
+    cartridgeId === "king-of-tokyo-duel";
 
   return (
     <div

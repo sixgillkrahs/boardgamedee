@@ -107,17 +107,13 @@ export function KingOfTokyoDuelRoom({
 
   return (
     <main
-      className={`relative flex-1 min-h-0 flex flex-col lg:flex-row w-full gap-1 ${
-        isExpanded ? "p-0" : "p-1 sm:p-1.5"
+      className={`relative flex-1 min-h-0 flex flex-col lg:flex-row w-full gap-1 overflow-hidden ${
+        isExpanded
+          ? "p-0"
+          : "p-1 sm:p-1.5 [@media(max-height:500px)]:p-0.5"
       }`}
     >
-      <div
-        className={`flex-1 relative min-h-[280px] ${
-          isExpanded
-            ? "h-full"
-            : "h-[calc(100dvh-50px)] [@media(max-height:500px)]:h-[calc(100dvh-44px)]"
-        }`}
-      >
+      <div className="flex-1 min-h-0 relative w-full h-full overflow-hidden">
         <KingOfTokyoDuelCanvas
           mode={isLobby ? "lobby" : "match"}
           lobbySeats={snapshot?.seats ?? []}
@@ -130,11 +126,11 @@ export function KingOfTokyoDuelRoom({
         />
 
         {isLobby && snapshot && (
-          <div className="absolute inset-x-0 bottom-5 sm:bottom-8 z-20 flex flex-col items-center pointer-events-none px-4">
-            <div className="pointer-events-auto w-full max-w-md flex flex-col gap-3">
+          <div className="absolute inset-x-0 bottom-5 sm:bottom-8 [@media(max-height:500px)]:bottom-2 z-20 flex flex-col items-center pointer-events-none px-4 [@media(max-height:500px)]:px-3">
+            <div className="pointer-events-auto w-full max-w-md [@media(max-height:500px)]:max-w-xl flex flex-col gap-3 [@media(max-height:500px)]:gap-2">
               {/* Kaiju Comic-Sakuga Player Roster Card (flat midnight ink + bold gold border + hard cel shadow) */}
-              <div className="rounded-[18px] border-[3px] border-[#facc15] bg-[#121629] p-3.5 shadow-[6px_7px_0_#090d1c] space-y-2.5">
-                <div className="flex items-center justify-between border-b-[2px] border-[#262d4d] pb-2">
+              <div className="rounded-[18px] [@media(max-height:500px)]:rounded-[14px] border-[3px] border-[#facc15] bg-[#121629] p-3.5 [@media(max-height:500px)]:p-2.5 shadow-[6px_7px_0_#090d1c] space-y-2.5 [@media(max-height:500px)]:space-y-1.5">
+                <div className="flex items-center justify-between border-b-[2px] border-[#262d4d] pb-2 [@media(max-height:500px)]:pb-1.5">
                   <div className="flex items-center gap-2">
                     <span className="rounded-md border-[2px] border-[#140b18] bg-[#ff2e4c] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#fff6cc]">
                       KAIJU
@@ -154,20 +150,20 @@ export function KingOfTokyoDuelRoom({
                   </span>
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-2 [@media(max-height:500px)]:space-y-0 [@media(max-height:500px)]:grid [@media(max-height:500px)]:grid-cols-2 [@media(max-height:500px)]:gap-2">
                   {[0, 1].map((slotIdx) => {
                     const seat = snapshot.seats[slotIdx];
                     if (!seat) {
                       return (
                         <div
                           key={`empty-${slotIdx}`}
-                          className="flex items-center gap-3 rounded-xl border-[2px] border-dashed border-[#3b456e] bg-[#0b0f21] px-3 py-2.5 text-xs text-[#94a3b8]"
+                          className="flex items-center gap-2.5 rounded-xl border-[2px] border-dashed border-[#3b456e] bg-[#0b0f21] px-3 py-2.5 [@media(max-height:500px)]:px-2.5 [@media(max-height:500px)]:py-1.5 text-xs text-[#94a3b8]"
                         >
-                          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[2px] border-[#140b18] bg-[#1c2340] font-mono text-[11px] font-black text-[#94a3b8]">
+                          <span className="flex h-7 w-7 [@media(max-height:500px)]:h-6 [@media(max-height:500px)]:w-6 shrink-0 items-center justify-center rounded-lg border-[2px] border-[#140b18] bg-[#1c2340] font-mono text-[11px] font-black text-[#94a3b8]">
                             #{slotIdx + 1}
                           </span>
-                          <span className="italic font-semibold">
-                            Đang chờ đối thủ vào phòng (hoặc thêm Bot)...
+                          <span className="italic font-semibold truncate">
+                            Đang chờ đối thủ (hoặc thêm Bot)...
                           </span>
                         </div>
                       );
@@ -181,15 +177,15 @@ export function KingOfTokyoDuelRoom({
                     return (
                       <div
                         key={seat.seatNo}
-                        className={`flex items-center justify-between gap-2 rounded-xl border-[2.4px] px-3 py-2 shadow-[3px_4px_0_#090d1c] ${
+                        className={`flex items-center justify-between gap-2 rounded-xl border-[2.4px] px-3 py-2 [@media(max-height:500px)]:px-2.5 [@media(max-height:500px)]:py-1.5 shadow-[3px_4px_0_#090d1c] ${
                           isMe
                             ? "border-[#facc15] bg-[#1c1b33]"
                             : "border-[#323c63] bg-[#161b33]"
                         }`}
                       >
-                        <div className="min-w-0 flex items-center gap-2.5">
+                        <div className="min-w-0 flex items-center gap-2">
                           <span
-                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-[2px] border-[#140b18] font-mono text-[11px] font-black ${
+                            className={`flex h-7 w-7 [@media(max-height:500px)]:h-6 [@media(max-height:500px)]:w-6 shrink-0 items-center justify-center rounded-lg border-[2px] border-[#140b18] font-mono text-[11px] font-black ${
                               isMe
                                 ? "bg-[#facc15] text-[#140b18]"
                                 : seat.isBot
@@ -271,7 +267,7 @@ export function KingOfTokyoDuelRoom({
                     sfxWord="pon"
                     sfxStyle={{ col: "#38bdf8", edge: "#090d1c" }}
                     onClick={() => sendRoomAction({ type: "ADD_BOT" })}
-                    className="flex-1 px-4 py-3 text-xs font-black"
+                    className="flex-1 px-4 py-3 [@media(max-height:500px)]:py-2 text-xs font-black"
                   >
                     + Thêm Bot
                   </SakugaButton>
@@ -283,7 +279,7 @@ export function KingOfTokyoDuelRoom({
                     sfxWord="don"
                     sfxStyle={{ col: "#fde047", edge: "#140b18" }}
                     onClick={() => sendRoomAction({ type: "START_MATCH" })}
-                    className="flex-[1.35] px-5 py-3 text-xs font-black tracking-wide uppercase"
+                    className="flex-[1.35] px-5 py-3 [@media(max-height:500px)]:py-2 text-xs font-black tracking-wide uppercase"
                   >
                     BẮT ĐẦU GAME
                   </SakugaButton>
@@ -297,12 +293,12 @@ export function KingOfTokyoDuelRoom({
                   sfxWord="don"
                   sfxStyle={{ col: "#fde047", edge: "#140b18" }}
                   onClick={() => sendRoomAction({ type: "JOIN" })}
-                  className="w-full px-5 py-3 text-xs font-black uppercase"
+                  className="w-full px-5 py-3 [@media(max-height:500px)]:py-2 text-xs font-black uppercase"
                 >
                   Ngồi Vào Bàn
                 </SakugaButton>
               ) : (
-                <div className="flex items-center justify-between gap-2.5 rounded-[14px] border-[2.6px] border-[#f59e0b] bg-[#121629] px-3.5 py-2.5 shadow-[5px_6px_0_#090d1c]">
+                <div className="flex items-center justify-between gap-2.5 rounded-[14px] border-[2.6px] border-[#f59e0b] bg-[#121629] px-3.5 py-2.5 [@media(max-height:500px)]:py-1.5 shadow-[5px_6px_0_#090d1c]">
                   <span className="text-xs font-bold text-[#fde68a] italic">
                     Đang chờ Chủ phòng bắt đầu game...
                   </span>
@@ -323,8 +319,8 @@ export function KingOfTokyoDuelRoom({
         )}
 
         {!isLobby && kotView?.step === "Finished" && (
-          <div className="absolute inset-x-0 bottom-20 z-20 flex justify-center pointer-events-none px-4">
-            <div className="pointer-events-auto max-w-md w-full rounded-[18px] border-[3px] border-[#facc15] bg-[#121629] p-4 shadow-[7px_8px_0_#ff2e4c] text-center space-y-2.5">
+          <div className="absolute inset-x-0 bottom-20 [@media(max-height:500px)]:bottom-2.5 z-20 flex justify-center pointer-events-none px-4">
+            <div className="pointer-events-auto max-w-md max-h-[90dvh] overflow-y-auto w-full rounded-[18px] border-[3px] border-[#facc15] bg-[#121629] p-4 [@media(max-height:500px)]:p-2.5 shadow-[7px_8px_0_#ff2e4c] text-center space-y-2.5 [@media(max-height:500px)]:space-y-1.5">
               <div className="inline-block rounded-md border-[2px] border-[#140b18] bg-[#ff2e4c] px-2.5 py-0.5 text-[11px] font-black uppercase tracking-wider text-[#fff6cc]">
                 VUA TOKYO MỚI
               </div>
