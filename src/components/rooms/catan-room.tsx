@@ -708,7 +708,7 @@ export function CatanRoom({
             className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-20 max-w-[92%] sm:max-w-md animate-catan-toast"
           >
             <div
-              className={`flex items-center gap-2.5 rounded-2xl border-2 px-3 py-1.5 shadow-2xl backdrop-blur-md ${
+              className={`pointer-events-auto flex items-center gap-2.5 rounded-2xl border-2 px-3 py-1.5 shadow-2xl backdrop-blur-md ${
                 actionBanner.tone === "rose"
                   ? "border-rose-400/90 bg-rose-950/90 text-rose-100"
                   : actionBanner.tone === "violet"
@@ -730,6 +730,14 @@ export function CatanRoom({
               <p className="text-[11px] sm:text-xs font-black leading-snug">
                 {actionBanner.text}
               </p>
+              <button
+                type="button"
+                aria-label="Đóng thông báo"
+                onClick={() => setActionBanner(null)}
+                className="ml-1 shrink-0 rounded-md bg-slate-950/50 hover:bg-slate-950/80 px-1.5 py-0.5 text-xs font-black leading-none text-current cursor-pointer"
+              >
+                ×
+              </button>
             </div>
           </div>
         )}

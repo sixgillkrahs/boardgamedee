@@ -261,9 +261,14 @@ export function CatanCanvas({
   const roadSweepsRef = useRef<Map<number, RoadSweepFx>>(new Map());
   const robberLeapRef = useRef<RobberLeapFx | null>(null);
   const confettiRef = useRef<ConfettiFx[]>([]);
-  const statusBannerRef = useRef<{ text: string; shownAtMs: number }>({
+  const statusBannerRef = useRef<{
+    text: string;
+    shownAtMs: number;
+    dismissed: boolean;
+  }>({
     text: "",
     shownAtMs: 0,
+    dismissed: false,
   });
 
   const propsRef = useRef({
@@ -1494,12 +1499,13 @@ export function CatanCanvas({
         }
         localAnchors.players = { x: 8, y: topBarY, w: rosterAvailW, h: topPillH };
 
-        // --- B. STATUS HEADLINE PILL (AUTO-HIDES AFTER 15s UNLESS IN BUILD MODE) ---
+        // --- B. STATUS HEADLINE PILL (AUTO-HIDES AFTER 15s + MANUAL 'x' CLOSE BUTTON) ---
         if (curHud.statusHeadline) {
           if (statusBannerRef.current.text !== curHud.statusHeadline) {
             statusBannerRef.current = {
               text: curHud.statusHeadline,
               shownAtMs: nowMs,
+              dismissed: false,
             };
           }
           const statusAge = nowMs - statusBannerRef.current.shownAtMs;
@@ -1507,7 +1513,7 @@ export function CatanCanvas({
           const keepVisible = Boolean(curHud.buildMode);
           const statusAlpha = keepVisible
             ? 1
-            : statusAge >= STATUS_TTL_MS
+            : statusBannerRef.current.dismissed || statusAge >= STATUS_TTL_MS
               ? 0
               : statusAge > STATUS_TTL_MS - 800
                 ? (STATUS_TTL_MS - statusAge) / 800
@@ -1519,14 +1525,14 @@ export function CatanCanvas({
             ctx.save();
             ctx.globalAlpha = statusAlpha;
             ctx.font = `800 ${isLandscapeShort ? 9.5 : 10.5}px system-ui, sans-serif`;
-            const cancelExtra = curHud.buildMode ? 48 : 0;
+            const rightActionExtra = curHud.buildMode ? 48 : 24;
             const maxTxtW = isLandscapeShort
-              ? Math.max(120, boardRight - boardLeft - 24 - cancelExtra)
-              : Math.min(width - 28 - cancelExtra, 520);
+              ? Math.max(110, boardRight - boardLeft - 24 - rightActionExtra)
+              : Math.min(width - 28 - rightActionExtra, 520);
             const clipped = truncateText(ctx, curHud.statusHeadline, maxTxtW);
             const pillW = Math.min(
               isLandscapeShort ? boardRight - boardLeft - 6 : width - 16,
-              ctx.measureText(clipped).width + 22 + cancelExtra
+              ctx.measureText(clipped).width + 22 + rightActionExtra
             );
             const pillX = isLandscapeShort
               ? (boardLeft + boardRight - pillW) / 2
@@ -1566,6 +1572,28 @@ export function CatanCanvas({
                   ctx.textAlign = "center";
                   ctx.textBaseline = "middle";
                   ctx.fillText("Hủy", cx, cy + 0.5);
+                },
+              });
+            } else {
+              const closeSize = statusH - 4;
+              drawUiBtn({
+                id: "btn-dismiss-status",
+                x: pillX + pillW - closeSize - 3,
+                y: statusY + 2,
+                w: closeSize,
+                h: closeSize,
+                bg: "rgba(30, 41, 59, 0.9)",
+                border: "rgba(148, 163, 184, 0.55)",
+                enabled: true,
+                onClick: () => {
+                  statusBannerRef.current.dismissed = true;
+                },
+                drawContent: (cx, cy) => {
+                  ctx.fillStyle = "#e2e8f0";
+                  ctx.font = "900 10.5px system-ui, sans-serif";
+                  ctx.textAlign = "center";
+                  ctx.textBaseline = "middle";
+                  ctx.fillText("×", cx, cy + 0.5);
                 },
               });
             }
