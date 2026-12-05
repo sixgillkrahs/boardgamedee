@@ -261,6 +261,10 @@ export function CatanCanvas({
   const roadSweepsRef = useRef<Map<number, RoadSweepFx>>(new Map());
   const robberLeapRef = useRef<RobberLeapFx | null>(null);
   const confettiRef = useRef<ConfettiFx[]>([]);
+  const statusBannerRef = useRef<{ text: string; shownAtMs: number }>({
+    text: "",
+    shownAtMs: 0,
+  });
 
   const propsRef = useRef({
     view,
@@ -1490,61 +1494,81 @@ export function CatanCanvas({
         }
         localAnchors.players = { x: 8, y: topBarY, w: rosterAvailW, h: topPillH };
 
-        // --- B. STATUS HEADLINE PILL (BELOW TOP BAR ON DESKTOP/PORTRAIT, BOTTOM-CENTER ON SHORT LANDSCAPE) ---
+        // --- B. STATUS HEADLINE PILL (AUTO-HIDES AFTER 15s UNLESS IN BUILD MODE) ---
         if (curHud.statusHeadline) {
-          const statusY = isLandscapeShort ? height - 23 : topBarY + topPillH + 5;
-          const statusH = isLandscapeShort ? 19 : 22;
-          ctx.save();
-          ctx.font = `800 ${isLandscapeShort ? 9.5 : 10.5}px system-ui, sans-serif`;
-          const cancelExtra = curHud.buildMode ? 48 : 0;
-          const maxTxtW = isLandscapeShort
-            ? Math.max(120, boardRight - boardLeft - 24 - cancelExtra)
-            : Math.min(width - 28 - cancelExtra, 520);
-          const clipped = truncateText(ctx, curHud.statusHeadline, maxTxtW);
-          const pillW = Math.min(
-            isLandscapeShort ? boardRight - boardLeft - 6 : width - 16,
-            ctx.measureText(clipped).width + 22 + cancelExtra
-          );
-          const pillX = isLandscapeShort
-            ? (boardLeft + boardRight - pillW) / 2
-            : (width - pillW) / 2;
+          if (statusBannerRef.current.text !== curHud.statusHeadline) {
+            statusBannerRef.current = {
+              text: curHud.statusHeadline,
+              shownAtMs: nowMs,
+            };
+          }
+          const statusAge = nowMs - statusBannerRef.current.shownAtMs;
+          const STATUS_TTL_MS = 15000;
+          const keepVisible = Boolean(curHud.buildMode);
+          const statusAlpha = keepVisible
+            ? 1
+            : statusAge >= STATUS_TTL_MS
+              ? 0
+              : statusAge > STATUS_TTL_MS - 800
+                ? (STATUS_TTL_MS - statusAge) / 800
+                : 1;
 
-          drawCatanRoundedRect(ctx, pillX, statusY, pillW, statusH, 10);
-          ctx.fillStyle = curHud.buildMode
-            ? "rgba(120, 53, 15, 0.92)"
-            : "rgba(15, 23, 42, 0.82)";
-          ctx.fill();
-          ctx.strokeStyle = curHud.buildMode
-            ? "#facc15"
-            : "rgba(148, 163, 184, 0.35)";
-          ctx.lineWidth = 1.2;
-          ctx.stroke();
+          if (statusAlpha > 0.01) {
+            const statusY = isLandscapeShort ? height - 23 : topBarY + topPillH + 5;
+            const statusH = isLandscapeShort ? 19 : 22;
+            ctx.save();
+            ctx.globalAlpha = statusAlpha;
+            ctx.font = `800 ${isLandscapeShort ? 9.5 : 10.5}px system-ui, sans-serif`;
+            const cancelExtra = curHud.buildMode ? 48 : 0;
+            const maxTxtW = isLandscapeShort
+              ? Math.max(120, boardRight - boardLeft - 24 - cancelExtra)
+              : Math.min(width - 28 - cancelExtra, 520);
+            const clipped = truncateText(ctx, curHud.statusHeadline, maxTxtW);
+            const pillW = Math.min(
+              isLandscapeShort ? boardRight - boardLeft - 6 : width - 16,
+              ctx.measureText(clipped).width + 22 + cancelExtra
+            );
+            const pillX = isLandscapeShort
+              ? (boardLeft + boardRight - pillW) / 2
+              : (width - pillW) / 2;
 
-          ctx.fillStyle = "#fef08a";
-          ctx.textAlign = "left";
-          ctx.textBaseline = "middle";
-          ctx.fillText(clipped, pillX + 11, statusY + statusH / 2 + 0.5);
-          ctx.restore();
+            drawCatanRoundedRect(ctx, pillX, statusY, pillW, statusH, 10);
+            ctx.fillStyle = curHud.buildMode
+              ? "rgba(120, 53, 15, 0.92)"
+              : "rgba(15, 23, 42, 0.82)";
+            ctx.fill();
+            ctx.strokeStyle = curHud.buildMode
+              ? "#facc15"
+              : "rgba(148, 163, 184, 0.35)";
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
 
-          if (curHud.buildMode) {
-            drawUiBtn({
-              id: "btn-cancel-build",
-              x: pillX + pillW - 42,
-              y: statusY + 2,
-              w: 38,
-              h: statusH - 4,
-              bg: "rgba(30, 41, 59, 0.95)",
-              border: "#94a3b8",
-              enabled: true,
-              onClick: () => curHud.onToggleBuildMode(null),
-              drawContent: (cx, cy) => {
-                ctx.fillStyle = "#f8fafc";
-                ctx.font = "900 9px system-ui, sans-serif";
-                ctx.textAlign = "center";
-                ctx.textBaseline = "middle";
-                ctx.fillText("Hủy", cx, cy + 0.5);
-              },
-            });
+            ctx.fillStyle = "#fef08a";
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillText(clipped, pillX + 11, statusY + statusH / 2 + 0.5);
+            ctx.restore();
+
+            if (curHud.buildMode) {
+              drawUiBtn({
+                id: "btn-cancel-build",
+                x: pillX + pillW - 42,
+                y: statusY + 2,
+                w: 38,
+                h: statusH - 4,
+                bg: "rgba(30, 41, 59, 0.95)",
+                border: "#94a3b8",
+                enabled: true,
+                onClick: () => curHud.onToggleBuildMode(null),
+                drawContent: (cx, cy) => {
+                  ctx.fillStyle = "#f8fafc";
+                  ctx.font = "900 9px system-ui, sans-serif";
+                  ctx.textAlign = "center";
+                  ctx.textBaseline = "middle";
+                  ctx.fillText("Hủy", cx, cy + 0.5);
+                },
+              });
+            }
           }
         }
 
