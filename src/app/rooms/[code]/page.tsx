@@ -118,9 +118,19 @@ import {
   CitadelsDuelRoom,
   CitadelsDuelRulesContent,
 } from "@/components/rooms/citadels-duel-room";
+import {
+  CatanConfigContent,
+  CatanRoom,
+  CatanRulesContent,
+} from "@/components/rooms/catan-room";
 import type { GameRoomModuleProps } from "@/components/rooms/types";
 
 const RULES_MODAL_META: Record<string, { title: string; subtitle: string }> = {
+  catan: {
+    title: "Luật Chơi Catan (Những Người Khai Hoang • 2–4 Người)",
+    subtitle:
+      "Đảo 19 Ô Lục Giác & 9 Cảng Biển • Xúc Xắc 2d6 • Giao Thương Ngân Hàng & Người Chơi • 25 Thẻ Phát Triển • Biến Thể 2P Trung Lập",
+  },
   "citadels-duel": {
     title: "Luật Chơi Citadels Duel (Đối Kháng 1v1 • Việt Hóa)",
     subtitle:
@@ -587,7 +597,8 @@ function RoomPageContent({
     cartridgeId === "uno" ||
     cartridgeId === "azul" ||
     cartridgeId === "ticket-to-ride" ||
-    cartridgeId === "sushi-go";
+    cartridgeId === "sushi-go" ||
+    cartridgeId === "catan";
 
   return (
     <div
@@ -822,6 +833,8 @@ function RoomPageContent({
       {/* Active Game Room Module (mounts once all assets are preloaded) */}
       {!assetLoader.ready ? (
         <div className="flex-1 min-h-0 bg-slate-950" />
+      ) : cartridgeId === "catan" ? (
+        <CatanRoom {...roomProps} />
       ) : cartridgeId === "citadels-duel" ? (
         <CitadelsDuelRoom {...roomProps} />
       ) : cartridgeId === "king-of-tokyo" ? (
@@ -917,7 +930,14 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {cartridgeId === "citadels-duel" ? (
+              {cartridgeId === "catan" ? (
+                <CatanConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
+              ) : cartridgeId === "citadels-duel" ? (
                 <CitadelsDuelConfigContent
                   snapshot={snapshot}
                   isLobby={isLobby}
@@ -1101,7 +1121,9 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              {cartridgeId === "citadels-duel" ? (
+              {cartridgeId === "catan" ? (
+                <CatanRulesContent />
+              ) : cartridgeId === "citadels-duel" ? (
                 <CitadelsDuelRulesContent />
               ) : cartridgeId === "king-of-tokyo" ? (
                 <KingOfTokyoRulesContent />

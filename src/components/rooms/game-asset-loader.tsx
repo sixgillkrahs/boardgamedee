@@ -366,6 +366,21 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
       { url: "/sprites/citadels-duel-small-chars.webp", labelVi: "Chân dung 9 Nhân vật" },
     ],
   },
+  catan: {
+    titleVi: "Catan • Những Người Khai Hoang",
+    assets: [
+      { url: "/covers/catan-cover.webp?v=3", labelVi: "Ảnh bìa hộp Catan chính thức" },
+      { url: "/sprites/catan-lobby-bg.webp", labelVi: "Ảnh nền sảnh hoàng hôn Catan" },
+      { url: "/sprites/catan-hexes.webp", labelVi: "Đảo 19 ô địa hình & khung biển 4 biến thể" },
+      { url: "/sprites/catan-harbors.png", labelVi: "Bộ 7 tàu Cảng giao thương biển" },
+      { url: "/sprites/catan-numbers.png", labelVi: "Bộ 10 thẻ số xác suất (2–12)" },
+      { url: "/sprites/catan-robber.png", labelVi: "Quân Tên Cướp gỗ nguyên bản" },
+      { url: "/sprites/catan-icons.webp", labelVi: "Biểu tượng tài nguyên & quân gỗ 3D 8 màu" },
+      { url: "/sprites/catan-cards-vi.webp", labelVi: "Bộ thẻ Tài nguyên & Phát triển Việt hóa" },
+      { url: "/sprites/catan-summary-vi.webp", labelVi: "Bảng Chi Phí Xây Dựng Việt hóa" },
+      { url: "/sprites/catan-trade-icon.png", labelVi: "Biểu tượng Giao thương" },
+    ],
+  },
 };
 
 /** Session-level cache so re-entering or re-rendering an already loaded game is instant */

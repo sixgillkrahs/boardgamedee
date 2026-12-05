@@ -21,6 +21,7 @@ import { ticketToRideCartridge } from "@/cartridges/ticket-to-ride";
 import { sushiGoCartridge } from "@/cartridges/sushi-go";
 import { kingOfTokyoCartridge } from "@/cartridges/king-of-tokyo";
 import { citadelsDuelCartridge } from "@/cartridges/citadels-duel";
+import { catanCartridge } from "@/cartridges/catan";
 
 export type CatalogCategory =
   | "duel"
@@ -69,6 +70,7 @@ const CARTRIDGES = new Map<string, GameCartridge<any, any, any, any>>([
   [sushiGoCartridge.cartridgeId, sushiGoCartridge],
   [kingOfTokyoCartridge.cartridgeId, kingOfTokyoCartridge],
   [citadelsDuelCartridge.cartridgeId, citadelsDuelCartridge],
+  [catanCartridge.cartridgeId, catanCartridge],
 ]);
 
 export function getCartridge(
@@ -393,6 +395,20 @@ export function listCartridges(): CatalogEntry[] {
       badgeVi: "Mới • Việt Hóa 100% • 1v1",
       accentColor: "#eab308",
       coverImage: "/covers/citadels-duel-cover.webp?v=3",
+    },
+    {
+      cartridgeId: catanCartridge.cartridgeId,
+      title: catanCartridge.title,
+      genreVi: "Chiến thuật kinh điển • Khai hoang, Giao thương & Xây dựng",
+      categories: ["strategy", "party"],
+      subtitle: catanCartridge.subtitle,
+      description: catanCartridge.description,
+      minSeats: catanCartridge.minSeats,
+      maxSeats: catanCartridge.maxSeats,
+      available: true,
+      badgeVi: "Mới • Việt Hóa 100% • 2–4P",
+      accentColor: "#f59e0b",
+      coverImage: "/covers/catan-cover.webp?v=3",
     },
   ];
   return entries.filter((entry) => !entry.hidden);
