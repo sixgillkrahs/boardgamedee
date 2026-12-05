@@ -21,3 +21,7 @@ Uses the five canonical triage roles (`needs-triage`, `needs-info`, `ready-for-a
 ### Domain docs
 
 Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `docs/agents/domain.md`.
+
+## UI & Responsive Design
+
+Every page, game room, Canvas board, modal, and guided tour must be optimized for **desktop**, **mobile portrait** (`360–430px` wide), and **mobile landscape** (short viewport height `<= 500px`, e.g. `667×375`–`932×430`). When creating or editing any UI or Canvas component, read `docs/agents/mobile-responsive.md` and satisfy every criterion in it.

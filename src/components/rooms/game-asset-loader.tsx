@@ -337,6 +337,35 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
       { url: "/sprites/sushi-go-fridge-door.webp", labelVi: "Cửa kính tủ lạnh Pudding" },
     ],
   },
+  "king-of-tokyo": {
+    titleVi: "King of Tokyo",
+    assets: [
+      { url: "/covers/king-of-tokyo-cover.webp", labelVi: "Ảnh bìa hộp King of Tokyo 2D" },
+      { url: "/sprites/kot-arena-board.webp", labelVi: "Đấu trường Tokyo City & Bay 16:9" },
+      { url: "/sprites/kot-monsters-sheet.png", labelVi: "Chân dung 6 Quái Thú Kaiju" },
+      { url: "/sprites/kot-monsters-standees.png", labelVi: "Mô hình đứng 6 Quái Thú Kaiju" },
+      { url: "/sprites/kot-dice-sheet.png", labelVi: "Bộ xúc xắc Đen & Xanh Lá" },
+      { url: "/sprites/kot-keep-cards.webp", labelVi: "Bộ 48 tranh thẻ Giữ (Keep)" },
+      { url: "/sprites/kot-discard-cards.webp", labelVi: "Bộ 18 tranh thẻ Bỏ (Discard)" },
+      { url: "/sprites/kot-card-back.png", labelVi: "Mặt lưng chồng bài Power Cards" },
+      { url: "/sprites/kot-tokens-sheet.png", labelVi: "Token Độc, Thu Nhỏ, Khói & Mimic" },
+      { url: "/sprites/kot-energy-cube.png", labelVi: "Khối Năng Lượng xanh phát sáng" },
+      { url: "/sprites/kot-icons.png", labelVi: "Biểu tượng chiến đấu Tokyo" },
+    ],
+  },
+  "citadels-duel": {
+    titleVi: "Citadels Duel",
+    assets: [
+      { url: "/covers/citadels-duel-cover.webp?v=3", labelVi: "Ảnh bìa Citadels Duel" },
+      { url: "/sprites/citadels-duel-council-board.webp", labelVi: "Bàn Hội đồng 9 ghế" },
+      { url: "/sprites/citadels-duel-council-tokens.png", labelVi: "Quân Hoa Hồng Trắng & Đen" },
+      { url: "/sprites/citadels-duel-kings-guard.png", labelVi: "Tượng Cận Vệ Hoàng gia" },
+      { url: "/sprites/citadels-duel-gold.png", labelVi: "Đồng vàng ngân khố" },
+      { url: "/sprites/citadels-duel-characters-vi.webp", labelVi: "Bộ 9 lá Nhân vật Việt hóa" },
+      { url: "/sprites/citadels-duel-districts-vi.webp", labelVi: "Bộ 60 ô Công trình 2 phe Việt hóa" },
+      { url: "/sprites/citadels-duel-small-chars.webp", labelVi: "Chân dung 9 Nhân vật" },
+    ],
+  },
 };
 
 /** Session-level cache so re-entering or re-rendering an already loaded game is instant */

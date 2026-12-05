@@ -19,6 +19,8 @@ import { unoCartridge } from "@/cartridges/uno";
 import { azulCartridge } from "@/cartridges/azul";
 import { ticketToRideCartridge } from "@/cartridges/ticket-to-ride";
 import { sushiGoCartridge } from "@/cartridges/sushi-go";
+import { kingOfTokyoCartridge } from "@/cartridges/king-of-tokyo";
+import { citadelsDuelCartridge } from "@/cartridges/citadels-duel";
 
 export type CatalogCategory =
   | "duel"
@@ -41,6 +43,7 @@ export interface CatalogEntry {
   badgeVi: string;
   accentColor: string;
   coverImage?: string;
+  hidden?: boolean;
 }
 
 const CARTRIDGES = new Map<string, GameCartridge<any, any, any, any>>([
@@ -64,6 +67,8 @@ const CARTRIDGES = new Map<string, GameCartridge<any, any, any, any>>([
   [azulCartridge.cartridgeId, azulCartridge],
   [ticketToRideCartridge.cartridgeId, ticketToRideCartridge],
   [sushiGoCartridge.cartridgeId, sushiGoCartridge],
+  [kingOfTokyoCartridge.cartridgeId, kingOfTokyoCartridge],
+  [citadelsDuelCartridge.cartridgeId, citadelsDuelCartridge],
 ]);
 
 export function getCartridge(
@@ -79,7 +84,7 @@ export function registerCartridge(
 }
 
 export function listCartridges(): CatalogEntry[] {
-  return [
+  const entries: CatalogEntry[] = [
     {
       cartridgeId: werewolfCartridge.cartridgeId,
       title: werewolfCartridge.title,
@@ -360,5 +365,35 @@ export function listCartridges(): CatalogEntry[] {
       accentColor: "#ef4444",
       coverImage: "/covers/sushi-go-cover.webp",
     },
+    {
+      cartridgeId: kingOfTokyoCartridge.cartridgeId,
+      title: kingOfTokyoCartridge.title,
+      genreVi: "Đại Chiến Kaiju • 2–6 Người & 66 Thẻ Power",
+      categories: ["party", "strategy", "card"],
+      subtitle: kingOfTokyoCartridge.subtitle,
+      description: kingOfTokyoCartridge.description,
+      minSeats: kingOfTokyoCartridge.minSeats,
+      maxSeats: kingOfTokyoCartridge.maxSeats,
+      available: true,
+      badgeVi: "Mới • 2–6P • 66 Thẻ 2nd Ed",
+      accentColor: "#f43f5e",
+      coverImage: "/covers/king-of-tokyo-cover.webp",
+      hidden: true,
+    },
+    {
+      cartridgeId: citadelsDuelCartridge.cartridgeId,
+      title: citadelsDuelCartridge.title,
+      genreVi: "Đối kháng 1v1 • Thành Phố 4×4 & Hội Đồng 9 Ghế",
+      categories: ["duel", "strategy", "card"],
+      subtitle: citadelsDuelCartridge.subtitle,
+      description: citadelsDuelCartridge.description,
+      minSeats: citadelsDuelCartridge.minSeats,
+      maxSeats: citadelsDuelCartridge.maxSeats,
+      available: true,
+      badgeVi: "Mới • Việt Hóa 100% • 1v1",
+      accentColor: "#eab308",
+      coverImage: "/covers/citadels-duel-cover.webp?v=3",
+    },
   ];
+  return entries.filter((entry) => !entry.hidden);
 }

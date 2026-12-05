@@ -134,3 +134,89 @@ body {
   animation: ik-alert-slide-in-left 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
   will-change: transform, opacity;
 }
+
+/* Citadels Duel tabletop UI motion */
+@keyframes cd-modal-pop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes cd-card-deal {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.9) rotate(-2deg);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, -3px, 0) scale(1.02) rotate(0.4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes cd-stat-delta {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.8);
+  }
+  20% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale(1.08);
+  }
+  80% {
+    opacity: 1;
+    transform: translate3d(0, -10px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -16px, 0) scale(0.92);
+  }
+}
+
+@keyframes cd-action-flash {
+  0% {
+    box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.55);
+    border-color: rgba(250, 204, 21, 0.85);
+  }
+  100% {
+    box-shadow: 0 0 0 10px rgba(250, 204, 21, 0);
+    border-color: rgba(30, 41, 59, 1);
+  }
+}
+
+@keyframes cd-active-ring {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 14px 2px rgba(250, 204, 21, 0.35);
+  }
+}
+
+.animate-cd-modal-pop {
+  animation: cd-modal-pop 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-cd-card-deal {
+  animation: cd-card-deal 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-cd-stat-delta {
+  animation: cd-stat-delta 1350ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-cd-action-flash {
+  animation: cd-action-flash 650ms ease-out;
+}
+
+.animate-cd-active-ring {
+  animation: cd-active-ring 1.8s ease-in-out infinite;
+}

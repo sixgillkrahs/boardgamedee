@@ -1037,10 +1037,10 @@ export function drawFullAirportStrip(
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  const innerPad = 8;
+  const innerPad = w < 120 ? 5 : 8;
   const maxH = h - innerPad * 2;
-  const sideMargin = 32; // space on left for R1..R6 and right for traffic badges
-  const maxW = Math.max(48, w - sideMargin * 2);
+  const sideMargin = Math.min(32, Math.max(20, Math.round(w * 0.24))); // space on left for R1..R6 and right for traffic badges
+  const maxW = Math.max(38, w - sideMargin * 2);
 
   // Exact natural dimensions of this strip in 1x pixels: width ~78.77, height = header + cells + footer
   const natW = 1024 / AIRPORTS_COLS - 2;
@@ -1141,6 +1141,119 @@ export function drawFullAirportStrip(
       ctx.fillStyle = "#4ade80";
       ctx.font = "900 8.5px system-ui, sans-serif";
       ctx.fillText("✓", bxRight + 11.5, ry + rowH / 2);
+    }
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draws a compact horizontal Approach Track bar for mobile portrait screens,
+ * showing every approach space left-to-right with current plane position,
+ * R1..R6 radio distances, remaining traffic counts, and the destination airport.
+ */
+export function drawCompactHorizontalApproachBar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  traffic: number[],
+  approachPos: number,
+  airportCode: string
+): void {
+  const totalSpaces = Math.max(1, traffic.length);
+  ctx.save();
+  drawRoundedRect(ctx, x, y, w, h, 10);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  const padX = 6;
+  const padY = 4;
+  const gap = 3;
+  const headerH = 13;
+  const cellW = Math.max(
+    18,
+    (w - padX * 2 - gap * (totalSpaces - 1)) / totalSpaces
+  );
+  const cellY = y + padY + headerH;
+  const cellH = Math.max(24, h - padY * 2 - headerH);
+
+  // Subtle top label
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#7dd3fc";
+  ctx.font = "800 8.5px system-ui, sans-serif";
+  ctx.fillText("ĐƯỜNG TIẾP CẬN", x + padX + 1, y + padY + headerH / 2);
+
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#fde047";
+  ctx.font = "900 8.5px system-ui, sans-serif";
+  const distLeft = Math.max(0, totalSpaces - 1 - approachPos);
+  ctx.fillText(
+    distLeft === 0 ? `TẠI ${airportCode}` : `CÁCH ${airportCode} ${distLeft} Ô`,
+    x + w - padX - 1,
+    y + padY + headerH / 2
+  );
+
+  for (let pos = 0; pos < totalSpaces; pos++) {
+    const cx = x + padX + pos * (cellW + gap);
+    const isCur = pos === approachPos;
+    const isPassed = pos < approachPos;
+    const isAirport = pos === totalSpaces - 1;
+    const planes = traffic[pos] ?? 0;
+    const rDist = pos - approachPos + 1;
+
+    drawRoundedRect(ctx, cx, cellY, cellW, cellH, 5);
+    ctx.fillStyle = isCur
+      ? "rgba(250, 204, 21, 0.24)"
+      : isAirport
+        ? "rgba(14, 116, 144, 0.45)"
+        : isPassed
+          ? "rgba(30, 41, 59, 0.45)"
+          : "rgba(15, 39, 74, 0.85)";
+    ctx.fill();
+    ctx.strokeStyle = isCur
+      ? "#fde047"
+      : isAirport
+        ? "#38bdf8"
+        : "rgba(148, 163, 184, 0.28)";
+    ctx.lineWidth = isCur ? 1.8 : 1;
+    ctx.stroke();
+
+    // Top tiny R1..R6 radio range tag (or airport code on far right)
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    if (rDist >= 1 && rDist <= 6) {
+      ctx.fillStyle = isCur ? "#fde047" : "#7dd3fc";
+      ctx.font = "900 8px system-ui, sans-serif";
+      ctx.fillText(`R${rDist}`, cx + cellW / 2, cellY + 7);
+    } else if (isAirport) {
+      ctx.fillStyle = "#bae6fd";
+      ctx.font = "900 7.5px system-ui, sans-serif";
+      ctx.fillText(airportCode, cx + cellW / 2, cellY + 7);
+    }
+
+    // Center/Bottom: current plane marker or traffic count / clear check
+    const bodyY = cellY + cellH * 0.65;
+    if (planes > 0) {
+      const pillW = Math.min(cellW - 4, 22);
+      const pillH = 13;
+      drawRoundedRect(ctx, cx + (cellW - pillW) / 2, bodyY - pillH / 2, pillW, pillH, 4);
+      ctx.fillStyle = "rgba(153, 27, 27, 0.92)";
+      ctx.fill();
+      ctx.fillStyle = "#fecaca";
+      ctx.font = "900 8.5px system-ui, sans-serif";
+      ctx.fillText(`×${planes}`, cx + cellW / 2, bodyY + 0.5);
+    } else if (isCur) {
+      drawMiniPlaneIcon(ctx, cx + cellW / 2, bodyY, 0.36, "#38bdf8", true);
+    } else if (!isPassed) {
+      ctx.fillStyle = "#4ade80";
+      ctx.font = "900 9.5px system-ui, sans-serif";
+      ctx.fillText("✓", cx + cellW / 2, bodyY + 0.5);
     }
   }
 

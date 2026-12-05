@@ -1,7 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
-import { SkyTeamCanvas } from "@/components/sky-team-canvas";
+import React, { useRef, useState } from "react";
+import {
+  SkyTeamCanvas,
+  type SkyTeamTourAnchors,
+} from "@/components/sky-team-canvas";
 import {
   SKY_TEAM_AIRPORT_IDS,
   SKY_TEAM_AIRPORTS,
@@ -13,6 +16,11 @@ import {
   SharedLobbySidebar,
   SidebarDrawerButtons,
 } from "./shared-lobby-sidebar";
+import {
+  SKY_TEAM_LOBBY_TOUR_STEPS,
+  SKY_TEAM_MATCH_TOUR_STEPS,
+  SkyTeamSpotlightTour,
+} from "./sky-team-tour";
 import type { GameConfigModalProps, GameRoomModuleProps } from "./types";
 
 export function SkyTeamRoom({
@@ -97,21 +105,24 @@ export function SkyTeamRoom({
     setRerollIndices([]);
   };
 
+  const [tourOpen, setTourOpen] = useState(false);
+  const tourAnchorsRef = useRef<SkyTeamTourAnchors>({});
+
   const showLobbySidebar = isLobby || !skyView;
 
   return (
     <main
-      className={`relative flex-1 min-h-0 flex flex-col lg:flex-row w-full gap-2 ${
-        isExpanded ? "p-0" : "p-1.5 sm:p-2"
+      className={`relative flex-1 min-h-0 flex flex-col lg:flex-row w-full gap-1.5 sm:gap-2 ${
+        isExpanded ? "p-0" : "p-1 sm:p-2"
       }`}
     >
       <div
-        className={`flex-1 relative min-h-[380px] ${
+        className={`flex-1 relative min-h-0 ${
           isExpanded
             ? "h-full"
             : showLobbySidebar
-              ? "h-[58vh] sm:h-[64vh] lg:h-[calc(100vh-62px)] lg:min-h-[600px]"
-              : "h-[calc(100dvh-54px)] min-h-[540px]"
+              ? "h-[46dvh] sm:h-[56dvh] lg:h-[calc(100dvh-60px)] min-h-[240px] lg:min-h-[540px]"
+              : "h-[calc(100dvh-52px)] min-h-[280px]"
         }`}
       >
         <SkyTeamCanvas
@@ -126,6 +137,7 @@ export function SkyTeamRoom({
           rerollMode={rerollMode}
           rerollSelectedIndices={rerollIndices}
           soundEnabled={soundEnabled}
+          tourAnchorsRef={tourAnchorsRef}
           onSelectDie={setSelectedDieIndex}
           onToggleRerollDie={toggleRerollDie}
           onStartRerollMode={() => {
@@ -156,10 +168,25 @@ export function SkyTeamRoom({
             void sendRoomAction({ type: "MATCH_COMMAND", command: cmd })
           }
         />
+
+        {/* Compact Floating Guided Tour Trigger during Match (positioned cleanly clear of dice & slots) */}
+        {!showLobbySidebar && !tourOpen && (
+          <button
+            type="button"
+            onClick={() => setTourOpen(true)}
+            title="Mở hướng dẫn chơi Sky Team tương tác"
+            className="absolute z-20 max-sm:top-[96px] max-sm:right-2 sm:bottom-2.5 sm:right-2.5 rounded-full border border-sky-400/65 bg-slate-950/90 hover:bg-sky-950/90 px-2.5 py-1 text-[11px] font-extrabold text-sky-200 shadow-lg backdrop-blur-sm transition cursor-pointer"
+          >
+            Hướng dẫn
+          </button>
+        )}
       </div>
 
       {showLobbySidebar && (
-        <aside className="w-full lg:w-76 xl:w-84 lg:max-h-[calc(100vh-62px)] lg:overflow-y-auto shrink-0 rounded-2xl border border-slate-800 bg-slate-900/95 p-3 sm:p-4 shadow-xl flex flex-col justify-between gap-3">
+        <aside
+          data-tour="st-lobby-sidebar"
+          className="w-full lg:w-76 xl:w-84 lg:max-h-[calc(100dvh-60px)] lg:overflow-y-auto shrink-0 rounded-2xl border border-slate-800 bg-slate-900/95 p-3 sm:p-4 shadow-xl flex flex-col justify-between gap-3"
+        >
           <SharedLobbySidebar
             snapshot={snapshot}
             busy={busy}
@@ -167,12 +194,34 @@ export function SkyTeamRoom({
             defaultRequirementHint="Cần đúng 2 người chơi (hoặc thêm 1 Bot làm đồng đội) để cất cánh."
             sendRoomAction={sendRoomAction}
           />
-          <SidebarDrawerButtons
-            messagesCount={snapshot?.messages.length ?? 0}
-            onOpenDrawer={onOpenDrawer}
-          />
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => setTourOpen(true)}
+              className="w-full rounded-xl border border-sky-500/50 bg-sky-500/15 hover:bg-sky-500/25 px-3 py-2 text-xs font-extrabold text-sky-200 transition cursor-pointer"
+            >
+              Hướng dẫn chơi từng bước
+            </button>
+            <SidebarDrawerButtons
+              messagesCount={snapshot?.messages.length ?? 0}
+              onOpenDrawer={onOpenDrawer}
+            />
+          </div>
         </aside>
       )}
+
+      {/* Interactive Spotlight Tour (Lobby & Match) */}
+      <SkyTeamSpotlightTour
+        key={showLobbySidebar ? "lobby" : "match"}
+        open={tourOpen}
+        steps={
+          showLobbySidebar
+            ? SKY_TEAM_LOBBY_TOUR_STEPS
+            : SKY_TEAM_MATCH_TOUR_STEPS
+        }
+        anchorsRef={tourAnchorsRef}
+        onClose={() => setTourOpen(false)}
+      />
     </main>
   );
 }

@@ -35,6 +35,23 @@ const PLAYER_FILTERS: { id: PlayersFilterId; label: string }[] = [
   { id: "5_plus", label: "5+ người" },
 ];
 
+function normalizeSearchText(raw: string): string {
+  return raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .toLowerCase()
+    .trim();
+}
+
+function matchesSearchQuery(entry: CatalogEntry, normalizedQuery: string): boolean {
+  if (!normalizedQuery) return true;
+  const haystack = normalizeSearchText(
+    `${entry.title} ${entry.cartridgeId} ${entry.genreVi} ${entry.subtitle}`
+  );
+  return haystack.includes(normalizedQuery);
+}
+
 function matchesPlayersFilter(
   entry: CatalogEntry,
   filter: PlayersFilterId
@@ -103,7 +120,16 @@ function GoogleLogoSvg({ className = "h-4 w-4" }: { className?: string }) {
 
 export default function HomePage() {
   const router = useRouter();
-  const cartridges: CatalogEntry[] = listCartridges();
+  const cartridges: CatalogEntry[] = useMemo(
+    () =>
+      [...listCartridges()].sort((a, b) =>
+        a.title.localeCompare(b.title, "vi", {
+          sensitivity: "base",
+          numeric: true,
+        })
+      ),
+    []
+  );
 
   const [actor, setActor] = useState<ActorInfo | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -114,6 +140,7 @@ export default function HomePage() {
   const [savedNotice, setSavedNotice] = useState(false);
   const [roomCode, setRoomCode] = useState("");
   const [selectedCartridgeId, setSelectedCartridgeId] = useState("jaipur");
+  const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilterId>("all");
   const [playersFilter, setPlayersFilter] = useState<PlayersFilterId>("all");
   const [busy, setBusy] = useState(false);
@@ -125,16 +152,25 @@ export default function HomePage() {
   // Google OAuth setup guide modal (shown only when .env doesn't have GOOGLE_CLIENT_ID/SECRET yet)
   const [showGoogleSetupModal, setShowGoogleSetupModal] = useState(false);
 
+  const normalizedSearch = useMemo(
+    () => normalizeSearchText(searchQuery),
+    [searchQuery]
+  );
+
   const filteredCartridges = useMemo(() => {
     return cartridges.filter((item) => {
+      const searchOk = matchesSearchQuery(item, normalizedSearch);
       const catOk =
         categoryFilter === "all" || item.categories.includes(categoryFilter);
       const playersOk = matchesPlayersFilter(item, playersFilter);
-      return catOk && playersOk;
+      return searchOk && catOk && playersOk;
     });
-  }, [cartridges, categoryFilter, playersFilter]);
+  }, [cartridges, normalizedSearch, categoryFilter, playersFilter]);
 
-  const hasActiveFilter = categoryFilter !== "all" || playersFilter !== "all";
+  const hasActiveFilter =
+    normalizedSearch.length > 0 ||
+    categoryFilter !== "all" ||
+    playersFilter !== "all";
 
   useEffect(() => {
     fetch("/api/actor")
@@ -509,6 +545,9 @@ export default function HomePage() {
                   ? `${filteredCartridges.length}/${cartridges.length}`
                   : cartridges.length}
               </span>
+              <span className="rounded-lg border-[2px] border-[#1d1a4a] bg-[#fbfaff] px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#5a4fd8]">
+                A–Z
+              </span>
             </div>
 
             {hasActiveFilter && (
@@ -517,6 +556,7 @@ export default function HomePage() {
                 preset="quiet"
                 tone="paper"
                 onClick={() => {
+                  setSearchQuery("");
                   setCategoryFilter("all");
                   setPlayersFilter("all");
                 }}
@@ -527,9 +567,43 @@ export default function HomePage() {
             )}
           </div>
 
-          {/* Filter Bar: Category + Player Count */}
+          {/* Filter Bar: Name Search + Category + Player Count */}
           <div className="rounded-[18px] border-[3px] border-[#1d1a4a] bg-white p-3.5 sm:p-4 shadow-[6px_7px_0_#b8b3ff] space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <svg
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#5a4fd8]"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2.6}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm trò chơi theo tên (VD: Azul, Jaipur, Sky Team, UNO...)"
+                aria-label="Tìm trò chơi theo tên"
+                className="w-full rounded-[13px] border-[2.4px] border-[#1d1a4a] bg-[#fbfaff] pl-10 pr-9 py-2 text-xs sm:text-sm font-bold text-[#1d1a4a] placeholder:text-[#8580b0] shadow-[3px_3px_0_#e4e1ff] focus:border-[#ff5fa8] focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Xóa từ khóa tìm kiếm"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg border-[1.8px] border-[#1d1a4a] bg-white hover:bg-[#ffe4ef] px-1.5 py-0.5 text-[11px] font-black text-[#1d1a4a] cursor-pointer"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t-[2px] border-[#eceaff]">
               <span className="text-[11px] font-black uppercase tracking-wider text-[#5a4fd8] mr-1">
                 Thể loại:
               </span>
@@ -537,11 +611,14 @@ export default function HomePage() {
                 const active = categoryFilter === f.id;
                 const count =
                   f.id === "all"
-                    ? cartridges.filter((c) =>
-                        matchesPlayersFilter(c, playersFilter)
+                    ? cartridges.filter(
+                        (c) =>
+                          matchesSearchQuery(c, normalizedSearch) &&
+                          matchesPlayersFilter(c, playersFilter)
                       ).length
                     : cartridges.filter(
                         (c) =>
+                          matchesSearchQuery(c, normalizedSearch) &&
                           c.categories.includes(f.id as CatalogCategory) &&
                           matchesPlayersFilter(c, playersFilter)
                       ).length;
@@ -566,10 +643,11 @@ export default function HomePage() {
               {PLAYER_FILTERS.map((f) => {
                 const active = playersFilter === f.id;
                 const count = cartridges.filter((c) => {
+                  const searchOk = matchesSearchQuery(c, normalizedSearch);
                   const catOk =
                     categoryFilter === "all" ||
                     c.categories.includes(categoryFilter);
-                  return catOk && matchesPlayersFilter(c, f.id);
+                  return searchOk && catOk && matchesPlayersFilter(c, f.id);
                 }).length;
                 return (
                   <SakugaFilterPill
@@ -589,13 +667,14 @@ export default function HomePage() {
           {filteredCartridges.length === 0 ? (
             <div className="rounded-[18px] border-[3px] border-dashed border-[#1d1a4a] bg-white p-8 text-center space-y-3 shadow-[5px_6px_0_#d7d3ff]">
               <p className="text-sm font-extrabold text-[#1d1a4a]">
-                Không có trò chơi nào khớp với tổ hợp bộ lọc hiện tại.
+                Không có trò chơi nào khớp với từ khóa hoặc bộ lọc hiện tại.
               </p>
               <SakugaButton
                 type="button"
                 preset="pop"
                 tone="accent"
                 onClick={() => {
+                  setSearchQuery("");
                   setCategoryFilter("all");
                   setPlayersFilter("all");
                 }}

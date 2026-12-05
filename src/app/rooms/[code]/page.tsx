@@ -108,9 +108,29 @@ import {
   SushiGoRoom,
   SushiGoRulesContent,
 } from "@/components/rooms/sushi-go-room";
+import {
+  KingOfTokyoConfigContent,
+  KingOfTokyoRoom,
+  KingOfTokyoRulesContent,
+} from "@/components/rooms/king-of-tokyo-room";
+import {
+  CitadelsDuelConfigContent,
+  CitadelsDuelRoom,
+  CitadelsDuelRulesContent,
+} from "@/components/rooms/citadels-duel-room";
 import type { GameRoomModuleProps } from "@/components/rooms/types";
 
 const RULES_MODAL_META: Record<string, { title: string; subtitle: string }> = {
+  "citadels-duel": {
+    title: "Luật Chơi Citadels Duel (Đối Kháng 1v1 • Việt Hóa)",
+    subtitle:
+      "Hoa Hồng Trắng vs Hoa Hồng Đen • 9 Nhân Vật • Thành Phố Chung 4×4 • Bàn Hội Đồng 9 Ghế • Cận Vệ Hoàng Gia",
+  },
+  "king-of-tokyo": {
+    title: "Luật Chơi King of Tokyo (2nd Edition • 2–6 Người)",
+    subtitle:
+      "6 Kaiju • 6 Xúc Xắc Đen + 2 Xúc Xắc Xanh • Tokyo City & Tokyo Bay • 66 Thẻ Power Cards • Đạt 20★ hoặc Sống Sót Cuối Cùng",
+  },
   "sushi-go": {
     title: "Luật Chơi Sushi Go! (Băng Chuyền Sushi • 2–5 Người)",
     subtitle:
@@ -802,6 +822,10 @@ function RoomPageContent({
       {/* Active Game Room Module (mounts once all assets are preloaded) */}
       {!assetLoader.ready ? (
         <div className="flex-1 min-h-0 bg-slate-950" />
+      ) : cartridgeId === "citadels-duel" ? (
+        <CitadelsDuelRoom {...roomProps} />
+      ) : cartridgeId === "king-of-tokyo" ? (
+        <KingOfTokyoRoom {...roomProps} />
       ) : cartridgeId === "sushi-go" ? (
         <SushiGoRoom {...roomProps} />
       ) : cartridgeId === "ticket-to-ride" ? (
@@ -893,7 +917,21 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {cartridgeId === "sushi-go" ? (
+              {cartridgeId === "citadels-duel" ? (
+                <CitadelsDuelConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
+              ) : cartridgeId === "king-of-tokyo" ? (
+                <KingOfTokyoConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
+              ) : cartridgeId === "sushi-go" ? (
                 <SushiGoConfigContent
                   snapshot={snapshot}
                   isLobby={isLobby}
@@ -1063,7 +1101,11 @@ function RoomPageContent({
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
-              {cartridgeId === "sushi-go" ? (
+              {cartridgeId === "citadels-duel" ? (
+                <CitadelsDuelRulesContent />
+              ) : cartridgeId === "king-of-tokyo" ? (
+                <KingOfTokyoRulesContent />
+              ) : cartridgeId === "sushi-go" ? (
                 <SushiGoRulesContent />
               ) : cartridgeId === "ticket-to-ride" ? (
                 <TicketToRideRulesContent />
