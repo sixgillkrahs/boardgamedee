@@ -25,6 +25,7 @@ import {
   drawCatanWaterHex,
   getCatanImage,
   getOwnerColorHex,
+  tracePointyHexPath,
 } from "@/canvas/catan-art";
 
 const OUTER_WATER_RING: Array<{ q: number; r: number }> = (() => {
@@ -488,6 +489,30 @@ export function CatanCanvas({
                 durMs: 750,
                 maxScale: 1.5,
               });
+            }
+          } else {
+            // Highlight & pulse EVERY hex matching the rolled number (even if no building yet or blocked by Robber!)
+            for (const h of view.hexes) {
+              if (h.numberToken === sum) {
+                const blocked = h.id === view.robberHexId;
+                producingHexesRef.current.set(h.id, now + 140);
+                pulsesRef.current.push({
+                  nx: h.cx,
+                  ny: h.cy,
+                  color: blocked ? "#f43f5e" : "#fde047",
+                  startMs: now + 160,
+                  durMs: 820,
+                  maxScale: 1.15,
+                });
+                spawnSparks(
+                  h.cx,
+                  h.cy,
+                  blocked ? 10 : 12,
+                  blocked ? ["#f43f5e", "#fb7185"] : ["#fde047", "#fef08a", "#ffffff"],
+                  1.45,
+                  660
+                );
+              }
             }
           }
           calloutsRef.current.push({
@@ -958,17 +983,26 @@ export function CatanCanvas({
         drawCatanHarbor(ctx, hp.x, hp.y, v1p.x, v1p.y, v2p.x, v2p.y, h.kind, scale);
       }
 
-      // 2. Draw 19 Official Terrain Hexes
+      // 2. Draw 19 Official Terrain Hexes (highlighting all hexes matching the rolled dice number!)
       const hlHexSet = new Set(hlHexes);
+      const activeRollSum =
+        curView.lastRoll &&
+        curView.step !== "RollPhase" &&
+        curView.step !== "SetupSettlement" &&
+        curView.step !== "SetupRoad"
+          ? curView.lastRoll[0] + curView.lastRoll[1]
+          : null;
+      const rolledHexIds: number[] = [];
+
       for (const hex of curView.hexes) {
         const hp = toPx(hex.cx, hex.cy);
         const prodStart = producingHexesRef.current.get(hex.id);
         let prodGlow = 0;
         if (prodStart !== undefined) {
           const age = nowMs - prodStart;
-          if (age < 1200) {
-            prodGlow = Math.sin((age / 1200) * Math.PI);
-          } else {
+          if (age >= 0 && age < 1300) {
+            prodGlow = Math.sin((age / 1300) * Math.PI);
+          } else if (age >= 1300) {
             producingHexesRef.current.delete(hex.id);
           }
         }
@@ -977,6 +1011,11 @@ export function CatanCanvas({
           hoveredUiIdRef.current === null &&
           hoveredBoardRef.current?.kind === "hex" &&
           hoveredBoardRef.current.id === hex.id;
+        const isRolled =
+          activeRollSum !== null &&
+          activeRollSum !== 7 &&
+          hex.numberToken === activeRollSum;
+        if (isRolled && !isHl) rolledHexIds.push(hex.id);
 
         drawCatanTerrainHex(ctx, hp.x, hp.y, scale, hex.terrain, hex.numberToken, {
           variant: hex.id,
@@ -984,6 +1023,8 @@ export function CatanCanvas({
           highlighted: isHl,
           hovered: isHov,
           producingGlow: prodGlow,
+          rolledActive: isRolled,
+          rolledPulse: pulse,
         });
 
         if (isHl) {
@@ -995,6 +1036,24 @@ export function CatanCanvas({
             radius: scale * 0.72,
           });
         }
+      }
+
+      // 2b. Glowing border pass on rolled hexes so adjacent hex edges never cover the highlight!
+      for (const hid of rolledHexIds) {
+        const hex = curView.hexes[hid];
+        if (!hex) continue;
+        const hp = toPx(hex.cx, hex.cy);
+        const blocked = hex.id === curView.robberHexId;
+        ctx.save();
+        tracePointyHexPath(ctx, hp.x, hp.y, scale - 1.2);
+        ctx.lineWidth = 3.2 + pulse * 1.1;
+        ctx.strokeStyle = blocked ? "#fb7185" : "#fde047";
+        ctx.shadowColor = blocked
+          ? "rgba(244, 63, 94, 0.9)"
+          : "rgba(250, 204, 21, 0.95)";
+        ctx.shadowBlur = 10 + pulse * 6;
+        ctx.stroke();
+        ctx.restore();
       }
 
       // 3. Draw Roads (with draw-in sweep animation)

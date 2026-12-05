@@ -222,11 +222,14 @@ export function drawCatanTerrainHex(
     highlighted?: boolean;
     hovered?: boolean;
     producingGlow?: number;
+    rolledActive?: boolean;
+    rolledPulse?: number;
   }
 ): void {
   const sheet = getCatanImage(CATAN_ART_URLS.hexes);
   const drawW = Math.sqrt(3) * radius;
   const drawH = 2 * radius;
+  const rp = opts?.rolledPulse ?? 0.5;
 
   ctx.save();
   tracePointyHexPath(ctx, cx, cy, radius + 0.4);
@@ -264,9 +267,19 @@ export function drawCatanTerrainHex(
     ctx.fill();
   }
 
-  // Golden producing highlight flash when dice hit this hex
+  // Persistent sunlit highlight sheen on hexes matching the rolled dice sum
+  if (opts?.rolledActive && !opts.highlighted) {
+    ctx.fillStyle = opts.hasRobber
+      ? `rgba(244, 63, 94, ${0.22 + rp * 0.14})`
+      : `rgba(254, 240, 138, ${0.14 + rp * 0.14})`;
+    ctx.fillRect(cx - drawW / 2, cy - drawH / 2, drawW, drawH);
+  }
+
+  // Initial bright golden flash right when dice hit this hex
   if (opts?.producingGlow && opts.producingGlow > 0) {
-    ctx.fillStyle = `rgba(254, 240, 138, ${opts.producingGlow * 0.42})`;
+    ctx.fillStyle = opts.hasRobber
+      ? `rgba(244, 63, 94, ${opts.producingGlow * 0.4})`
+      : `rgba(254, 240, 138, ${opts.producingGlow * 0.45})`;
     ctx.fillRect(cx - drawW / 2, cy - drawH / 2, drawW, drawH);
   }
 
@@ -296,6 +309,21 @@ export function drawCatanTerrainHex(
     const chitR = Math.max(11.5, radius * 0.35);
     const numSheet = getCatanImage(CATAN_ART_URLS.numbers);
     const col = NUMBER_TOKEN_COL[numberToken];
+
+    // Glowing halo ring around the rolled number chit so players immediately spot it
+    if (opts?.rolledActive && !opts.highlighted) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, chitR + 2.5 + rp * 2, 0, Math.PI * 2);
+      ctx.strokeStyle = opts.hasRobber ? "#fb7185" : "#fde047";
+      ctx.lineWidth = 2.6;
+      ctx.shadowColor = opts.hasRobber
+        ? "rgba(244, 63, 94, 0.9)"
+        : "rgba(250, 204, 21, 0.95)";
+      ctx.shadowBlur = 10;
+      ctx.stroke();
+      ctx.restore();
+    }
 
     ctx.shadowColor = "rgba(0, 0, 0, 0.52)";
     ctx.shadowBlur = 5;
