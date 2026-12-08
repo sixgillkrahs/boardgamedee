@@ -197,6 +197,101 @@ describe("carcassonneCartridge", () => {
     expect(state.step).toBe("MatchOver");
     expect(state.seats[0].scoreBreakdown.farmers).toBe(3);
     expect(state.seats[0].score).toBe(3);
+
+    const view = carcassonneCartridge.projectView({
+      state,
+      viewerSeatNo: 0,
+    });
+    expect(view.endGameScoringSteps.length).toBe(1);
+    const farmerStep = view.endGameScoringSteps[0];
+    expect(farmerStep.kind).toBe("field");
+    expect(farmerStep.points).toBe(3);
+    expect(farmerStep.winnerSeatNos).toEqual([0]);
+    expect(farmerStep.completedCities?.length).toBe(1);
+    expect(farmerStep.completedCities?.[0].tiles.length).toBe(2);
+    expect(farmerStep.meeples.length).toBe(1);
+    expect(farmerStep.meeples[0].featureKind).toBe("field");
+  });
+
+  it("emits ordered endGameScoringSteps for incomplete roads, cities, monasteries, and farmers matching final scores", () => {
+    const init = carcassonneCartridge.createInitialState({
+      config: { enableRiver: false, enableAbbot: true, enableFarmers: true },
+      seats: SEATS,
+      nowMs: 2000,
+      rng: () => 0.25,
+    });
+
+    // Seat 0 places a Monastery (B) at (0,1) with Abbot on monastery
+    let state: CarcassonneState = {
+      ...init.state,
+      activeSeatNo: 0,
+      step: "PlaceTileStep",
+      currentTile: { templateCode: "B", hasGarden: false },
+    };
+    state = carcassonneCartridge.reduce({
+      state,
+      command: { type: "PLACE_TILE", x: 0, y: 1, rotation: 0 },
+      actorSeatNo: 0,
+      nowMs: 2001,
+    }).state;
+    state = carcassonneCartridge.reduce({
+      state,
+      command: { type: "PLACE_MEEPLE", featureId: "m0", meepleType: "abbot" },
+      actorSeatNo: 0,
+      nowMs: 2002,
+    }).state;
+
+    // Seat 1 places an incomplete Road (U) at (1,0) and places robber on road r0
+    state = {
+      ...state,
+      step: "PlaceTileStep",
+      currentTile: { templateCode: "U", hasGarden: false },
+    };
+    state = carcassonneCartridge.reduce({
+      state,
+      command: { type: "PLACE_TILE", x: 1, y: 0, rotation: 1 },
+      actorSeatNo: 1,
+      nowMs: 2003,
+    }).state;
+    state = carcassonneCartridge.reduce({
+      state,
+      command: { type: "PLACE_MEEPLE", featureId: "r0", meepleType: "standard" },
+      actorSeatNo: 1,
+      nowMs: 2004,
+    }).state;
+
+    // Final tile: Seat 0 places E (rot 2) at (0,-1) to close the 2-tile city and places Farmer on f0 with empty deck
+    state = {
+      ...state,
+      step: "PlaceTileStep",
+      deck: [],
+      currentTile: { templateCode: "E", hasGarden: false },
+    };
+    state = carcassonneCartridge.reduce({
+      state,
+      command: { type: "PLACE_TILE", x: 0, y: -1, rotation: 2 },
+      actorSeatNo: 0,
+      nowMs: 2005,
+    }).state;
+    state = carcassonneCartridge.reduce({
+      state,
+      command: { type: "PLACE_MEEPLE", featureId: "f0", meepleType: "standard" },
+      actorSeatNo: 0,
+      nowMs: 2006,
+    }).state;
+
+    expect(state.step).toBe("MatchOver");
+    const view = carcassonneCartridge.projectView({ state, viewerSeatNo: 0 });
+    const kinds = view.endGameScoringSteps.map((s) => s.kind);
+    expect(kinds).toEqual(["road", "monastery", "field"]);
+
+    // Verify sum of endGameScoringSteps equals each player's final score (no mid-game scoring happened)
+    for (const seat of view.seats) {
+      const stepTotal = view.endGameScoringSteps
+        .filter((st) => st.winnerSeatNos.includes(seat.seatNo))
+        .reduce((acc, st) => acc + st.points, 0);
+      expect(stepTotal).toBe(seat.score);
+    }
   });
 
   it("autoActBots plays multiple turns cleanly", () => {

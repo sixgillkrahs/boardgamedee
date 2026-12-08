@@ -16,6 +16,16 @@ import {
 } from "@/canvas/carcassonne-art";
 import { playCarcassonneSfx } from "@/canvas/carcassonne-fx";
 import {
+  computeEndGameMatchKey,
+  createInitialEndGameTallyState,
+  drawEndGameTallyBoardOverlay,
+  drawEndGameTallyHud,
+  skipEndGameTally,
+  startEndGameTally,
+  stepEndGameTally,
+  type EndGameTallyState,
+} from "@/canvas/carcassonne-endgame-fx";
+import {
   ALL_TILE_TEMPLATES,
   canPlaceTileAt,
   CARCASSONNE_COLOR_META,
@@ -164,6 +174,9 @@ export function CarcassonneCanvas({
   >([]);
   const activeMapPingsRef = useRef<ActiveMapPing[]>([]);
   const seenMapPingIdRef = useRef<string | null>(null);
+  const endGameTallyRef = useRef<EndGameTallyState>(
+    createInitialEndGameTallyState()
+  );
 
   const propsRef = useRef({
     mode,
@@ -386,7 +399,22 @@ export function CarcassonneCanvas({
     }
 
     if (playerView.step === "MatchOver") {
-      playCarcassonneSfx("fanfare", soundEnabled);
+      const matchKey = computeEndGameMatchKey(playerView);
+      if (endGameTallyRef.current.matchKey !== matchKey) {
+        const startDelay = playerView.scorePopups.length > 0 ? 1150 : 280;
+        startEndGameTally(
+          endGameTallyRef.current,
+          playerView,
+          nowMs,
+          matchKey,
+          startDelay
+        );
+        if (endGameTallyRef.current.phase === "summary") {
+          playCarcassonneSfx("fanfare", soundEnabled);
+        }
+      }
+    } else if (endGameTallyRef.current.phase !== "idle") {
+      endGameTallyRef.current = createInitialEndGameTallyState();
     }
 
     // Trigger 3D draw-and-flip flight animation when entering PlaceTileStep with a newly drawn tile
@@ -520,6 +548,19 @@ export function CarcassonneCanvas({
       if (p.mode === "lobby" || !p.playerView) {
         drawCarcassonneLobby(ctx, w, h, now);
       } else {
+        if (p.playerView.step === "MatchOver") {
+          stepEndGameTally(
+            endGameTallyRef.current,
+            p.playerView,
+            now,
+            dt,
+            w,
+            h,
+            camRef.current,
+            particlesRef.current,
+            p.soundEnabled
+          );
+        }
         drawCarcassonneMatch(
           ctx,
           w,
@@ -537,6 +578,7 @@ export function CarcassonneCanvas({
           completedFeatureFxRef.current,
           celebrationBannerRef.current,
           activePopupsRef.current,
+          endGameTallyRef.current,
           hoveredIdRef.current,
           regions
         );
@@ -883,6 +925,33 @@ export function CarcassonneCanvas({
         p.onRematch?.();
         return;
       }
+      if (hit.id === "btn_skip_tally" && p.playerView) {
+        skipEndGameTally(
+          endGameTallyRef.current,
+          p.playerView,
+          performance.now(),
+          p.soundEnabled
+        );
+        return;
+      }
+      if (hit.id === "btn_replay_tally" && p.playerView) {
+        startEndGameTally(
+          endGameTallyRef.current,
+          p.playerView,
+          performance.now(),
+          computeEndGameMatchKey(p.playerView),
+          140
+        );
+        return;
+      }
+      if (hit.id === "btn_inspect_board") {
+        endGameTallyRef.current.phase = "inspect_board";
+        return;
+      }
+      if (hit.id === "btn_show_summary") {
+        endGameTallyRef.current.phase = "summary";
+        return;
+      }
 
       if (hit.id.startsWith("place_cell:")) {
         const pv = p.playerView;
@@ -1148,6 +1217,7 @@ function drawCarcassonneMatch(
     startMs: number;
     durMs: number;
   }>,
+  endGameTally: EndGameTallyState,
   hoveredId: string | null,
   regions: HitRegion[]
 ) {
@@ -1834,6 +1904,19 @@ function drawCarcassonneMatch(
     ctx.restore();
   }
 
+  // 4b. Animated End-Game Scoring Spotlight (Farmers + Incomplete Roads/Cities/Monasteries/Gardens)
+  if (view.step === "MatchOver" && endGameTally.phase === "tallying") {
+    drawEndGameTallyBoardOverlay(
+      ctx,
+      w,
+      h,
+      now,
+      endGameTally,
+      worldToScreen,
+      ts
+    );
+  }
+
   // =========================================================================
   // 5. COMPACT TOP-LEFT SCOREBOARD BAR + TOP-RIGHT 3D TILE DRAW PILE
   // =========================================================================
@@ -1870,13 +1953,22 @@ function drawCarcassonneMatch(
     const sx = pad + 7 + idx * (seatCardW + seatGap);
     const isAct =
       view.step !== "MatchOver" && view.activeSeatNo === seat.seatNo;
+    const flash =
+      view.step === "MatchOver" && endGameTally.phase === "tallying"
+        ? endGameTally.seatFlash[seat.seatNo]
+        : undefined;
+    const isFlashing = Boolean(flash && flash.untilMs > now);
     const meta = CARCASSONNE_COLOR_META[seat.color];
 
     drawRoundedRect(ctx, sx, pad + 6, seatCardW, 40, 10);
-    ctx.fillStyle = isAct ? "rgba(251, 191, 36, 0.18)" : "rgba(30, 41, 59, 0.72)";
+    ctx.fillStyle = isFlashing
+      ? "rgba(34, 197, 94, 0.24)"
+      : isAct
+        ? "rgba(251, 191, 36, 0.18)"
+        : "rgba(30, 41, 59, 0.72)";
     ctx.fill();
-    ctx.lineWidth = isAct ? 2 : 1;
-    ctx.strokeStyle = isAct ? "#fde047" : meta.light;
+    ctx.lineWidth = isFlashing || isAct ? 2.2 : 1;
+    ctx.strokeStyle = isFlashing ? "#4ade80" : isAct ? "#fde047" : meta.light;
     ctx.stroke();
 
     drawCarcassonneMeeple2D(ctx, sx + 15, pad + 26, 18, seat.color, "standard");
@@ -1900,10 +1992,37 @@ function drawCarcassonneMatch(
       pad + 35
     );
 
+    const displayedScore =
+      view.step === "MatchOver" && endGameTally.phase === "tallying"
+        ? (endGameTally.displayScores[seat.seatNo] ?? seat.score)
+        : seat.score;
+
     ctx.textAlign = "right";
-    ctx.fillStyle = "#fde047";
-    ctx.font = "900 15px system-ui, sans-serif";
-    ctx.fillText(String(seat.score), sx + seatCardW - 8, pad + 26);
+    ctx.fillStyle = isFlashing ? "#4ade80" : "#fde047";
+    ctx.font = `900 ${isFlashing ? 16 : 15}px system-ui, sans-serif`;
+    ctx.fillText(String(displayedScore), sx + seatCardW - 8, pad + 26);
+
+    if (isFlashing && flash) {
+      const rem = Math.max(0, Math.min(1, (flash.untilMs - now) / 1150));
+      const badgeTxt = `+${flash.delta}`;
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, rem * 1.6);
+      ctx.font = "900 10px system-ui, sans-serif";
+      const bw = Math.max(26, ctx.measureText(badgeTxt).width + 10);
+      const bx = sx + seatCardW - bw - 2;
+      const by = pad - 4 - (1 - rem) * 6;
+      drawRoundedRect(ctx, bx, by, bw, 16, 8);
+      ctx.fillStyle = "#16a34a";
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = "#fef08a";
+      ctx.stroke();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(badgeTxt, bx + bw / 2, by + 8.5);
+      ctx.restore();
+    }
   });
 
   // =========================================================================
@@ -2361,86 +2480,162 @@ function drawCarcassonneMatch(
   }
 
   // =========================================================================
-  // 8. MATCH-OVER SCORE BREAKDOWN OVERLAY
+  // 8. END-GAME TALLY HUD & MATCH-OVER SCORE BREAKDOWN OVERLAY
   // =========================================================================
   if (view.step === "MatchOver") {
-    const sorted = [...view.seats].sort((a, b) => b.score - a.score);
-    const bw = Math.min(480, w - 32);
-    const bh = 110 + sorted.length * 32 + (isHost ? 44 : 0);
-    const bx0 = (w - bw) / 2;
-    const by0 = (h - bh) / 2;
+    drawEndGameTallyHud(ctx, w, h, now, view, endGameTally, hoveredId, regions);
+  }
 
+  if (view.step === "MatchOver" && endGameTally.phase === "summary") {
+    const sorted = [...view.seats].sort((a, b) => b.score - a.score);
+    const isShortLandscape = h <= 500;
+    const isNarrow = w < 520;
+    const hasTallySteps = (view.endGameScoringSteps?.length ?? 0) > 0;
+    const rowH = isShortLandscape ? 26 : 32;
+    const headerH = isShortLandscape ? 54 : 68;
+    const footerH = isShortLandscape ? 44 : 52;
+    const bw = Math.min(500, w - 24);
+    const bh = Math.min(h - 20, headerH + sorted.length * rowH + footerH + 14);
+    const bx0 = Math.round((w - bw) / 2);
+    const by0 = Math.round((h - bh) / 2);
+
+    ctx.save();
+    ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
+    ctx.shadowBlur = 24;
     drawRoundedRect(ctx, bx0, by0, bw, bh, 18);
     ctx.fillStyle = "rgba(15, 23, 42, 0.96)";
     ctx.fill();
     ctx.strokeStyle = "#fde047";
     ctx.lineWidth = 2.4;
     ctx.stroke();
+    ctx.shadowBlur = 0;
 
     ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
     ctx.fillStyle = "#fde047";
-    ctx.font = "900 18px Georgia, serif";
-    ctx.fillText("🏆 TỔNG KẾT CARCASSONNE", w / 2, by0 + 30);
+    ctx.font = `900 ${isShortLandscape ? 15 : 18}px Georgia, serif`;
+    ctx.fillText("TỔNG KẾT CARCASSONNE", w / 2, by0 + (isShortLandscape ? 20 : 28));
 
     ctx.fillStyle = "#94a3b8";
-    ctx.font = "700 10.5px system-ui, sans-serif";
-    ctx.fillText("Thành • Đường • Tu viện • Vườn • Nông dân", w / 2, by0 + 52);
+    ctx.font = `700 ${isShortLandscape ? 9.5 : 10.5}px system-ui, sans-serif`;
+    ctx.fillText(
+      "Thành • Đường • Tu viện • Vườn • Nông dân",
+      w / 2,
+      by0 + (isShortLandscape ? 38 : 49)
+    );
 
     sorted.forEach((s, idx) => {
-      const ry = by0 + 78 + idx * 32;
+      const ry = by0 + headerH + idx * rowH + rowH / 2;
       const isWin = view.winnerSeatNos.includes(s.seatNo);
-      drawRoundedRect(ctx, bx0 + 16, ry - 12, bw - 32, 26, 8);
+      drawRoundedRect(ctx, bx0 + 14, ry - rowH / 2 + 2, bw - 28, rowH - 4, 8);
       ctx.fillStyle = isWin
         ? "rgba(251, 191, 36, 0.16)"
         : "rgba(30, 41, 59, 0.65)";
       ctx.fill();
 
-      drawCarcassonneMeeple2D(ctx, bx0 + 32, ry + 1, 16, s.color, "standard");
+      drawCarcassonneMeeple2D(
+        ctx,
+        bx0 + 30,
+        ry,
+        isShortLandscape ? 14 : 16,
+        s.color,
+        "standard"
+      );
 
       ctx.textAlign = "left";
       ctx.fillStyle = isWin ? "#fde047" : "#ffffff";
-      ctx.font = "800 11.5px system-ui, sans-serif";
+      ctx.font = `800 ${isShortLandscape ? 11 : 11.5}px system-ui, sans-serif`;
+      const namePrefix = isWin ? "#1 " : `${idx + 1}. `;
       ctx.fillText(
-        `${isWin ? "👑 " : ""}${s.displayName}`,
-        bx0 + 48,
-        ry + 1
+        `${namePrefix}${s.displayName}`,
+        bx0 + 44,
+        ry,
+        Math.max(70, bw - 220)
       );
 
       ctx.textAlign = "right";
       ctx.fillStyle = "#cbd5e1";
-      ctx.font = "600 10px system-ui, sans-serif";
+      ctx.font = `700 ${isNarrow ? 9 : 10}px system-ui, sans-serif`;
       const b = s.scoreBreakdown;
-      ctx.fillText(
-        `🏰${b.cities} 🛣${b.roads} ⛪${b.monasteries} 🌸${b.gardens} 🌾${b.farmers}`,
-        bx0 + bw - 68,
-        ry + 1
-      );
+      const detailTxt = `T:${b.cities}  Đ:${b.roads}  TV:${b.monasteries}  V:${b.gardens}  ND:${b.farmers}`;
+      ctx.fillText(detailTxt, bx0 + bw - 62, ry);
 
       ctx.fillStyle = "#fde047";
-      ctx.font = "900 13px system-ui, sans-serif";
-      ctx.fillText(`${s.score}đ`, bx0 + bw - 24, ry + 1);
+      ctx.font = `900 ${isShortLandscape ? 12 : 13}px system-ui, sans-serif`;
+      ctx.fillText(`${s.score}đ`, bx0 + bw - 22, ry);
     });
 
+    // Bottom Action Row: Replay Tally + Inspect Board + Rematch (Host)
+    const actions: Array<{
+      id: string;
+      label: string;
+      bg: string;
+      hoverBg: string;
+      fg: string;
+      border?: string;
+    }> = [];
+    if (hasTallySteps) {
+      actions.push({
+        id: "btn_replay_tally",
+        label: isNarrow ? "Xem Tính Điểm" : "Xem Lại Tính Điểm",
+        bg: "rgba(30, 41, 59, 0.95)",
+        hoverBg: "#334155",
+        fg: "#e0f2fe",
+        border: "#38bdf8",
+      });
+    }
+    actions.push({
+      id: "btn_inspect_board",
+      label: "Xem Bản Đồ",
+      bg: "rgba(30, 41, 59, 0.95)",
+      hoverBg: "#334155",
+      fg: "#e2e8f0",
+      border: "#64748b",
+    });
     if (isHost) {
-      const btnW = 190;
-      const btnH = 34;
-      const btnX = w / 2 - btnW / 2;
-      const btnY = by0 + bh - 46;
-      drawRoundedRect(ctx, btnX, btnY, btnW, btnH, 10);
-      ctx.fillStyle = hoveredId === "btn_rematch" ? "#fde047" : "#f59e0b";
-      ctx.fill();
-      ctx.textAlign = "center";
-      ctx.fillStyle = "#0f172a";
-      ctx.font = "900 12px system-ui, sans-serif";
-      ctx.fillText("🔄 Chơi Lại Ván Mới", w / 2, btnY + btnH / 2);
-      regions.push({
+      actions.push({
         id: "btn_rematch",
+        label: isNarrow ? "Chơi Lại" : "Chơi Lại Ván Mới",
+        bg: "#f59e0b",
+        hoverBg: "#fde047",
+        fg: "#0f172a",
+      });
+    }
+
+    const gap = 8;
+    const totalInnerW = bw - 28;
+    const btnW = Math.floor(
+      (totalInnerW - gap * (actions.length - 1)) / actions.length
+    );
+    const btnH = isShortLandscape ? 30 : 34;
+    const btnY = by0 + bh - btnH - (isShortLandscape ? 8 : 12);
+
+    actions.forEach((act, i) => {
+      const btnX = bx0 + 14 + i * (btnW + gap);
+      const isHov = hoveredId === act.id;
+      drawRoundedRect(ctx, btnX, btnY, btnW, btnH, 9);
+      ctx.fillStyle = isHov ? act.hoverBg : act.bg;
+      ctx.fill();
+      if (act.border) {
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = act.border;
+        ctx.stroke();
+      }
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = act.fg;
+      ctx.font = `900 ${isNarrow || isShortLandscape ? 10.5 : 11.5}px system-ui, sans-serif`;
+      ctx.fillText(act.label, btnX + btnW / 2, btnY + btnH / 2 + 0.5, btnW - 8);
+      regions.push({
+        id: act.id,
         shape: "rect",
         x: btnX,
         y: btnY,
         width: btnW,
         height: btnH,
       });
-    }
+    });
+
+    ctx.restore();
   }
 }

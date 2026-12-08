@@ -107,6 +107,34 @@ export interface ScorePopupRecord {
   tileCoords?: Array<{ x: number; y: number }>;
 }
 
+export interface EndGameMeepleRef {
+  x: number;
+  y: number;
+  featureId: string;
+  seatNo: number;
+  color: CarcassonneColor;
+  meepleType: MeepleType;
+  featureKind: FeatureKind;
+  anchor: [number, number];
+}
+
+export interface EndGameScoringStep {
+  id: number;
+  kind: "road" | "city" | "monastery" | "garden" | "field";
+  tileCoords: Array<{ x: number; y: number }>;
+  completedCities?: Array<{
+    tiles: Array<{ x: number; y: number }>;
+    center: { x: number; y: number };
+  }>;
+  pennants?: number;
+  focus: { x: number; y: number };
+  meeples: EndGameMeepleRef[];
+  winnerSeatNos: number[];
+  points: number;
+  titleVi: string;
+  detailVi: string;
+}
+
 export interface CarcassonneSeatState {
   seatNo: number;
   actorId: string;
@@ -155,6 +183,8 @@ export interface CarcassonneState {
   lastRiverDir: number | null;
   /** Recent score popups for Canvas FX. */
   scorePopups: ScorePopupRecord[];
+  /** Ordered end-game scoring breakdown steps for animated Canvas tallying. */
+  endGameScoringSteps?: EndGameScoringStep[];
   lastActionSummaryVi: string;
   actionSeq: number;
   rngState: number;
@@ -199,6 +229,7 @@ export interface CarcassonnePlayerView {
   canRecallAbbot: boolean;
   abbotRecallPoints: number;
   scorePopups: ScorePopupRecord[];
+  endGameScoringSteps: EndGameScoringStep[];
   lastActionSummaryVi: string;
   actionSeq: number;
   winnerSeatNos: number[];
@@ -820,6 +851,58 @@ function scoreCompletedAroundLastTile(
   };
 }
 
+function buildEndGameMeepleRefs(
+  board: Record<string, PlacedTile>,
+  meepleNodes: Array<{ seatNo: number; tileKey: string; featureId: string }>
+): EndGameMeepleRef[] {
+  const refs: EndGameMeepleRef[] = [];
+  for (const node of meepleNodes) {
+    const tile = board[node.tileKey];
+    if (!tile) continue;
+    const placed = tile.meeples.find(
+      (mp) => mp.seatNo === node.seatNo && mp.featureId === node.featureId
+    );
+    if (!placed) continue;
+    const feat = getFeatureOnTile(tile, placed.featureId);
+    const anchor: [number, number] = feat
+      ? rotateAnchor(feat.anchor, tile.rotation)
+      : [0.5, 0.5];
+    refs.push({
+      x: tile.x,
+      y: tile.y,
+      featureId: placed.featureId,
+      seatNo: placed.seatNo,
+      color: placed.color,
+      meepleType: placed.meepleType,
+      featureKind: placed.featureKind,
+      anchor,
+    });
+  }
+  return refs;
+}
+
+function parseTileCoords(tileKeys: Iterable<string>): Array<{ x: number; y: number }> {
+  const coords: Array<{ x: number; y: number }> = [];
+  for (const tk of tileKeys) {
+    const [xs, ys] = tk.split(",");
+    coords.push({ x: Number(xs), y: Number(ys) });
+  }
+  return coords;
+}
+
+function computeCoordsCenter(
+  coords: Array<{ x: number; y: number }>
+): { x: number; y: number } {
+  if (coords.length === 0) return { x: 0, y: 0 };
+  let sx = 0;
+  let sy = 0;
+  for (const c of coords) {
+    sx += c.x;
+    sy += c.y;
+  }
+  return { x: sx / coords.length, y: sy / coords.length };
+}
+
 function performEndGameScoring(
   state: CarcassonneState
 ): CarcassonneState {
@@ -828,6 +911,8 @@ function performEndGameScoring(
     ...s,
     scoreBreakdown: { ...s.scoreBreakdown },
   }));
+  const steps: EndGameScoringStep[] = [];
+  let stepId = 0;
 
   // 1. Score all remaining incomplete Roads & Cities
   const scoredNodes = new Set<string>();
@@ -847,26 +932,87 @@ function performEndGameScoring(
         comp.kind === "road"
           ? comp.tiles.size
           : comp.tiles.size + comp.pennants;
-      awardMajorityPoints(
+      const winners = awardMajorityPoints(
         seats,
         comp.meeples,
         pts,
         comp.kind === "road" ? "roads" : "cities"
       );
+
+      if (winners.length > 0 && pts > 0) {
+        const tileCoords = parseTileCoords(comp.tiles);
+        const meepleRefs = buildEndGameMeepleRefs(board, comp.meeples);
+        const focus =
+          meepleRefs.length > 0
+            ? computeCoordsCenter(meepleRefs)
+            : computeCoordsCenter(tileCoords);
+        steps.push({
+          id: ++stepId,
+          kind: comp.kind === "road" ? "road" : "city",
+          tileCoords,
+          pennants: comp.kind === "city" ? comp.pennants : undefined,
+          focus,
+          meeples: meepleRefs,
+          winnerSeatNos: winners,
+          points: pts,
+          titleVi:
+            comp.kind === "road" ? "Đường chưa hoàn thành" : "Thành chưa hoàn thành",
+          detailVi:
+            comp.kind === "road"
+              ? `${comp.tiles.size} mảnh đường = +${pts}đ`
+              : comp.pennants > 0
+                ? `${comp.tiles.size} mảnh + ${comp.pennants} khiên = +${pts}đ`
+                : `${comp.tiles.size} mảnh thành = +${pts}đ`,
+        });
+      }
     }
   }
 
   // 2. Score all remaining incomplete Monasteries & Gardens
-  for (const tile of Object.values(board)) {
+  const ringOffsets: Array<[number, number]> = [
+    [0, 0],
+    [0, -1],
+    [1, -1],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+    [-1, 1],
+    [-1, 0],
+    [-1, -1],
+  ];
+  for (const [tKey, tile] of Object.entries(board)) {
     for (const m of tile.meeples) {
       if (m.featureKind !== "monastery" && m.featureKind !== "garden") continue;
-      const pts = countSurroundingTiles(board, tile.x, tile.y);
-      awardMajorityPoints(
+      const surroundingCoords: Array<{ x: number; y: number }> = [];
+      for (const [dx, dy] of ringOffsets) {
+        if (board[coordKey(tile.x + dx, tile.y + dy)]) {
+          surroundingCoords.push({ x: tile.x + dx, y: tile.y + dy });
+        }
+      }
+      const pts = surroundingCoords.length;
+      const winners = awardMajorityPoints(
         seats,
         [m],
         pts,
         m.featureKind === "monastery" ? "monasteries" : "gardens"
       );
+      if (winners.length > 0 && pts > 0) {
+        const meepleRefs = buildEndGameMeepleRefs(board, [
+          { seatNo: m.seatNo, tileKey: tKey, featureId: m.featureId },
+        ]);
+        const isMonastery = m.featureKind === "monastery";
+        steps.push({
+          id: ++stepId,
+          kind: isMonastery ? "monastery" : "garden",
+          tileCoords: surroundingCoords,
+          focus: { x: tile.x, y: tile.y },
+          meeples: meepleRefs,
+          winnerSeatNos: winners,
+          points: pts,
+          titleVi: isMonastery ? "Tu viện cuối ván" : "Vườn hoa cuối ván",
+          detailVi: `${pts}/9 ô trong khu 3×3 = +${pts}đ`,
+        });
+      }
     }
   }
 
@@ -885,8 +1031,11 @@ function performEndGameScoring(
           scoredFieldNodes.add(`${fm.tileKey}|${fm.featureId}`);
         }
 
-        // Count distinct COMPLETED cities bordering this field
-        const completedCitySigs = new Set<string>();
+        // Collect distinct COMPLETED cities bordering this field
+        const completedCitiesMap = new Map<
+          string,
+          { tiles: Array<{ x: number; y: number }>; center: { x: number; y: number } }
+        >();
         for (const cNode of fieldComp.adjacentCityNodes) {
           const cityComp = analyzeComponent(
             board,
@@ -895,13 +1044,51 @@ function performEndGameScoring(
           );
           if (cityComp && cityComp.openEnds === 0) {
             const sig = Array.from(cityComp.tiles).sort().join(";");
-            completedCitySigs.add(sig);
+            if (!completedCitiesMap.has(sig)) {
+              const cTiles = parseTileCoords(cityComp.tiles);
+              completedCitiesMap.set(sig, {
+                tiles: cTiles,
+                center: computeCoordsCenter(cTiles),
+              });
+            }
           }
         }
 
-        const pts = completedCitySigs.size * 3;
+        const completedCities = Array.from(completedCitiesMap.values());
+        const pts = completedCities.length * 3;
         if (pts > 0) {
-          awardMajorityPoints(seats, fieldComp.meeples, pts, "farmers");
+          const winners = awardMajorityPoints(
+            seats,
+            fieldComp.meeples,
+            pts,
+            "farmers"
+          );
+          const meepleRefs = buildEndGameMeepleRefs(board, fieldComp.meeples);
+          const fieldTiles = parseTileCoords(fieldComp.tiles);
+          const focus =
+            meepleRefs.length > 0
+              ? computeCoordsCenter(meepleRefs)
+              : computeCoordsCenter(fieldTiles);
+
+          // Order completed cities from closest to farthest from farmer focus for natural counting sweep
+          completedCities.sort(
+            (a, b) =>
+              Math.hypot(a.center.x - focus.x, a.center.y - focus.y) -
+              Math.hypot(b.center.x - focus.x, b.center.y - focus.y)
+          );
+
+          steps.push({
+            id: ++stepId,
+            kind: "field",
+            tileCoords: fieldTiles,
+            completedCities,
+            focus,
+            meeples: meepleRefs,
+            winnerSeatNos: winners,
+            points: pts,
+            titleVi: "Nông dân (Đồng cỏ)",
+            detailVi: `${completedCities.length} thành hoàn thành × 3đ = +${pts}đ`,
+          });
         }
       }
     }
@@ -923,6 +1110,7 @@ function performEndGameScoring(
     currentTile: null,
     draftPlacement: null,
     lastPlacedCoord: null,
+    endGameScoringSteps: steps,
     lastActionSummaryVi: summary,
     actionSeq: state.actionSeq + 1,
   };
@@ -1027,6 +1215,7 @@ function createInitialState(input: {
     recentPlacedTile: null,
     lastRiverDir: cfg.enableRiver ? 2 : null, // RV_SPRING flows South (dir 2)
     scorePopups: [],
+    endGameScoringSteps: [],
     lastActionSummaryVi: summary,
     actionSeq: 1,
     rngState: nextState,
@@ -1488,6 +1677,7 @@ function projectView(input: {
       ? countSurroundingTiles(state.board, abbotLoc.x, abbotLoc.y)
       : 0,
     scorePopups: state.scorePopups,
+    endGameScoringSteps: state.endGameScoringSteps ?? [],
     lastActionSummaryVi: state.lastActionSummaryVi,
     actionSeq: state.actionSeq,
     winnerSeatNos,

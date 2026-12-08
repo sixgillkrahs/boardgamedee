@@ -25,7 +25,53 @@ export type CarcassonneSfx =
   | "meeple_place"
   | "score_chime"
   | "complete_city"
+  | "farmer_bonus"
   | "fanfare";
+
+export function playCarcassonneTallyTick(
+  comboIndex: number,
+  enabled: boolean,
+  isFarmerCity = false
+): void {
+  if (!enabled) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+
+  const now = ctx.currentTime;
+  // Ascending pentatonic scale so counting +1, +2, +3... or +3, +6, +9... feels exciting
+  const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5];
+  const baseFreq = pentatonic[Math.min(pentatonic.length - 1, Math.max(0, comboIndex))];
+
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = isFarmerCity ? "triangle" : "sine";
+  osc.frequency.setValueAtTime(baseFreq, now);
+  if (isFarmerCity) {
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.12, now + 0.14);
+  }
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(isFarmerCity ? 0.085 : 0.06, now + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + (isFarmerCity ? 0.2 : 0.11));
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.23);
+
+  if (isFarmerCity) {
+    // Harmonic shimmer fifth for each completed city counted by a Farmer
+    const osc2 = ctx.createOscillator();
+    const g2 = ctx.createGain();
+    osc2.type = "sine";
+    osc2.frequency.setValueAtTime(baseFreq * 1.5, now + 0.045);
+    g2.gain.setValueAtTime(0.0001, now + 0.045);
+    g2.gain.linearRampToValueAtTime(0.055, now + 0.058);
+    g2.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+    osc2.connect(g2);
+    g2.connect(ctx.destination);
+    osc2.start(now + 0.045);
+    osc2.stop(now + 0.25);
+  }
+}
 
 export function playCarcassonneSfx(type: CarcassonneSfx, enabled: boolean): void {
   if (!enabled) return;
@@ -89,6 +135,13 @@ export function playCarcassonneSfx(type: CarcassonneSfx, enabled: boolean): void
       tone(783.99, 783.99, 0.18, "triangle", 0.09, 0.16);
       tone(1046.5, 1046.5, 0.34, "sine", 0.095, 0.25);
       tone(1318.5, 1318.5, 0.28, "sine", 0.06, 0.3);
+      break;
+    case "farmer_bonus":
+      // Warm pastoral major-9th arpeggio when a Farmer finishes counting cities
+      tone(440, 440, 0.12, "triangle", 0.075, 0);
+      tone(554.37, 554.37, 0.14, "triangle", 0.08, 0.07);
+      tone(659.25, 659.25, 0.18, "triangle", 0.085, 0.14);
+      tone(880, 880, 0.28, "sine", 0.085, 0.21);
       break;
     case "fanfare":
       tone(523.25, 523.25, 0.14, "triangle", 0.08, 0);
