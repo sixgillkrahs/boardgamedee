@@ -35,11 +35,14 @@ type RoomPingListener = (event: RoomPingEvent) => void;
 
 const PING_BURST_LIMIT = 3;
 const PING_WINDOW_MS = 4_500;
+const RECENT_PING_TTL_MS = 6_000;
+const RECENT_PING_MAX_PER_ROOM = 6;
 
 const globalForBus = globalThis as unknown as {
   roomListeners?: Map<string, Set<RoomListener>>;
   roomPingListeners?: Map<string, Set<RoomPingListener>>;
   roomPingTimestamps?: Map<string, number[]>;
+  roomRecentPings?: Map<string, RoomPingEvent[]>;
 };
 
 function getListenerMap(): Map<string, Set<RoomListener>> {
@@ -61,6 +64,37 @@ function getPingRateMap(): Map<string, number[]> {
     globalForBus.roomPingTimestamps = new Map();
   }
   return globalForBus.roomPingTimestamps;
+}
+
+function getRecentPingsMap(): Map<string, RoomPingEvent[]> {
+  if (!globalForBus.roomRecentPings) {
+    globalForBus.roomRecentPings = new Map();
+  }
+  return globalForBus.roomRecentPings;
+}
+
+/**
+ * Returns recent pings (within maxAgeMs) from the lightweight in-memory ring buffer
+ * so SSE reconnects never drop pings sent during brief disconnects (zero DB load).
+ */
+export function getRecentRoomPings(
+  code: string,
+  maxAgeMs = 4_000,
+  nowMs = Date.now()
+): RoomPingEvent[] {
+  const normalized = code.toUpperCase();
+  const map = getRecentPingsMap();
+  const list = map.get(normalized);
+  if (!list || list.length === 0) return [];
+  const fresh = list.filter((p) => nowMs - p.createdAtMs <= RECENT_PING_TTL_MS);
+  if (fresh.length === 0) {
+    map.delete(normalized);
+    return [];
+  }
+  if (fresh.length !== list.length) {
+    map.set(normalized, fresh);
+  }
+  return fresh.filter((p) => nowMs - p.createdAtMs <= maxAgeMs);
 }
 
 export function subscribeToRoom(
@@ -152,6 +186,19 @@ export function consumeRoomPingQuota(
 
 export function publishRoomPing(event: RoomPingEvent): void {
   const normalized = event.code.toUpperCase();
+  const nowMs = Date.now();
+  const recentMap = getRecentPingsMap();
+  const prev = (recentMap.get(normalized) ?? []).filter(
+    (p) => nowMs - p.createdAtMs <= RECENT_PING_TTL_MS
+  );
+  prev.push(event);
+  recentMap.set(
+    normalized,
+    prev.length > RECENT_PING_MAX_PER_ROOM
+      ? prev.slice(-RECENT_PING_MAX_PER_ROOM)
+      : prev
+  );
+
   const set = getPingListenerMap().get(normalized);
   if (!set) return;
   for (const listener of set) {

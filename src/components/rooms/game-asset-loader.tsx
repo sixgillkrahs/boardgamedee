@@ -396,7 +396,7 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
   "carcassonne-hg": {
     titleVi: "Carcassonne: Thợ Săn & Hái Lượm",
     assets: [
-      { url: "/covers/carcassonne-hg-cover.webp", labelVi: "Ảnh bìa Carcassonne Thợ Săn & Hái Lượm" },
+      { url: "/covers/carcassonne-hg-cover.webp?v=3", labelVi: "Ảnh bìa Carcassonne Thợ Săn & Hái Lượm" },
       { url: "/sprites/carcassonne-hg-lobby-bg.webp", labelVi: "Phong cảnh sảnh chờ thời tiền sử" },
       { url: "/sprites/carcassonne-hg-tiles.webp", labelVi: "Bộ 95 mảnh địa hình Rừng, Sông & Menhir" },
       { url: "/sprites/carcassonne-hg-back.png", labelVi: "Mặt sau mảnh đất thường" },

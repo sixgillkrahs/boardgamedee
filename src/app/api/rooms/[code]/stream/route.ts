@@ -4,7 +4,11 @@ import {
   getRoomSyncMeta,
   joinRoom,
 } from "@/platform/coordinator";
-import { subscribeToRoom, subscribeToRoomPings } from "@/platform/event-bus";
+import {
+  getRecentRoomPings,
+  subscribeToRoom,
+  subscribeToRoomPings,
+} from "@/platform/event-bus";
 import { ensureCurrentActor } from "@/platform/session";
 
 const HEARTBEAT_INTERVAL_MS = 10_000;
@@ -174,6 +178,11 @@ export async function GET(
       unsubscribePings = subscribeToRoomPings(normalizedCode, (ping) => {
         safeEnqueue(`data: ${JSON.stringify({ ping })}\n\n`);
       });
+
+      // Replay recent pings from RAM ring buffer (last 4s) so SSE reconnects never miss pings
+      for (const recentPing of getRecentRoomPings(normalizedCode, 4_000)) {
+        safeEnqueue(`data: ${JSON.stringify({ ping: recentPing })}\n\n`);
+      }
 
       let lastMetaKey = "";
 

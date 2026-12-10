@@ -70,6 +70,7 @@ export interface CarcassonneCanvasProps {
   playerView: CarcassonnePlayerView | null;
   soundEnabled?: boolean;
   incomingPing?: RoomPingEvent | null;
+  incomingPings?: RoomPingEvent[];
   pingMuted?: boolean;
   mapPingMode?: boolean;
   onMapPingRequest?: (pos: {
@@ -90,6 +91,7 @@ export function CarcassonneCanvas({
   playerView,
   soundEnabled = true,
   incomingPing = null,
+  incomingPings,
   pingMuted = false,
   mapPingMode = false,
   onMapPingRequest,
@@ -210,29 +212,45 @@ export function CarcassonneCanvas({
     };
   });
 
-  // Enqueue world-anchored map pings received via real-time SSE
+  const seenMapPingIdsRef = useRef<Set<string>>(new Set());
+
+  // Enqueue world-anchored map pings received via real-time SSE queue (never drops rapid bursts)
   useEffect(() => {
-    if (!incomingPing || incomingPing.id === seenMapPingIdRef.current) return;
-    seenMapPingIdRef.current = incomingPing.id;
-    if (pingMuted) return;
-    if (
-      typeof incomingPing.wx === "number" &&
-      typeof incomingPing.wy === "number"
-    ) {
-      activeMapPingsRef.current.push({
-        id: incomingPing.id,
-        kind: incomingPing.kind,
-        wx: incomingPing.wx,
-        wy: incomingPing.wy,
-        senderName: incomingPing.senderName,
-        startMs: performance.now(),
-        durMs: 2500,
-      });
-      if (activeMapPingsRef.current.length > 10) {
-        activeMapPingsRef.current = activeMapPingsRef.current.slice(-10);
+    const queue =
+      incomingPings && incomingPings.length > 0
+        ? incomingPings
+        : incomingPing
+          ? [incomingPing]
+          : [];
+    if (queue.length === 0) return;
+
+    const seen = seenMapPingIdsRef.current;
+    const nowMs = performance.now();
+    for (const p of queue) {
+      if (seen.has(p.id)) continue;
+      seen.add(p.id);
+      if (pingMuted) continue;
+      if (typeof p.wx === "number" && typeof p.wy === "number") {
+        activeMapPingsRef.current.push({
+          id: p.id,
+          kind: p.kind,
+          wx: p.wx,
+          wy: p.wy,
+          senderName: p.senderName,
+          startMs: nowMs,
+          durMs: 2500,
+        });
       }
     }
-  }, [incomingPing, pingMuted]);
+    if (seen.size > 48) {
+      const keep = Array.from(seen).slice(-32);
+      seen.clear();
+      for (const id of keep) seen.add(id);
+    }
+    if (activeMapPingsRef.current.length > 10) {
+      activeMapPingsRef.current = activeMapPingsRef.current.slice(-10);
+    }
+  }, [incomingPing, incomingPings, pingMuted]);
 
   // React to state transitions: SFX, tile drop animation, score popups, auto-rotate to valid orientation
   useEffect(() => {

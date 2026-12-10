@@ -14,7 +14,7 @@ import {
   type CarcassonneConfig,
   type CarcassonnePlayerView,
 } from "@/cartridges/carcassonne";
-import type { RoomPingKind } from "@/platform/event-bus";
+import type { RoomPingEvent, RoomPingKind } from "@/platform/event-bus";
 import type { GameConfigModalProps, GameRoomModuleProps } from "./types";
 
 interface FloatingTauntBubble {
@@ -39,6 +39,7 @@ export function CarcassonneRoom({
   soundEnabled,
   isExpanded,
   incomingPing,
+  incomingPings,
   sendRoomAction,
   sendRoomPing,
   onOpenDrawer,
@@ -61,35 +62,64 @@ export function CarcassonneRoom({
   const [cooldownHint, setCooldownHint] = useState<string | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
-  const handledPingIdRef = useRef<string | null>(null);
+  const handledPingIdsRef = useRef<Set<string>>(new Set());
+  const bubbleTimersRef = useRef<Set<number>>(new Set());
 
-  // React to incoming real-time pings (play SFX + show crisp non-obstructive top taunt bubble)
   useEffect(() => {
-    if (!incomingPing || incomingPing.id === handledPingIdRef.current) return;
-    handledPingIdRef.current = incomingPing.id;
-    if (pingMuted) return;
-
-    playCarcassonnePingSfx(incomingPing.kind, soundEnabled);
-
-    const preset =
-      CARCASSONNE_PING_MAP[incomingPing.kind] ?? CARCASSONNE_PING_PRESETS[0];
-    const isMapPing =
-      typeof incomingPing.wx === "number" &&
-      typeof incomingPing.wy === "number";
-    const bubble: FloatingTauntBubble = {
-      id: incomingPing.id,
-      kind: incomingPing.kind,
-      senderName: incomingPing.senderName,
-      phraseVi: incomingPing.phraseVi || preset.phraseVi,
-      isMapPing,
+    const timers = bubbleTimersRef.current;
+    return () => {
+      for (const id of timers) window.clearTimeout(id);
+      timers.clear();
     };
+  }, []);
 
-    setTauntBubbles((prev) => [...prev.slice(-1), bubble]);
-    const timer = window.setTimeout(() => {
-      setTauntBubbles((prev) => prev.filter((b) => b.id !== bubble.id));
-    }, 2600);
-    return () => window.clearTimeout(timer);
-  }, [incomingPing, pingMuted, soundEnabled]);
+  // React to incoming real-time pings (process full queue so rapid bursts never drop)
+  useEffect(() => {
+    const queue =
+      incomingPings && incomingPings.length > 0
+        ? incomingPings
+        : incomingPing
+          ? [incomingPing]
+          : [];
+    if (queue.length === 0) return;
+
+    const seen = handledPingIdsRef.current;
+    const fresh: RoomPingEvent[] = [];
+    for (const p of queue) {
+      if (seen.has(p.id)) continue;
+      seen.add(p.id);
+      fresh.push(p);
+    }
+    if (seen.size > 48) {
+      const keep = Array.from(seen).slice(-32);
+      seen.clear();
+      for (const id of keep) seen.add(id);
+    }
+    if (fresh.length === 0 || pingMuted) return;
+
+    for (const p of fresh) {
+      playCarcassonnePingSfx(p.kind, soundEnabled);
+
+      const preset =
+        CARCASSONNE_PING_MAP[p.kind] ?? CARCASSONNE_PING_PRESETS[0];
+      const isMapPing =
+        typeof p.wx === "number" && typeof p.wy === "number";
+      const bubble: FloatingTauntBubble = {
+        id: p.id,
+        kind: p.kind,
+        senderName: p.senderName,
+        phraseVi: p.phraseVi || preset.phraseVi,
+        isMapPing,
+      };
+
+      setTauntBubbles((prev) => [...prev.slice(-1), bubble]);
+      const timer = window.setTimeout(() => {
+        bubbleTimersRef.current.delete(timer);
+        setTauntBubbles((prev) => prev.filter((b) => b.id !== bubble.id));
+      }, 2600);
+      bubbleTimersRef.current.add(timer);
+    }
+  }, [incomingPing, incomingPings, pingMuted, soundEnabled]);
 
   // Smooth countdown ticker for LoL-style 3-burst cooldown
   useEffect(() => {
@@ -208,6 +238,7 @@ export function CarcassonneRoom({
           playerView={carcView}
           soundEnabled={soundEnabled}
           incomingPing={incomingPing}
+          incomingPings={incomingPings}
           pingMuted={pingMuted}
           mapPingMode={mapPingMode}
           onMapPingRequest={handleMapPingRequest}

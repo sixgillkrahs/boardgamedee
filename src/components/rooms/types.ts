@@ -18,6 +18,7 @@ export interface GameRoomModuleProps {
   soundEnabled: boolean;
   isExpanded?: boolean;
   incomingPing?: RoomPingEvent | null;
+  incomingPings?: RoomPingEvent[];
   sendRoomAction: SendRoomAction;
   sendRoomPing?: SendRoomPing;
   setErrorMsg: (msg: string | null) => void;

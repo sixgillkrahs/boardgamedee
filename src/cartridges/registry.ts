@@ -440,7 +440,7 @@ export function listCartridges(): CatalogEntry[] {
       available: true,
       badgeVi: "Mới • 95 Mảnh • 2nd Edition",
       accentColor: "#16a34a",
-      coverImage: "/covers/carcassonne-hg-cover.webp",
+      coverImage: "/covers/carcassonne-hg-cover.webp?v=3",
     },
   ];
   return entries.filter((entry) => !entry.hidden);

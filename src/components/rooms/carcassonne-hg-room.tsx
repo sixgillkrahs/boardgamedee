@@ -38,6 +38,7 @@ export function CarcassonneHgRoom({
   soundEnabled,
   isExpanded = false,
   incomingPing = null,
+  incomingPings,
   sendRoomAction,
   sendRoomPing,
   onOpenDrawer,
@@ -69,29 +70,59 @@ export function CarcassonneHgRoom({
   } | null>(null);
 
   const burstTimesRef = useRef<number[]>([]);
-  const lastShownPingIdRef = useRef<string | null>(null);
+  const shownPingIdsRef = useRef<Set<string>>(new Set());
+  const bubbleTimersRef = useRef<Set<number>>(new Set());
 
   useEffect(() => {
-    if (!incomingPing || incomingPing.id === lastShownPingIdRef.current) return;
-    lastShownPingIdRef.current = incomingPing.id;
-    if (pingMuted) return;
-
-    const preset = CARCASSONNE_PING_MAP[incomingPing.kind];
-    const bubble: ActiveTauntBubble = {
-      id: incomingPing.id,
-      senderName: incomingPing.senderName,
-      symbol: preset?.symbol ?? "📍",
-      text: incomingPing.phraseVi || preset?.phraseVi || "",
-      color: preset?.color ?? "#facc15",
-      light: preset?.light ?? "#fef08a",
-      isMapPing: typeof incomingPing.wx === "number",
+    const timers = bubbleTimersRef.current;
+    return () => {
+      for (const id of timers) window.clearTimeout(id);
+      timers.clear();
     };
-    setTauntBubbles((prev) => [...prev.slice(-2), bubble]);
-    const t = window.setTimeout(() => {
-      setTauntBubbles((prev) => prev.filter((b) => b.id !== bubble.id));
-    }, 3600);
-    return () => window.clearTimeout(t);
-  }, [incomingPing, pingMuted]);
+  }, []);
+
+  useEffect(() => {
+    const queue =
+      incomingPings && incomingPings.length > 0
+        ? incomingPings
+        : incomingPing
+          ? [incomingPing]
+          : [];
+    if (queue.length === 0) return;
+
+    const seen = shownPingIdsRef.current;
+    const fresh: typeof queue = [];
+    for (const p of queue) {
+      if (seen.has(p.id)) continue;
+      seen.add(p.id);
+      fresh.push(p);
+    }
+    if (seen.size > 48) {
+      const keep = Array.from(seen).slice(-32);
+      seen.clear();
+      for (const id of keep) seen.add(id);
+    }
+    if (fresh.length === 0 || pingMuted) return;
+
+    for (const p of fresh) {
+      const preset = CARCASSONNE_PING_MAP[p.kind];
+      const bubble: ActiveTauntBubble = {
+        id: p.id,
+        senderName: p.senderName,
+        symbol: preset?.symbol ?? "📍",
+        text: p.phraseVi || preset?.phraseVi || "",
+        color: preset?.color ?? "#facc15",
+        light: preset?.light ?? "#fef08a",
+        isMapPing: typeof p.wx === "number",
+      };
+      setTauntBubbles((prev) => [...prev.slice(-2), bubble]);
+      const t = window.setTimeout(() => {
+        bubbleTimersRef.current.delete(t);
+        setTauntBubbles((prev) => prev.filter((b) => b.id !== bubble.id));
+      }, 3600);
+      bubbleTimersRef.current.add(t);
+    }
+  }, [incomingPing, incomingPings, pingMuted]);
 
   useEffect(() => {
     const now = Date.now();
@@ -176,6 +207,7 @@ export function CarcassonneHgRoom({
           playerView={hgView}
           soundEnabled={soundEnabled}
           incomingPing={incomingPing}
+          incomingPings={incomingPings}
           pingMuted={pingMuted}
           mapPingMode={mapPingMode}
           tourAnchorsRef={tourAnchorsRef}

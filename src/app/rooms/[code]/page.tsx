@@ -325,6 +325,15 @@ function RoomPageContent({
   const [configModalOpen, setConfigModalOpen] = useState(false);
   const [rulesModalOpen, setRulesModalOpen] = useState(false);
   const [incomingPing, setIncomingPing] = useState<RoomPingEvent | null>(null);
+  const [incomingPings, setIncomingPings] = useState<RoomPingEvent[]>([]);
+
+  const pushIncomingPing = (ping: RoomPingEvent) => {
+    setIncomingPing(ping);
+    setIncomingPings((prev) => {
+      if (prev.some((p) => p.id === ping.id)) return prev;
+      return [...prev.slice(-7), ping];
+    });
+  };
 
   // Surface any Google OAuth callback status when returning directly to this room
   useEffect(() => {
@@ -391,7 +400,7 @@ function RoomPageContent({
           setActor(data.actor);
         }
         if (data.ping) {
-          setIncomingPing(data.ping as RoomPingEvent);
+          pushIncomingPing(data.ping as RoomPingEvent);
         }
       } catch {
         // ignore malformed frame
@@ -599,6 +608,7 @@ function RoomPageContent({
           type: "SEND_PING",
           ...payload,
           senderSeatNo: snapshot?.viewerSeatNo ?? null,
+          senderName: actor?.displayName ?? undefined,
         }),
       });
       const data = await res.json();
@@ -608,6 +618,9 @@ function RoomPageContent({
           retryAfterMs: data.retryAfterMs as number | undefined,
           error: (data.error as string | undefined) ?? "Không thể gửi Ping.",
         };
+      }
+      if (data.ping) {
+        pushIncomingPing(data.ping as RoomPingEvent);
       }
       return {
         ok: true,
@@ -626,6 +639,7 @@ function RoomPageContent({
     soundEnabled,
     isExpanded,
     incomingPing,
+    incomingPings,
     sendRoomAction,
     sendRoomPing,
     setErrorMsg,

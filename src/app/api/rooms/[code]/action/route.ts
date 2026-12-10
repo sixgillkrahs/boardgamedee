@@ -66,13 +66,28 @@ export async function POST(
       }
 
       const cookieActorId = await getVerifiedActorIdFromCookie();
-      let actor = cookieActorId ? await getActorById(cookieActorId) : null;
-      if (!actor) {
-        actor = await ensureCurrentActor(body.displayName || "Lữ Khách");
+      const hintedName =
+        typeof body.senderName === "string"
+          ? body.senderName.trim().slice(0, 28)
+          : "";
+      let actorId: string;
+      let displayName: string;
+
+      // Zero-DB fast-path when HMAC-verified cookie actor + display name are already present
+      if (cookieActorId && hintedName) {
+        actorId = cookieActorId;
+        displayName = hintedName;
+      } else {
+        let actor = cookieActorId ? await getActorById(cookieActorId) : null;
+        if (!actor) {
+          actor = await ensureCurrentActor(body.displayName || "Lữ Khách");
+        }
+        actorId = actor.id;
+        displayName = actor.displayName;
       }
 
       const normalizedCode = code.trim().toUpperCase();
-      const quota = consumeRoomPingQuota(normalizedCode, actor.id);
+      const quota = consumeRoomPingQuota(normalizedCode, actorId);
       if (!quota.allowed) {
         return NextResponse.json(
           {
@@ -104,8 +119,8 @@ export async function POST(
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         code: normalizedCode,
         kind,
-        senderActorId: actor.id,
-        senderName: actor.displayName,
+        senderActorId: actorId,
+        senderName: displayName,
         senderSeatNo,
         wx,
         wy,

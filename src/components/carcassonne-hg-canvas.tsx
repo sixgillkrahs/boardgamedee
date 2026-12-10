@@ -12,6 +12,7 @@ import {
   drawHgPiece2D,
   drawHgPlacementSlot2D,
   drawHgTableBackdrop2D,
+  drawHgTileBack2D,
   drawHgTileFace2D,
   getHgLobbyBgImage,
 } from "@/canvas/carcassonne-hg-art";
@@ -84,6 +85,7 @@ export interface CarcassonneHgCanvasProps {
   playerView: CarcassonneHgPlayerView | null;
   soundEnabled?: boolean;
   incomingPing?: RoomPingEvent | null;
+  incomingPings?: RoomPingEvent[];
   pingMuted?: boolean;
   mapPingMode?: boolean;
   tourAnchorsRef?: React.MutableRefObject<HgTourAnchors>;
@@ -105,6 +107,7 @@ export function CarcassonneHgCanvas({
   playerView,
   soundEnabled = true,
   incomingPing = null,
+  incomingPings,
   pingMuted = false,
   mapPingMode = false,
   tourAnchorsRef,
@@ -130,11 +133,44 @@ export function CarcassonneHgCanvas({
   const lastActionSeqRef = useRef(-1);
   const lastRecentTileSeqRef = useRef(-1);
   const lastTilePopRef = useRef<{ key: string; startMs: number } | null>(null);
+  const lastDrawnSigRef = useRef<string | null>(null);
+  const drawFlightRef = useRef<{
+    startMs: number;
+    durMs: number;
+    templateCode: string;
+    isMenhir: boolean;
+  } | null>(null);
+  const seenPieceKeysRef = useRef<Set<string>>(new Set());
+  const piecePopMapRef = useRef<Map<string, { startMs: number; color: string }>>(
+    new Map()
+  );
+  const lastSeenPopupIdRef = useRef<number>(0);
+  const completionFxRef = useRef<
+    Array<{
+      kind: "forest" | "river" | "bonus";
+      tiles: Array<{ x: number; y: number }>;
+      color: string;
+      startMs: number;
+      durMs: number;
+    }>
+  >([]);
+  const scoreRollRef = useRef<Record<number, number>>({});
+  const seatFlashRef = useRef<Record<number, { startMs: number; delta: number }>>(
+    {}
+  );
+  const bannerToastRef = useRef<{
+    text: string;
+    sub: string;
+    color: string;
+    startMs: number;
+    durMs: number;
+  } | null>(null);
+  const confettiLastSpawnRef = useRef<number>(0);
   const activePopupsRef = useRef<
     Array<{ x: number; y: number; text: string; color: string; startMs: number }>
   >([]);
   const activeMapPingsRef = useRef<ActiveMapPing[]>([]);
-  const lastProcessedPingIdRef = useRef<string | null>(null);
+  const processedPingIdsRef = useRef<Set<string>>(new Set());
   const endGameTallyRef = useRef(createInitialHgEndGameTallyState());
   const draftPlacementRef = useRef<{
     x: number;
@@ -169,33 +205,44 @@ export function CarcassonneHgCanvas({
     onDispatchCommand,
   };
 
-  // Handle incoming map ping
+  // Handle incoming map ping queue (deduped so rapid bursts & sender echo never drop)
   useEffect(() => {
-    if (!incomingPing || incomingPing.id === lastProcessedPingIdRef.current) {
-      return;
-    }
-    lastProcessedPingIdRef.current = incomingPing.id;
-    if (!pingMuted) {
-      playCarcassonnePingSfx(incomingPing.kind, true);
-    }
-    if (
-      typeof incomingPing.wx === "number" &&
-      typeof incomingPing.wy === "number"
-    ) {
-      activeMapPingsRef.current.push({
-        id: incomingPing.id,
-        kind: incomingPing.kind,
-        wx: incomingPing.wx,
-        wy: incomingPing.wy,
-        senderName: incomingPing.senderName,
-        startMs: performance.now(),
-        durMs: 2500,
-      });
-      if (activeMapPingsRef.current.length > 10) {
-        activeMapPingsRef.current = activeMapPingsRef.current.slice(-10);
+    const queue =
+      incomingPings && incomingPings.length > 0
+        ? incomingPings
+        : incomingPing
+          ? [incomingPing]
+          : [];
+    if (queue.length === 0) return;
+
+    const seen = processedPingIdsRef.current;
+    const nowMs = performance.now();
+    for (const p of queue) {
+      if (seen.has(p.id)) continue;
+      seen.add(p.id);
+      if (pingMuted) continue;
+      playCarcassonnePingSfx(p.kind, soundEnabled);
+      if (typeof p.wx === "number" && typeof p.wy === "number") {
+        activeMapPingsRef.current.push({
+          id: p.id,
+          kind: p.kind,
+          wx: p.wx,
+          wy: p.wy,
+          senderName: p.senderName,
+          startMs: nowMs,
+          durMs: 2500,
+        });
       }
     }
-  }, [incomingPing, pingMuted]);
+    if (seen.size > 48) {
+      const keep = Array.from(seen).slice(-32);
+      seen.clear();
+      for (const id of keep) seen.add(id);
+    }
+    if (activeMapPingsRef.current.length > 10) {
+      activeMapPingsRef.current = activeMapPingsRef.current.slice(-10);
+    }
+  }, [incomingPing, incomingPings, pingMuted, soundEnabled]);
 
   // React to state transitions
   useEffect(() => {
@@ -211,6 +258,58 @@ export function CarcassonneHgCanvas({
     draftPlacementRef.current = null;
 
     const nowMs = performance.now();
+
+    // Detect newly drawn tile -> trigger 3D flip & arc animation + Menhir banner
+    if (playerView.step === "PlaceTileStep" && playerView.currentTile) {
+      const sig = `${playerView.turnNumber}:${playerView.actionSeq}:${playerView.currentTile.templateCode}:${playerView.currentTile.isMenhir}`;
+      if (lastDrawnSigRef.current !== sig) {
+        lastDrawnSigRef.current = sig;
+        drawFlightRef.current = {
+          startMs: nowMs,
+          durMs: 460,
+          templateCode: playerView.currentTile.templateCode,
+          isMenhir: playerView.currentTile.isMenhir,
+        };
+        playCarcassonneSfx("tile_draw", soundEnabled);
+
+        if (playerView.currentTile.isMenhir) {
+          const tpl = HG_TILE_MAP[playerView.currentTile.templateCode];
+          bannerToastRef.current = {
+            text: "✨ MẢNH MENHIR ĐẶC BIỆT!",
+            sub: tpl?.nameVi ?? "Lượt thưởng Đá Dựng",
+            color: "#fde047",
+            startMs: nowMs,
+            durMs: 2400,
+          };
+        }
+      }
+    }
+
+    // Detect newly placed pieces on the board -> trigger drop-in spring bounce + ring shockwave
+    const currentPieceKeys = new Set<string>();
+    const isInitialLoad = seenPieceKeysRef.current.size === 0 && Object.keys(playerView.board).length <= 1;
+    for (const tile of Object.values(playerView.board)) {
+      const tk = hgCoordKey(tile.x, tile.y);
+      for (const p of tile.pieces) {
+        const pk = `${tk}|${p.featureId}|${p.seatNo}|${p.pieceType}`;
+        currentPieceKeys.add(pk);
+        if (!isInitialLoad && !seenPieceKeysRef.current.has(pk)) {
+          piecePopMapRef.current.set(pk, {
+            startMs: nowMs,
+            color: HG_COLOR_META[p.color].light,
+          });
+        }
+      }
+    }
+    seenPieceKeysRef.current = currentPieceKeys;
+
+    // Seed rolling scores on first view
+    for (const s of playerView.seats) {
+      if (scoreRollRef.current[s.seatNo] === undefined) {
+        scoreRollRef.current[s.seatNo] = s.score;
+      }
+    }
+
     const newlyPlaced =
       playerView.recentPlacedTile &&
       playerView.recentPlacedTile.seq !== lastRecentTileSeqRef.current
@@ -238,34 +337,109 @@ export function CarcassonneHgCanvas({
       const cx = originX + newlyPlaced.x * ts + ts / 2;
       const cy = originY + newlyPlaced.y * ts + ts / 2;
       const dustColors = ["#fde68a", "#a7f3d0", "#fef3c7", "#ffffff"];
-      for (let i = 0; i < 14; i++) {
-        const ang = (Math.PI * 2 * i) / 14 + (i % 2) * 0.15;
-        const speed = 34 + (i % 4) * 18;
+      for (let i = 0; i < 16; i++) {
+        const ang = (Math.PI * 2 * i) / 16 + (i % 2) * 0.15;
+        const speed = 36 + (i % 4) * 20;
         particlesRef.current.spawn({
           x: cx + Math.cos(ang) * ts * 0.42,
           y: cy + Math.sin(ang) * ts * 0.42,
           vx: Math.cos(ang) * speed,
           vy: Math.sin(ang) * speed,
-          radius: 2 + (i % 3) * 0.9,
+          radius: 2.1 + (i % 3) * 0.9,
           color: dustColors[i % dustColors.length],
-          life: 0.36 + (i % 3) * 0.1,
-          maxLife: 0.56,
+          life: 0.38 + (i % 3) * 0.12,
+          maxLife: 0.62,
         });
       }
     }
 
-    if (playerView.scorePopups.length > 0) {
-      const hasForest = playerView.scorePopups.some((sp) => sp.kind === "forest");
+    const freshPopups = playerView.scorePopups.filter(
+      (sp) => sp.id > lastSeenPopupIdRef.current
+    );
+    if (freshPopups.length > 0) {
+      lastSeenPopupIdRef.current = Math.max(
+        lastSeenPopupIdRef.current,
+        ...freshPopups.map((sp) => sp.id)
+      );
+      const hasForest = freshPopups.some(
+        (sp) => sp.kind === "forest" || sp.kind === "bonus"
+      );
       playCarcassonneSfx(hasForest ? "complete_city" : "score_chime", soundEnabled);
-      for (const sp of playerView.scorePopups) {
+
+      const canvas = canvasRef.current;
+      const cw = canvas ? canvas.clientWidth : 900;
+      const ch = canvas ? canvas.clientHeight : 600;
+      const ts = Math.round(camRef.current.tileSize);
+      const originX = Math.round(cw / 2 - camRef.current.x * ts - ts / 2);
+      const originY = Math.round(ch / 2 - camRef.current.y * ts - ts / 2);
+
+      for (const sp of freshPopups) {
         const col = HG_COLOR_META[sp.color].light;
         activePopupsRef.current.push({
           x: sp.x,
           y: sp.y,
-          text: `+${sp.points}đ ${sp.labelVi.split("(")[0].trim()}`,
+          text: sp.labelVi.startsWith("+")
+            ? sp.labelVi.split("(")[0].trim()
+            : `+${sp.points}đ ${sp.labelVi.split("(")[0].trim()}`,
           color: col,
           startMs: nowMs,
         });
+
+        // Scoreboard flash + delta pill
+        const prevFlash = seatFlashRef.current[sp.seatNo];
+        const combinedDelta =
+          prevFlash && nowMs - prevFlash.startMs < 900
+            ? prevFlash.delta + sp.points
+            : sp.points;
+        seatFlashRef.current[sp.seatNo] = {
+          startMs: nowMs,
+          delta: combinedDelta,
+        };
+
+        // Completion perimeter glow & sparkles around completed Forest / River / Bonus tiles
+        const tiles =
+          sp.tileCoords && sp.tileCoords.length > 0
+            ? sp.tileCoords
+            : [{ x: sp.x, y: sp.y }];
+        const fxKind =
+          sp.kind === "river"
+            ? "river"
+            : sp.kind === "bonus"
+              ? "bonus"
+              : "forest";
+        const fxCol =
+          fxKind === "river"
+            ? "#38bdf8"
+            : fxKind === "bonus"
+              ? "#fde047"
+              : "#4ade80";
+
+        completionFxRef.current.push({
+          kind: fxKind,
+          tiles,
+          color: fxCol,
+          startMs: nowMs,
+          durMs: 1650,
+        });
+
+        for (const tc of tiles.slice(0, 12)) {
+          const sx = originX + tc.x * ts + ts / 2;
+          const sy = originY + tc.y * ts + ts / 2;
+          for (let i = 0; i < 6; i++) {
+            const ang = (Math.PI * 2 * i) / 6 + (tc.x + tc.y) * 0.4;
+            const speed = 38 + (i % 3) * 24;
+            particlesRef.current.spawn({
+              x: sx,
+              y: sy,
+              vx: Math.cos(ang) * speed,
+              vy: Math.sin(ang) * speed - 14,
+              radius: 2.2 + (i % 2),
+              color: i % 2 === 0 ? "#ffffff" : fxCol,
+              life: 0.48 + (i % 3) * 0.14,
+              maxLife: 0.78,
+            });
+          }
+        }
       }
     }
   }, [playerView, viewerSeatNo, soundEnabled]);
@@ -595,7 +769,12 @@ export function CarcassonneHgCanvas({
         stageOrRotateAt(pv, hit.data.x as number, hit.data.y as number);
         return;
       }
-      if (id === "btn_confirm_draft" && hit.data) {
+      if (id === "draft_tile" && hit.data) {
+        stageOrRotateAt(pv, hit.data.x as number, hit.data.y as number);
+        return;
+      }
+      if ((id === "btn_confirm_draft" || id === "btn_confirm_tile") && hit.data) {
+        draftPlacementRef.current = null;
         propsRef.current.onDispatchCommand({
           type: "PLACE_TILE",
           x: hit.data.x as number,
@@ -869,18 +1048,19 @@ export function CarcassonneHgCanvas({
           if (!uniqCoords.has(k)) uniqCoords.set(k, { x: p.x, y: p.y });
         }
         for (const [k, pos] of uniqCoords.entries()) {
+          if (activeDraft && activeDraft.x === pos.x && activeDraft.y === pos.y) {
+            continue;
+          }
           const { sx, sy } = worldToScreen(pos.x, pos.y);
           if (sx + ts < 0 || sy + ts < 0 || sx > w || sy > h) continue;
           const slotId = `slot:${k}`;
-          const isSel =
-            activeDraft?.x === pos.x && activeDraft?.y === pos.y;
           drawHgPlacementSlot2D(
             ctx,
             sx,
             sy,
             ts,
             now,
-            isSel,
+            false,
             hoveredIdRef.current === slotId
           );
           regions.push({
@@ -972,21 +1152,78 @@ export function CarcassonneHgCanvas({
           const rotY =
             0.5 + rx * Math.round(Math.sin(rad)) + ry * Math.round(Math.cos(rad));
 
+          const pKey = `${k}|${p.featureId}|${p.seatNo}|${p.pieceType}`;
+          const popInfo = piecePopMapRef.current.get(pKey);
+          const pcx = drawX + rotX * drawS;
+          let pcy = drawY + rotY * drawS;
+          let pScaleX = 1;
+          let pScaleY = 1;
+          let pHighlight = false;
+
+          if (popInfo) {
+            const pAge = now - popInfo.startMs;
+            if (pAge < 420) {
+              const t = Math.max(0, pAge / 420);
+              pHighlight = true;
+              // Drop-in from above + squash & stretch landing bounce
+              if (t < 0.45) {
+                const f = 1 - t / 0.45;
+                pcy -= f * f * 22;
+                pScaleX = 0.88 + (1 - f) * 0.12;
+                pScaleY = 1.14 - (1 - f) * 0.14;
+              } else {
+                const bt = (t - 0.45) / 0.55;
+                const squash = Math.sin(bt * Math.PI) * (1 - bt) * 0.24;
+                pScaleX = 1 + squash;
+                pScaleY = 1 - squash * 0.85;
+              }
+              // Expanding colored shockwave ring on landing
+              if (t > 0.25) {
+                const rt = (t - 0.25) / 0.75;
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, (1 - rt) * 0.8);
+                ctx.beginPath();
+                ctx.arc(pcx, drawY + rotY * drawS + 4, 6 + rt * drawS * 0.34, 0, Math.PI * 2);
+                ctx.strokeStyle = popInfo.color;
+                ctx.lineWidth = Math.max(1.2, (1 - rt) * 3);
+                ctx.stroke();
+                ctx.restore();
+              }
+            } else {
+              piecePopMapRef.current.delete(pKey);
+            }
+          }
+
+          ctx.save();
+          ctx.translate(pcx, pcy);
+          ctx.scale(pScaleX, pScaleY);
           drawHgPiece2D(
             ctx,
-            drawX + rotX * drawS,
-            drawY + rotY * drawS,
+            0,
+            0,
             drawS * 0.42,
             p.color,
             p.pieceType,
-            p.featureKind
+            p.featureKind,
+            { highlight: pHighlight }
           );
+          ctx.restore();
         }
       }
 
-      // 3. Draw Staged Draft Tile Ghost
+      // 3. Draw Staged Draft Tile Ghost + Rotate Badge + Floating "✓ Xác nhận" Confirm Pill
       if (isMyTurn && pv.step === "PlaceTileStep" && pv.currentTile && activeDraft) {
         const { sx, sy } = worldToScreen(activeDraft.x, activeDraft.y);
+        const draftValidRots = findValidRotationsAt(
+          pv,
+          activeDraft.x,
+          activeDraft.y,
+          activeDraft.rotation
+        );
+
+        ctx.save();
+        ctx.shadowColor = `rgba(56, 189, 248, ${(0.7 + 0.3 * pulse).toFixed(2)})`;
+        ctx.shadowBlur = 14;
         drawHgTileFace2D(
           ctx,
           pv.currentTile.templateCode,
@@ -995,11 +1232,147 @@ export function CarcassonneHgCanvas({
           sy,
           ts,
           {
-            alpha: 0.94,
-            outlineColor: "#4ade80",
-            outlineWidth: 3,
+            alpha: 0.96,
+            outlineColor: "#38bdf8",
+            outlineWidth: 2.6,
           }
         );
+        ctx.restore();
+
+        // Dashed inner yellow highlight showing it can still be moved/rotated before confirming
+        ctx.save();
+        ctx.setLineDash([5, 4]);
+        drawRoundedRect(ctx, sx + 3, sy + 3, ts - 6, ts - 6, 5);
+        ctx.strokeStyle = "#fde047";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+
+        // Small rotate badge on top-right corner when >1 rotation fits
+        if (draftValidRots.length > 1) {
+          const br = 11;
+          const bx = sx + ts - br - 3;
+          const by = sy + br + 3;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(bx, by, br, 0, Math.PI * 2);
+          ctx.fillStyle =
+            hoveredIdRef.current === "draft_tile"
+              ? "#0284c7"
+              : "rgba(15, 23, 42, 0.88)";
+          ctx.fill();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = "#fde047";
+          ctx.stroke();
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "900 12px system-ui, sans-serif";
+          ctx.fillText("↻", bx, by + 0.5);
+          ctx.restore();
+        }
+
+        regions.push({
+          id: "draft_tile",
+          shape: "rect",
+          x: sx,
+          y: sy,
+          width: ts,
+          height: ts,
+          data: activeDraft,
+        });
+
+        // Floating Confirm pill right under (or above if near bottom edge) the staged tile
+        const pillW = Math.max(88, Math.min(116, ts + 22));
+        const pillH = 28;
+        const pillX = Math.max(
+          8,
+          Math.min(w - pillW - 8, Math.round(sx + (ts - pillW) / 2))
+        );
+        const pillY =
+          sy + ts + pillH + 10 <= h - 10
+            ? Math.round(sy + ts + 6)
+            : Math.round(sy - pillH - 6);
+        const isConfirmHov = hoveredIdRef.current === "btn_confirm_tile";
+
+        ctx.save();
+        ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+        ctx.shadowBlur = 8;
+        ctx.shadowOffsetY = 2;
+        drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 14);
+        ctx.fillStyle = isConfirmHov ? "#22c55e" : "#16a34a";
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = "#bbf7d0";
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "900 11.5px system-ui, sans-serif";
+        ctx.fillText("✓ Xác nhận", pillX + pillW / 2, pillY + pillH / 2 + 0.5);
+        ctx.restore();
+
+        regions.push({
+          id: "btn_confirm_tile",
+          shape: "rect",
+          x: pillX,
+          y: pillY,
+          width: pillW,
+          height: pillH,
+          data: activeDraft,
+        });
+      } else if (
+        !isMyTurn &&
+        pv.step === "PlaceTileStep" &&
+        pv.currentTile &&
+        pv.draftPlacement
+      ) {
+        const oppDraft = pv.draftPlacement;
+        const { sx, sy } = worldToScreen(oppDraft.x, oppDraft.y);
+        const actSeat = pv.seats.find((s) => s.seatNo === pv.activeSeatNo);
+        const actColor = actSeat ? HG_COLOR_META[actSeat.color].light : "#38bdf8";
+
+        ctx.save();
+        ctx.shadowColor = actColor;
+        ctx.shadowBlur = 12;
+        drawHgTileFace2D(
+          ctx,
+          pv.currentTile.templateCode,
+          oppDraft.rotation,
+          sx,
+          sy,
+          ts,
+          { alpha: 0.9, outlineColor: actColor, outlineWidth: 2.2 }
+        );
+        ctx.restore();
+
+        ctx.save();
+        ctx.setLineDash([5, 4]);
+        drawRoundedRect(ctx, sx + 3, sy + 3, ts - 6, ts - 6, 5);
+        ctx.strokeStyle = actColor;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+
+        const tagTxt = `${actSeat?.displayName ?? "Đối thủ"} đang thử…`;
+        ctx.save();
+        ctx.font = "800 10px system-ui, sans-serif";
+        const tagW = Math.min(150, ctx.measureText(tagTxt).width + 16);
+        const tagH = 22;
+        const tagX = Math.round(sx + (ts - tagW) / 2);
+        const tagY = Math.round(sy + ts + 5);
+        drawRoundedRect(ctx, tagX, tagY, tagW, tagH, 11);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+        ctx.fill();
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = actColor;
+        ctx.stroke();
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = actColor;
+        ctx.fillText(tagTxt, tagX + tagW / 2, tagY + tagH / 2 + 0.5);
+        ctx.restore();
       }
 
       // 4. Draw Valid Piece Placement Options + Shaman Recall Targets during PlaceMeepleStep
@@ -1093,33 +1466,95 @@ export function CarcassonneHgCanvas({
         }
       }
 
-      // 5. EndGame Tally Board Overlay + Score Popups + Particles + Map Pings
+      // 5. Completion Area Glow FX + EndGame Tally Board Overlay + Score Popups + Particles + Map Pings
+      completionFxRef.current = completionFxRef.current.filter(
+        (fx) => now - fx.startMs < fx.durMs
+      );
+      for (const fx of completionFxRef.current) {
+        const t = (now - fx.startMs) / fx.durMs;
+        const fadeIn = Math.min(1, t / 0.14);
+        const fadeOut = t > 0.68 ? Math.max(0, (1 - t) / 0.32) : 1;
+        const alpha = fadeIn * fadeOut;
+        const fxPulse = 0.65 + 0.35 * Math.sin(now * 0.016);
+        const tileSet = new Set(fx.tiles.map((c) => hgCoordKey(c.x, c.y)));
+
+        ctx.save();
+        ctx.globalAlpha = alpha * (0.18 + 0.12 * fxPulse);
+        ctx.fillStyle = fx.color;
+        for (const tc of fx.tiles) {
+          const { sx, sy } = worldToScreen(tc.x, tc.y);
+          drawRoundedRect(ctx, sx + 1, sy + 1, ts - 2, ts - 2, 5);
+          ctx.fill();
+        }
+
+        const segs: Array<[number, number, number, number]> = [];
+        for (const tc of fx.tiles) {
+          const { sx, sy } = worldToScreen(tc.x, tc.y);
+          if (!tileSet.has(hgCoordKey(tc.x, tc.y - 1))) segs.push([sx, sy, sx + ts, sy]);
+          if (!tileSet.has(hgCoordKey(tc.x + 1, tc.y))) segs.push([sx + ts, sy, sx + ts, sy + ts]);
+          if (!tileSet.has(hgCoordKey(tc.x, tc.y + 1))) segs.push([sx + ts, sy + ts, sx, sy + ts]);
+          if (!tileSet.has(hgCoordKey(tc.x - 1, tc.y))) segs.push([sx, sy + ts, sx, sy]);
+        }
+
+        ctx.globalAlpha = alpha * 0.95;
+        ctx.lineCap = "round";
+        ctx.shadowColor = fx.color;
+        ctx.shadowBlur = 14;
+        ctx.strokeStyle = fx.color;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        for (const [x1, y1, x2, y2] of segs) {
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([12, 9]);
+        ctx.lineDashOffset = -now * 0.08;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
       drawHgEndGameTallyBoardOverlay(ctx, w, h, now, tally, worldToScreen, ts);
       particlesRef.current.update(dt);
       particlesRef.current.draw(ctx);
 
       activePopupsRef.current = activePopupsRef.current.filter(
-        (p) => now - p.startMs < 2000
+        (p) => now - p.startMs < 2100
       );
       for (const pop of activePopupsRef.current) {
-        const age = (now - pop.startMs) / 2000;
+        const age = (now - pop.startMs) / 2100;
         const { sx, sy } = worldToScreen(pop.x, pop.y);
         const px = sx + ts / 2;
-        const py = sy - age * 38;
+        const py = sy - age * 46;
+        const popScale =
+          age < 0.14
+            ? 0.65 + (age / 0.14) * 0.45
+            : age < 0.24
+              ? 1.1 - ((age - 0.14) / 0.1) * 0.1
+              : 1;
         ctx.save();
-        ctx.globalAlpha = age > 0.7 ? (1 - age) / 0.3 : 1;
+        ctx.globalAlpha = age > 0.72 ? (1 - age) / 0.28 : 1;
+        ctx.translate(px, py);
+        ctx.scale(popScale, popScale);
         ctx.font = "900 12.5px system-ui, sans-serif";
-        const tw = ctx.measureText(pop.text).width + 16;
-        drawRoundedRect(ctx, px - tw / 2, py - 12, tw, 24, 12);
-        ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+        const tw = ctx.measureText(pop.text).width + 18;
+        ctx.shadowColor = "rgba(0,0,0,0.5)";
+        ctx.shadowBlur = 8;
+        drawRoundedRect(ctx, -tw / 2, -13, tw, 26, 13);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.95)";
         ctx.fill();
+        ctx.shadowBlur = 0;
         ctx.strokeStyle = pop.color;
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.8;
         ctx.stroke();
         ctx.fillStyle = pop.color;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(pop.text, px, py + 0.5);
+        ctx.fillText(pop.text, 0, 0.5);
         ctx.restore();
       }
 
@@ -1158,19 +1593,41 @@ export function CarcassonneHgCanvas({
         const pal = HG_COLOR_META[s.color];
         const isAct = s.seatNo === pv.activeSeatNo && pv.step !== "MatchOver";
         const px = sbStartX + i * (pillW + pillGap);
+        // Smoothly roll displayed score during match
+        if (pv.step !== "MatchOver") {
+          const curRoll = scoreRollRef.current[s.seatNo] ?? s.score;
+          if (Math.abs(s.score - curRoll) < 0.15) {
+            scoreRollRef.current[s.seatNo] = s.score;
+          } else {
+            scoreRollRef.current[s.seatNo] = curRoll + (s.score - curRoll) * Math.min(1, dt * 8.5);
+          }
+        }
         const liveScore =
           pv.step === "MatchOver" && tally.displayScores[s.seatNo] !== undefined
             ? tally.displayScores[s.seatNo]
-            : s.score;
+            : Math.round(scoreRollRef.current[s.seatNo] ?? s.score);
+
+        const flash = seatFlashRef.current[s.seatNo];
+        const flashAge = flash ? now - flash.startMs : 9999;
+        const isFlashing = flashAge < 1200;
 
         ctx.save();
+        if (isFlashing) {
+          const ft = flashAge / 1200;
+          const bump = Math.sin(Math.min(1, ft * 3) * Math.PI) * 0.045;
+          ctx.translate(px + pillW / 2, sbY + sbH / 2);
+          ctx.scale(1 + bump, 1 + bump);
+          ctx.translate(-(px + pillW / 2), -(sbY + sbH / 2));
+        }
         drawRoundedRect(ctx, px, sbY, pillW, sbH, 10);
-        ctx.fillStyle = isAct
-          ? "rgba(23, 37, 84, 0.94)"
-          : "rgba(15, 23, 42, 0.88)";
+        ctx.fillStyle = isFlashing
+          ? "rgba(21, 128, 61, 0.42)"
+          : isAct
+            ? "rgba(23, 37, 84, 0.94)"
+            : "rgba(15, 23, 42, 0.88)";
         ctx.fill();
-        ctx.lineWidth = isAct ? 2.2 : 1.2;
-        ctx.strokeStyle = isAct ? "#fde047" : pal.stroke;
+        ctx.lineWidth = isFlashing ? 2.4 : isAct ? 2.2 : 1.2;
+        ctx.strokeStyle = isFlashing ? "#4ade80" : isAct ? "#fde047" : pal.stroke;
         ctx.stroke();
 
         // Color dot + name + score
@@ -1209,6 +1666,24 @@ export function CarcassonneHgCanvas({
           sbY + sbH - (isShortLandscape ? 9 : 12),
           pillW - 16
         );
+        if (isFlashing && flash) {
+          const ft = flashAge / 1200;
+          const badgeY = sbY + sbH + 8 - ft * 10;
+          ctx.globalAlpha = ft > 0.65 ? (1 - ft) / 0.35 : 1;
+          ctx.font = "900 10.5px system-ui, sans-serif";
+          const dTxt = `+${flash.delta}đ`;
+          const dw = ctx.measureText(dTxt).width + 12;
+          drawRoundedRect(ctx, px + pillW - dw - 4, badgeY - 9, dw, 18, 9);
+          ctx.fillStyle = "#16a34a";
+          ctx.fill();
+          ctx.strokeStyle = "#fde047";
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          ctx.fillStyle = "#ffffff";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(dTxt, px + pillW - dw / 2 - 4, badgeY + 0.5);
+        }
         ctx.restore();
       }
 
@@ -1247,201 +1722,260 @@ export function CarcassonneHgCanvas({
 
       // 8. DRAW PILE & ACTION DOCK (Responsive across Desktop / Portrait / Short Landscape h<=500)
       if (pv.step !== "MatchOver") {
-        const pileSize = isShortLandscape ? 54 : isPortrait ? 52 : 68;
-        const dockW = isShortLandscape ? 148 : isPortrait ? Math.min(w - 16, 360) : 256;
-        const dockH = isShortLandscape
-          ? 144
-          : isPortrait
-            ? 84
-            : 132;
-        const dockX = isShortLandscape
-          ? w - dockW - 8
-          : isPortrait
-            ? Math.round((w - dockW) / 2)
-            : w - dockW - 12;
-        const dockY = isShortLandscape
-          ? h - dockH - 8
-          : isPortrait
-            ? h - dockH - 48
-            : h - dockH - 12;
+        const isTileOnlyDock =
+          pv.step === "PlaceTileStep" && Boolean(pv.currentTile);
 
-        anchors.actionPanel = {
-          x: dockX,
-          y: dockY,
-          width: dockW,
-          height: dockH,
-        };
+        if (isTileOnlyDock && pv.currentTile) {
+          const tileCardS = isShortLandscape ? 64 : isPortrait ? 64 : 84;
+          const cardPad = 8;
+          const dockW = tileCardS + cardPad * 2;
+          const dockH = tileCardS + cardPad * 2;
+          const dockX = w - dockW - (isShortLandscape || isPortrait ? 10 : 14);
+          const dockY = h - dockH - (isShortLandscape || isPortrait ? 10 : 14);
 
-        ctx.save();
-        drawRoundedRect(ctx, dockX, dockY, dockW, dockH, 14);
-        ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
-        ctx.fill();
-        ctx.lineWidth = 1.8;
-        ctx.strokeStyle = isMyTurn ? "#fde047" : "rgba(148, 163, 184, 0.45)";
-        ctx.stroke();
+          anchors.actionPanel = { x: dockX, y: dockY, width: dockW, height: dockH };
+          anchors.drawPile = { x: dockX, y: dockY, width: dockW, height: dockH };
 
-        // Draw Pile / Current Tile thumbnail inside dock
-        const thumbX = dockX + 10;
-        const thumbY = dockY + Math.round((dockH - pileSize) / 2);
-        anchors.drawPile = {
-          x: thumbX - 4,
-          y: thumbY - 4,
-          width: pileSize + 8,
-          height: pileSize + 8,
-        };
+          ctx.save();
+          drawRoundedRect(ctx, dockX, dockY, dockW, dockH, 14);
+          ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+          ctx.fill();
+          ctx.lineWidth = 1.8;
+          ctx.strokeStyle = isMyTurn ? "#fde047" : "rgba(148, 163, 184, 0.45)";
+          ctx.stroke();
 
-        if (pv.currentTile) {
-          drawHgTileFace2D(
-            ctx,
-            pv.currentTile.templateCode,
-            activeDraft?.rotation ?? 0,
-            thumbX,
-            thumbY,
-            pileSize,
-            {
-              outlineColor: pv.currentTile.isMenhir ? "#fde047" : "#38bdf8",
-              outlineWidth: 2,
+          const flight = drawFlightRef.current;
+          const flightElapsed = flight ? now - flight.startMs : 9999;
+          if (flight && flightElapsed < flight.durMs) {
+            const ft = Math.max(0, Math.min(1, flightElapsed / flight.durMs));
+            const easeOut = 1 - (1 - ft) ** 3;
+            const startX = dockX + cardPad - (isPortrait ? 32 : 54);
+            const startY = dockY + cardPad - 28;
+            const curX = startX + (dockX + cardPad - startX) * easeOut;
+            const curY =
+              startY +
+              (dockY + cardPad - startY) * easeOut -
+              Math.sin(ft * Math.PI) * 28;
+            const flipScaleX = Math.max(0.06, Math.abs(Math.cos(ft * Math.PI)));
+            const liftScale = 1 + Math.sin(ft * Math.PI) * 0.16;
+
+            ctx.save();
+            ctx.translate(curX + tileCardS / 2, curY + tileCardS / 2);
+            ctx.scale(flipScaleX * liftScale, liftScale);
+            if (ft < 0.5) {
+              drawHgTileBack2D(
+                ctx,
+                -tileCardS / 2,
+                -tileCardS / 2,
+                tileCardS,
+                flight.isMenhir
+              );
+            } else {
+              drawHgTileFace2D(
+                ctx,
+                pv.currentTile.templateCode,
+                activeDraft?.rotation ?? 0,
+                -tileCardS / 2,
+                -tileCardS / 2,
+                tileCardS,
+                {
+                  outlineColor: pv.currentTile.isMenhir ? "#fde047" : "#38bdf8",
+                  outlineWidth: 2,
+                }
+              );
             }
-          );
-        } else {
-          drawHgDrawPile2D(
-            ctx,
-            thumbX,
-            thumbY,
-            pileSize,
-            pv.tilesRemaining,
-            pv.menhirTilesRemaining,
-            pv.pendingMenhirTurn,
-            isMyTurn && pv.step === "DrawTileStep",
-            hoveredIdRef.current === "draw_pile",
-            pulse
-          );
-          if (isMyTurn && pv.step === "DrawTileStep") {
-            regions.push({
-              id: "draw_pile",
-              shape: "rect",
-              x: thumbX,
-              y: thumbY,
-              width: pileSize,
-              height: pileSize,
-            });
+            ctx.restore();
+          } else {
+            if (flight) drawFlightRef.current = null;
+            drawHgTileFace2D(
+              ctx,
+              pv.currentTile.templateCode,
+              activeDraft?.rotation ?? 0,
+              dockX + cardPad,
+              dockY + cardPad,
+              tileCardS,
+              {
+                outlineColor: pv.currentTile.isMenhir ? "#fde047" : "#38bdf8",
+                outlineWidth: 2,
+              }
+            );
           }
-        }
+          ctx.restore();
+        } else {
+          const pileSize = isShortLandscape ? 54 : isPortrait ? 52 : 68;
+          const dockW = isShortLandscape ? 148 : isPortrait ? Math.min(w - 16, 360) : 256;
+          const dockH = isShortLandscape
+            ? 144
+            : isPortrait
+              ? 84
+              : 132;
+          const dockX = isShortLandscape
+            ? w - dockW - 8
+            : isPortrait
+              ? Math.round((w - dockW) / 2)
+              : w - dockW - 12;
+          const dockY = isShortLandscape
+            ? h - dockH - 8
+            : isPortrait
+              ? h - dockH - 48
+              : h - dockH - 12;
 
-        // Action Controls right side of thumb
-        const ctrlX = thumbX + pileSize + 10;
-        const ctrlW = dockX + dockW - ctrlX - 10;
+          anchors.actionPanel = {
+            x: dockX,
+            y: dockY,
+            width: dockW,
+            height: dockH,
+          };
 
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.fillStyle = isMyTurn ? "#fde047" : "#cbd5e1";
-        ctx.font = `900 ${isShortLandscape ? 10 : 11}px system-ui, sans-serif`;
-        const turnSeat = pv.seats.find((s) => s.seatNo === pv.activeSeatNo);
-        const statusTitle = isMyTurn
-          ? pv.step === "DrawTileStep"
-            ? pv.pendingMenhirTurn
-              ? "✨ Rút mảnh Menhir!"
-              : "Lượt bạn: Rút mảnh"
-            : pv.step === "PlaceTileStep"
-              ? "Đặt & Xoay mảnh"
+          ctx.save();
+          drawRoundedRect(ctx, dockX, dockY, dockW, dockH, 14);
+          ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+          ctx.fill();
+          ctx.lineWidth = 1.8;
+          ctx.strokeStyle = isMyTurn ? "#fde047" : "rgba(148, 163, 184, 0.45)";
+          ctx.stroke();
+
+          // Draw Pile / Current Tile thumbnail inside dock
+          const thumbX = dockX + 10;
+          const thumbY = dockY + Math.round((dockH - pileSize) / 2);
+          anchors.drawPile = {
+            x: thumbX - 4,
+            y: thumbY - 4,
+            width: pileSize + 8,
+            height: pileSize + 8,
+          };
+
+          if (pv.currentTile) {
+            drawHgTileFace2D(
+              ctx,
+              pv.currentTile.templateCode,
+              activeDraft?.rotation ?? 0,
+              thumbX,
+              thumbY,
+              pileSize,
+              {
+                outlineColor: pv.currentTile.isMenhir ? "#fde047" : "#38bdf8",
+                outlineWidth: 2,
+              }
+            );
+          } else {
+            drawHgDrawPile2D(
+              ctx,
+              thumbX,
+              thumbY,
+              pileSize,
+              pv.tilesRemaining,
+              pv.menhirTilesRemaining,
+              pv.pendingMenhirTurn,
+              isMyTurn && pv.step === "DrawTileStep",
+              hoveredIdRef.current === "draw_pile",
+              pulse
+            );
+            if (isMyTurn && pv.step === "DrawTileStep") {
+              regions.push({
+                id: "draw_pile",
+                shape: "rect",
+                x: thumbX,
+                y: thumbY,
+                width: pileSize,
+                height: pileSize,
+              });
+            }
+          }
+
+          // Action Controls right side of thumb
+          const ctrlX = thumbX + pileSize + 10;
+          const ctrlW = dockX + dockW - ctrlX - 10;
+
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = isMyTurn ? "#fde047" : "#cbd5e1";
+          ctx.font = `900 ${isShortLandscape ? 10 : 11}px system-ui, sans-serif`;
+          const turnSeat = pv.seats.find((s) => s.seatNo === pv.activeSeatNo);
+          const statusTitle = isMyTurn
+            ? pv.step === "DrawTileStep"
+              ? pv.pendingMenhirTurn
+                ? "✨ Rút mảnh Menhir!"
+                : "Lượt bạn: Rút mảnh"
               : pv.shamanActive
                 ? "🔮 Đặt quân / Thu hồi"
                 : "Đặt Quân / Bỏ qua"
-          : `Đợi ${turnSeat?.displayName ?? "..."}`;
-        ctx.fillText(statusTitle, ctrlX, dockY + 18, ctrlW);
+            : `Đợi ${turnSeat?.displayName ?? "..."}`;
+          ctx.fillText(statusTitle, ctrlX, dockY + 18, ctrlW);
 
-        // Helper for dock button
-        const drawDockBtn = (
-          id: string,
-          bx: number,
-          by: number,
-          bw: number,
-          bh: number,
-          label: string,
-          bg: string,
-          fg: string,
-          data?: Record<string, unknown>
-        ) => {
-          const hov = hoveredIdRef.current === id;
-          drawRoundedRect(ctx, bx, by, bw, bh, 8);
-          ctx.fillStyle = bg;
-          ctx.fill();
-          if (hov) {
-            ctx.strokeStyle = "#ffffff";
-            ctx.lineWidth = 1.6;
-            ctx.stroke();
-          }
-          ctx.fillStyle = fg;
-          ctx.font = `900 ${isShortLandscape ? 10 : 11}px system-ui, sans-serif`;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(label, bx + bw / 2, by + bh / 2 + 0.5, bw - 8);
-          regions.push({ id, shape: "rect", x: bx, y: by, width: bw, height: bh, data });
-        };
-
-        if (isMyTurn && pv.step === "DrawTileStep") {
-          drawDockBtn(
-            "btn_draw_tile",
-            ctrlX,
-            dockY + 34,
-            ctrlW,
-            isShortLandscape ? 36 : 38,
-            pv.pendingMenhirTurn ? "✨ Rút Menhir" : "Rút Mảnh Đất",
-            "#eab308",
-            "#0f172a"
-          );
-        } else if (isMyTurn && pv.step === "PlaceTileStep") {
-          if (activeDraft) {
-            const halfW = Math.floor((ctrlW - 6) / 2);
-            const btnY = dockY + 32;
-            const btnH = isShortLandscape ? 32 : 34;
-            drawDockBtn("btn_rotate_draft", ctrlX, btnY, halfW, btnH, "Xoay ↻", "#334155", "#f8fafc", activeDraft);
-            drawDockBtn("btn_confirm_draft", ctrlX + halfW + 6, btnY, halfW, btnH, "Đặt ✓", "#22c55e", "#052e16", activeDraft);
-            if (!isPortrait) {
-              drawDockBtn("btn_cancel_draft", ctrlX, btnY + btnH + 6, ctrlW, 26, "Chọn ô khác", "#1e293b", "#94a3b8");
+          // Helper for dock button
+          const drawDockBtn = (
+            id: string,
+            bx: number,
+            by: number,
+            bw: number,
+            bh: number,
+            label: string,
+            bg: string,
+            fg: string,
+            data?: Record<string, unknown>
+          ) => {
+            const hov = hoveredIdRef.current === id;
+            drawRoundedRect(ctx, bx, by, bw, bh, 8);
+            ctx.fillStyle = bg;
+            ctx.fill();
+            if (hov) {
+              ctx.strokeStyle = "#ffffff";
+              ctx.lineWidth = 1.6;
+              ctx.stroke();
             }
+            ctx.fillStyle = fg;
+            ctx.font = `900 ${isShortLandscape ? 10 : 11}px system-ui, sans-serif`;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(label, bx + bw / 2, by + bh / 2 + 0.5, bw - 8);
+            regions.push({ id, shape: "rect", x: bx, y: by, width: bw, height: bh, data });
+          };
+
+          if (isMyTurn && pv.step === "DrawTileStep") {
+            drawDockBtn(
+              "btn_draw_tile",
+              ctrlX,
+              dockY + 34,
+              ctrlW,
+              isShortLandscape ? 36 : 38,
+              pv.pendingMenhirTurn ? "✨ Rút Menhir" : "Rút Mảnh Đất",
+              "#eab308",
+              "#0f172a"
+            );
+          } else if (isMyTurn && pv.step === "PlaceMeepleStep") {
+            ctx.fillStyle = "#a7f3d0";
+            ctx.font = "700 10px system-ui, sans-serif";
+            ctx.fillText(
+              pv.validPieceOptions.length > 0
+                ? "Chạm vòng tròn trên mảnh"
+                : "Không còn quân đặt",
+              ctrlX,
+              dockY + 35,
+              ctrlW
+            );
+            drawDockBtn(
+              "btn_skip_piece",
+              ctrlX,
+              dockY + (isShortLandscape ? 50 : 48),
+              ctrlW,
+              34,
+              "Bỏ qua / Xong lượt ➔",
+              "#475569",
+              "#ffffff"
+            );
           } else {
             ctx.fillStyle = "#94a3b8";
-            ctx.font = "700 10.5px system-ui, sans-serif";
+            ctx.font = "700 10px system-ui, sans-serif";
             ctx.fillText(
-              "Chạm vào ô sáng trên bàn",
+              `Còn ${pv.tilesRemaining} mảnh • ${pv.menhirTilesRemaining} Menhir`,
               ctrlX,
-              dockY + 46,
+              dockY + 42,
               ctrlW
             );
           }
-        } else if (isMyTurn && pv.step === "PlaceMeepleStep") {
-          ctx.fillStyle = "#a7f3d0";
-          ctx.font = "700 10px system-ui, sans-serif";
-          ctx.fillText(
-            pv.validPieceOptions.length > 0
-              ? "Chạm vòng tròn trên mảnh"
-              : "Không còn quân đặt",
-            ctrlX,
-            dockY + 35,
-            ctrlW
-          );
-          drawDockBtn(
-            "btn_skip_piece",
-            ctrlX,
-            dockY + (isShortLandscape ? 50 : 48),
-            ctrlW,
-            34,
-            "Bỏ qua / Xong lượt ➔",
-            "#475569",
-            "#ffffff"
-          );
-        } else {
-          ctx.fillStyle = "#94a3b8";
-          ctx.font = "700 10px system-ui, sans-serif";
-          ctx.fillText(
-            `Còn ${pv.tilesRemaining} mảnh • ${pv.menhirTilesRemaining} Menhir`,
-            ctrlX,
-            dockY + 42,
-            ctrlW
-          );
+          ctx.restore();
         }
-        ctx.restore();
       } else {
         // End-Game HUD & Summary Overlay
         drawHgEndGameTallyHud(
@@ -1456,6 +1990,24 @@ export function CarcassonneHgCanvas({
         );
 
         if (tally.phase === "summary") {
+          // Spawn celebratory confetti particles continuously
+          if (now - confettiLastSpawnRef.current > 90) {
+            confettiLastSpawnRef.current = now;
+            const confettiColors = ["#fde047", "#4ade80", "#38bdf8", "#f472b6", "#fb923c"];
+            for (let c = 0; c < 3; c++) {
+              particlesRef.current.spawn({
+                x: Math.random() * w,
+                y: -6,
+                vx: (Math.random() - 0.5) * 48,
+                vy: 55 + Math.random() * 65,
+                radius: 2.5 + Math.random() * 2.4,
+                color: confettiColors[Math.floor(Math.random() * confettiColors.length)],
+                life: 2.2 + Math.random() * 1.2,
+                maxLife: 3.4,
+              });
+            }
+          }
+
           const sorted = [...pv.seats].sort((a, b) => b.score - a.score);
           const modalW = Math.min(isPortrait ? w - 20 : 500, w - 24);
           const modalH = Math.min(
@@ -1465,9 +2017,21 @@ export function CarcassonneHgCanvas({
           const mx = Math.round((w - modalW) / 2);
           const my = Math.round((h - modalH) / 2);
 
+          // Smooth easeOutBack modal pop-in animation
+          const sumAge = Math.max(0, now - tally.finishedAtMs);
+          const st = Math.min(1, sumAge / 340);
+          const c1 = 1.70158;
+          const c3 = c1 + 1;
+          const popScale =
+            st >= 1 ? 1 : 1 + c3 * (st - 1) ** 3 + c1 * (st - 1) ** 2;
+
           ctx.save();
-          ctx.fillStyle = "rgba(2, 6, 23, 0.65)";
+          ctx.fillStyle = `rgba(2, 6, 23, ${(0.65 * Math.min(1, st * 1.4)).toFixed(2)})`;
           ctx.fillRect(0, 0, w, h);
+
+          ctx.translate(mx + modalW / 2, my + modalH / 2);
+          ctx.scale(popScale, popScale);
+          ctx.translate(-(mx + modalW / 2), -(my + modalH / 2));
 
           drawRoundedRect(ctx, mx, my, modalW, modalH, 16);
           ctx.fillStyle = "rgba(15, 23, 42, 0.96)";
@@ -1566,6 +2130,43 @@ export function CarcassonneHgCanvas({
           drawModalBtn("btn_inspect_board", bStart, "🔍 Xem Bàn", "#334155", "#f8fafc");
           drawModalBtn("btn_replay_tally", bStart + btnW + bGap, "🎞 Phát Lại", "#0284c7", "#ffffff");
           drawModalBtn("btn_rematch", bStart + (btnW + bGap) * 2, "🔄 Chơi Lại", "#eab308", "#0f172a");
+          ctx.restore();
+        }
+      }
+
+      // Floating Menhir Bonus Banner Toast (top-center below scoreboard)
+      const banner = bannerToastRef.current;
+      if (banner) {
+        const bAge = now - banner.startMs;
+        if (bAge >= banner.durMs) {
+          bannerToastRef.current = null;
+        } else {
+          const bt = bAge / banner.durMs;
+          const alpha = bt < 0.12 ? bt / 0.12 : bt > 0.78 ? (1 - bt) / 0.22 : 1;
+          const slideY = bt < 0.14 ? (1 - bt / 0.14) * -14 : 0;
+          const bw = Math.min(w - 24, 300);
+          const bh = 44;
+          const bx = Math.round((w - bw) / 2);
+          const by = Math.round(sbY + sbH + 10 + slideY);
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+          ctx.shadowColor = "rgba(250, 204, 21, 0.45)";
+          ctx.shadowBlur = 14;
+          drawRoundedRect(ctx, bx, by, bw, bh, 14);
+          ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = banner.color;
+          ctx.stroke();
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = banner.color;
+          ctx.font = "900 11.5px system-ui, sans-serif";
+          ctx.fillText(banner.text, bx + bw / 2, by + 15, bw - 16);
+          ctx.fillStyle = "#e2e8f0";
+          ctx.font = "700 10px system-ui, sans-serif";
+          ctx.fillText(banner.sub, bx + bw / 2, by + 31, bw - 16);
           ctx.restore();
         }
       }
