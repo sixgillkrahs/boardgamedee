@@ -49,6 +49,11 @@ import {
   CarcassonneRulesContent,
 } from "@/components/rooms/carcassonne-room";
 import {
+  CarcassonneHgConfigContent,
+  CarcassonneHgRoom,
+  CarcassonneHgRulesContent,
+} from "@/components/rooms/carcassonne-hg-room";
+import {
   OnuwConfigContent,
   OnuwRoom,
   OnuwRulesContent,
@@ -205,6 +210,11 @@ const RULES_MODAL_META: Record<string, { title: string; subtitle: string }> = {
     title: "Luật Chơi Carcassonne (Bản C3 • 2–5 Người Chơi)",
     subtitle:
       "72 Mảnh Đất + 12 Mảnh Sông • Meeple, Tu Viện Trưởng, Vườn Hoa & Nông Dân",
+  },
+  "carcassonne-hg": {
+    title: "Luật Chơi Carcassonne: Thợ Săn & Hái Lượm (2nd Ed • 2–5 Người)",
+    subtitle:
+      "79 Mảnh Đất + 16 Mảnh Thưởng Menhir • 6 Thành Viên, 3 Chòi Cá & Săn Thú Thảo Nguyên",
   },
   "sky-team": {
     title: "Luật Chơi Sky Team (Hợp Tác 2 Người • Cơ Trưởng & Cơ Phó)",
@@ -636,7 +646,8 @@ function RoomPageContent({
     cartridgeId === "sushi-go" ||
     cartridgeId === "catan" ||
     cartridgeId === "king-of-tokyo-duel" ||
-    cartridgeId === "zuc-zac";
+    cartridgeId === "zuc-zac" ||
+    cartridgeId === "carcassonne-hg";
 
   return (
     <div
@@ -956,6 +967,8 @@ function RoomPageContent({
         <OnuwRoom {...roomProps} />
       ) : cartridgeId === "carcassonne" ? (
         <CarcassonneRoom {...roomProps} />
+      ) : cartridgeId === "carcassonne-hg" ? (
+        <CarcassonneHgRoom {...roomProps} />
       ) : cartridgeId === "sky-team" ? (
         <SkyTeamRoom {...roomProps} />
       ) : cartridgeId === "imploding-kittens" ? (
@@ -1142,6 +1155,13 @@ function RoomPageContent({
                   busy={busy}
                   sendRoomAction={sendRoomAction}
                 />
+              ) : cartridgeId === "carcassonne-hg" ? (
+                <CarcassonneHgConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
               ) : cartridgeId === "sky-team" ? (
                 <SkyTeamConfigContent
                   snapshot={snapshot}
@@ -1273,6 +1293,8 @@ function RoomPageContent({
                 <OnuwRulesContent />
               ) : cartridgeId === "carcassonne" ? (
                 <CarcassonneRulesContent />
+              ) : cartridgeId === "carcassonne-hg" ? (
+                <CarcassonneHgRulesContent />
               ) : cartridgeId === "sky-team" ? (
                 <SkyTeamRulesContent />
               ) : cartridgeId === "imploding-kittens" ? (

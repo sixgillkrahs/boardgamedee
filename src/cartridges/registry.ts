@@ -9,6 +9,7 @@ import { heatCartridge } from "@/cartridges/heat";
 import { implodingKittensCartridge } from "@/cartridges/imploding-kittens";
 import { skyTeamCartridge } from "@/cartridges/sky-team";
 import { carcassonneCartridge } from "@/cartridges/carcassonne";
+import { carcassonneHgCartridge } from "@/cartridges/carcassonne-hg";
 import { oneNightWerewolfCartridge } from "@/cartridges/one-night-werewolf";
 import { patchworkCartridge } from "@/cartridges/patchwork";
 import { sevenWondersDuelCartridge } from "@/cartridges/seven-wonders-duel";
@@ -59,6 +60,7 @@ const CARTRIDGES = new Map<string, GameCartridge<any, any, any, any>>([
   [implodingKittensCartridge.cartridgeId, implodingKittensCartridge],
   [skyTeamCartridge.cartridgeId, skyTeamCartridge],
   [carcassonneCartridge.cartridgeId, carcassonneCartridge],
+  [carcassonneHgCartridge.cartridgeId, carcassonneHgCartridge],
   [oneNightWerewolfCartridge.cartridgeId, oneNightWerewolfCartridge],
   [patchworkCartridge.cartridgeId, patchworkCartridge],
   [sevenWondersDuelCartridge.cartridgeId, sevenWondersDuelCartridge],
@@ -425,6 +427,20 @@ export function listCartridges(): CatalogEntry[] {
       badgeVi: "Mới • 1–6P • 4 Chế Độ",
       accentColor: "#f59e0b",
       coverImage: "/covers/zuc-zac-cover.webp?v=2",
+    },
+    {
+      cartridgeId: carcassonneHgCartridge.cartridgeId,
+      title: carcassonneHgCartridge.title,
+      genreVi: "Đặt Mảnh Tiền Sử • Rừng Menhir, Chòi Cá & Thợ Săn",
+      categories: ["strategy"],
+      subtitle: carcassonneHgCartridge.subtitle,
+      description: carcassonneHgCartridge.description,
+      minSeats: carcassonneHgCartridge.minSeats,
+      maxSeats: carcassonneHgCartridge.maxSeats,
+      available: true,
+      badgeVi: "Mới • 95 Mảnh • 2nd Edition",
+      accentColor: "#16a34a",
+      coverImage: "/covers/carcassonne-hg-cover.webp",
     },
   ];
   return entries.filter((entry) => !entry.hidden);

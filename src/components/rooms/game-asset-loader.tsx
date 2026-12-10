@@ -393,6 +393,18 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
       { url: "/sprites/zuc-zac-sum-cluster.png", labelVi: "Biểu tượng cụm 5 xúc xắc lá Tổng" },
     ],
   },
+  "carcassonne-hg": {
+    titleVi: "Carcassonne: Thợ Săn & Hái Lượm",
+    assets: [
+      { url: "/covers/carcassonne-hg-cover.webp", labelVi: "Ảnh bìa Carcassonne Thợ Săn & Hái Lượm" },
+      { url: "/sprites/carcassonne-hg-lobby-bg.webp", labelVi: "Phong cảnh sảnh chờ thời tiền sử" },
+      { url: "/sprites/carcassonne-hg-tiles.webp", labelVi: "Bộ 95 mảnh địa hình Rừng, Sông & Menhir" },
+      { url: "/sprites/carcassonne-hg-back.png", labelVi: "Mặt sau mảnh đất thường" },
+      { url: "/sprites/carcassonne-hg-back-menhir.png", labelVi: "Mặt sau mảnh Menhir đặc biệt" },
+      { url: "/sprites/carcassonne-hg-meeples.png", labelVi: "Bộ quân Thành viên, Thợ săn & Chòi cá 5 màu" },
+      { url: "/sprites/carcassonne-hg-slot.png", labelVi: "Khung vị trí đặt mảnh đất" },
+    ],
+  },
 };
 
 /** Session-level cache so re-entering or re-rendering an already loaded game is instant */
