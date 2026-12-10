@@ -1666,7 +1666,7 @@ function projectView(input: {
     seats: state.seats,
     board: state.board,
     lastRiverDir: state.lastRiverDir,
-    tilesRemaining: state.deck.length + (state.currentTile ? 1 : 0),
+    tilesRemaining: state.deck.length,
     currentTile: state.currentTile,
     draftPlacement: state.draftPlacement,
     lastPlacedCoord: state.lastPlacedCoord,

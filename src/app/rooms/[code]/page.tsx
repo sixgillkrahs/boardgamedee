@@ -661,7 +661,8 @@ function RoomPageContent({
     cartridgeId === "catan" ||
     cartridgeId === "king-of-tokyo-duel" ||
     cartridgeId === "zuc-zac" ||
-    cartridgeId === "carcassonne-hg";
+    cartridgeId === "carcassonne-hg" ||
+    cartridgeId === "sky-team";
 
   return (
     <div

@@ -370,20 +370,47 @@ export function drawHgDrawPile2D(
     ctx.stroke();
   }
 
+  const liftY = canDrawNow ? (hovered ? -4 : -2.5 * pulse) : 0;
+
   if (canDrawNow) {
+    ctx.save();
+    ctx.globalAlpha = 0.2 + 0.35 * pulse;
+    ctx.strokeStyle = pendingMenhir ? "#fde047" : "#4ade80";
+    ctx.lineWidth = 2;
+    drawRoundedRect(
+      ctx,
+      x - 4 - 2 * pulse,
+      y + liftY - 4 - 2 * pulse,
+      tileSize + 8 + 4 * pulse,
+      tileSize + 8 + 4 * pulse,
+      10
+    );
+    ctx.stroke();
+    ctx.restore();
+
     ctx.shadowColor = pendingMenhir
-      ? `rgba(250, 204, 21, ${(0.5 + 0.35 * pulse).toFixed(2)})`
-      : `rgba(74, 222, 128, ${(0.45 + 0.35 * pulse).toFixed(2)})`;
-    ctx.shadowBlur = hovered ? 22 : 14;
+      ? `rgba(250, 204, 21, ${(0.45 + 0.45 * pulse).toFixed(2)})`
+      : `rgba(253, 224, 71, ${(0.45 + 0.45 * pulse).toFixed(2)})`;
+    ctx.shadowBlur = hovered ? 26 : 14 + 10 * pulse;
   }
 
-  drawHgTileBack2D(ctx, x, y, tileSize, pendingMenhir);
+  drawHgTileBack2D(ctx, x, y + liftY, tileSize, pendingMenhir);
   ctx.shadowBlur = 0;
+
+  if (canDrawNow) {
+    ctx.save();
+    ctx.globalAlpha = 0.55 + 0.45 * pulse;
+    ctx.lineWidth = hovered ? 3 : 2.2 + 1.2 * pulse;
+    ctx.strokeStyle = pendingMenhir ? "#fef08a" : "#fde047";
+    drawRoundedRect(ctx, x - 1, y + liftY - 1, tileSize + 2, tileSize + 2, 8);
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Count badge in top-right corner
   const badgeR = Math.max(11, Math.round(tileSize * 0.2));
   const bx = x + tileSize - badgeR * 0.65;
-  const by = y + badgeR * 0.65;
+  const by = y + liftY + badgeR * 0.65;
   ctx.beginPath();
   ctx.arc(bx, by, badgeR, 0, Math.PI * 2);
   ctx.fillStyle = pendingMenhir ? "#b45309" : "#0f172a";
@@ -413,7 +440,7 @@ export function drawHgPiece2D(
   color: CarcassonneHgColor,
   pieceType: HgPieceType,
   featureKind: HgFeatureKind,
-  opts: { isNew?: boolean; highlight?: boolean } = {}
+  opts: { isNew?: boolean; highlight?: boolean; noShadow?: boolean } = {}
 ): void {
   const row = pieceType === "hut" ? 2 : featureKind === "meadow" ? 1 : 0;
   const col = HG_MEEPLE_SPRITE_COL[color] ?? 0;
@@ -422,19 +449,21 @@ export function drawHgPiece2D(
   ctx.save();
   ctx.translate(cx, cy);
 
-  // Soft grounded ellipse shadow
-  ctx.fillStyle = "rgba(10, 6, 2, 0.44)";
-  ctx.beginPath();
-  ctx.ellipse(
-    size * 0.04,
-    size * (row === 1 ? 0.34 : 0.42),
-    size * (row === 1 ? 0.46 : 0.34),
-    size * 0.14,
-    0,
-    0,
-    Math.PI * 2
-  );
-  ctx.fill();
+  if (!opts.noShadow) {
+    // Soft grounded ellipse shadow
+    ctx.fillStyle = "rgba(10, 6, 2, 0.44)";
+    ctx.beginPath();
+    ctx.ellipse(
+      size * 0.04,
+      size * (row === 1 ? 0.34 : 0.42),
+      size * (row === 1 ? 0.46 : 0.34),
+      size * 0.14,
+      0,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+  }
 
   if (opts.highlight) {
     ctx.shadowColor = HG_COLOR_META[color].light;

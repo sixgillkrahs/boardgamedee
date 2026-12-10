@@ -772,7 +772,7 @@ export function computeValidHgPieceOptions(
           featureId: fo.id,
           featureKind: "forest",
           pieceType: "tribe",
-          anchor: fo.anchor,
+          anchor: rotateAnchor(fo.anchor, tile.rotation),
           labelVi: "Người Hái Lượm (Rừng)",
         });
       }
@@ -785,7 +785,7 @@ export function computeValidHgPieceOptions(
           featureId: rv.id,
           featureKind: "river",
           pieceType: "tribe",
-          anchor: rv.anchor,
+          anchor: rotateAnchor(rv.anchor, tile.rotation),
           labelVi: "Ngư Dân (Sông)",
         });
       }
@@ -799,7 +799,7 @@ export function computeValidHgPieceOptions(
             featureId: md.id,
             featureKind: "meadow",
             pieceType: "tribe",
-            anchor: md.anchor,
+            anchor: rotateAnchor(md.anchor, tile.rotation),
             labelVi: "Thợ Săn (Đồng cỏ • Nằm)",
           });
         }
@@ -824,7 +824,7 @@ export function computeValidHgPieceOptions(
           featureId: cand.id,
           featureKind: "hut_spot",
           pieceType: "hut",
-          anchor: cand.anchor,
+          anchor: rotateAnchor(cand.anchor, tile.rotation),
           labelVi: "Chòi Đánh Cá (Hệ sông)",
         });
       }

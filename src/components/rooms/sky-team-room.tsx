@@ -47,17 +47,20 @@ export function SkyTeamRoom({
   const [selectionState, setSelectionState] = useState<{
     key: string;
     selectedDieIndex: number | null;
+    coffeeDelta: number;
     rerollMode: boolean;
     rerollIndices: number[];
   }>({
     key: actionKey,
     selectedDieIndex: null,
+    coffeeDelta: 0,
     rerollMode: false,
     rerollIndices: [],
   });
 
   const isSameKey = selectionState.key === actionKey;
   const selectedDieIndex = isSameKey ? selectionState.selectedDieIndex : null;
+  const coffeeDelta = isSameKey ? selectionState.coffeeDelta : 0;
   const rerollMode = isSameKey ? selectionState.rerollMode : false;
   const rerollIndices = isSameKey ? selectionState.rerollIndices : [];
 
@@ -65,44 +68,61 @@ export function SkyTeamRoom({
     setSelectionState({
       key: actionKey,
       selectedDieIndex: idx,
+      coffeeDelta: 0,
       rerollMode: false,
       rerollIndices: [],
     });
 
-  const setRerollMode = (active: boolean) =>
+  const setCoffeeDelta = (delta: number) =>
+    setSelectionState((prev) => ({
+      key: actionKey,
+      selectedDieIndex: prev.key === actionKey ? prev.selectedDieIndex : null,
+      coffeeDelta: delta,
+      rerollMode: false,
+      rerollIndices: [],
+    }));
+
+  const startRerollMode = () =>
     setSelectionState({
       key: actionKey,
       selectedDieIndex: null,
-      rerollMode: active,
+      coffeeDelta: 0,
+      rerollMode: true,
       rerollIndices: [],
     });
 
-  const setRerollIndices = (updater: number[] | ((prev: number[]) => number[])) =>
+  const cancelRerollMode = () =>
+    setSelectionState({
+      key: actionKey,
+      selectedDieIndex: null,
+      coffeeDelta: 0,
+      rerollMode: false,
+      rerollIndices: [],
+    });
+
+  const toggleRerollDie = (idx: number) => {
     setSelectionState((prev) => {
       const current = prev.key === actionKey ? prev.rerollIndices : [];
-      const next = typeof updater === "function" ? updater(current) : updater;
+      const next = current.includes(idx)
+        ? current.filter((i) => i !== idx)
+        : [...current, idx];
       return {
         key: actionKey,
         selectedDieIndex: null,
+        coffeeDelta: 0,
         rerollMode: true,
         rerollIndices: next,
       };
     });
-
-  const toggleRerollDie = (idx: number) => {
-    setRerollIndices((prev) =>
-      prev.includes(idx) ? prev.filter((i) => i !== idx) : [...prev, idx]
-    );
   };
 
   const handleConfirmReroll = () => {
-    if (rerollIndices.length === 0) return;
+    if (busy || rerollIndices.length === 0) return;
     void sendRoomAction({
       type: "MATCH_COMMAND",
       command: { type: "USE_REROLL", dieIndices: rerollIndices },
     });
-    setRerollMode(false);
-    setRerollIndices([]);
+    cancelRerollMode();
   };
 
   const [tourOpen, setTourOpen] = useState(false);
@@ -112,17 +132,15 @@ export function SkyTeamRoom({
 
   return (
     <main
-      className={`relative flex-1 min-h-0 flex flex-col lg:flex-row w-full gap-1.5 sm:gap-2 ${
+      className={`relative flex-1 min-h-0 h-full flex flex-col [@media(max-height:500px)]:flex-row lg:flex-row w-full gap-1.5 sm:gap-2 ${
         isExpanded ? "p-0" : "p-1 sm:p-2"
       }`}
     >
       <div
         className={`flex-1 relative min-h-0 ${
-          isExpanded
-            ? "h-full"
-            : showLobbySidebar
-              ? "h-[46dvh] sm:h-[56dvh] lg:h-[calc(100dvh-60px)] min-h-[240px] lg:min-h-[540px]"
-              : "h-[calc(100dvh-52px)] min-h-[280px]"
+          isExpanded || !showLobbySidebar
+            ? "h-full min-h-[210px]"
+            : "h-[46dvh] sm:h-[54dvh] [@media(max-height:500px)]:h-full lg:h-full min-h-[210px]"
         }`}
       >
         <SkyTeamCanvas
@@ -134,21 +152,18 @@ export function SkyTeamRoom({
           viewerSeatNo={snapshot?.viewerSeatNo ?? null}
           playerView={skyView}
           selectedDieIndex={selectedDieIndex}
+          coffeeDelta={coffeeDelta}
           rerollMode={rerollMode}
           rerollSelectedIndices={rerollIndices}
           soundEnabled={soundEnabled}
+          isExpanded={isExpanded}
+          busy={busy}
           tourAnchorsRef={tourAnchorsRef}
           onSelectDie={setSelectedDieIndex}
+          onChangeCoffeeDelta={setCoffeeDelta}
           onToggleRerollDie={toggleRerollDie}
-          onStartRerollMode={() => {
-            setSelectedDieIndex(null);
-            setRerollMode(true);
-            setRerollIndices([]);
-          }}
-          onCancelRerollMode={() => {
-            setRerollMode(false);
-            setRerollIndices([]);
-          }}
+          onStartRerollMode={startRerollMode}
+          onCancelRerollMode={cancelRerollMode}
           onConfirmReroll={handleConfirmReroll}
           onRematch={() => {
             if (!snapshot?.isHost || busy) return;
@@ -159,14 +174,16 @@ export function SkyTeamRoom({
             void sendRoomAction({
               type: "UPDATE_CONFIG",
               config: {
+                ...lobbyCfg,
                 airportId: lobbyAirportId,
                 swapRoles: !lobbySwapRoles,
               },
             });
           }}
-          onDispatchCommand={(cmd) =>
-            void sendRoomAction({ type: "MATCH_COMMAND", command: cmd })
-          }
+          onDispatchCommand={(cmd) => {
+            if (busy) return;
+            void sendRoomAction({ type: "MATCH_COMMAND", command: cmd });
+          }}
         />
 
         {/* Compact Floating Guided Tour Trigger during Match (positioned cleanly clear of dice & slots) */}
@@ -175,7 +192,7 @@ export function SkyTeamRoom({
             type="button"
             onClick={() => setTourOpen(true)}
             title="Mở hướng dẫn chơi Sky Team tương tác"
-            className="absolute z-20 max-sm:top-[96px] max-sm:right-2 sm:bottom-2.5 sm:right-2.5 rounded-full border border-sky-400/65 bg-slate-950/90 hover:bg-sky-950/90 px-2.5 py-1 text-[11px] font-extrabold text-sky-200 shadow-lg backdrop-blur-sm transition cursor-pointer"
+            className="absolute z-20 max-sm:bottom-[104px] max-sm:right-1.5 sm:bottom-2 sm:right-2 rounded-full border border-sky-400/65 bg-slate-950/90 hover:bg-sky-950/90 px-2 py-0.5 text-[10.5px] font-extrabold text-sky-200 shadow-lg backdrop-blur-sm transition cursor-pointer"
           >
             Hướng dẫn
           </button>
@@ -185,7 +202,7 @@ export function SkyTeamRoom({
       {showLobbySidebar && (
         <aside
           data-tour="st-lobby-sidebar"
-          className="w-full lg:w-76 xl:w-84 lg:max-h-[calc(100dvh-60px)] lg:overflow-y-auto shrink-0 rounded-2xl border border-slate-800 bg-slate-900/95 p-3 sm:p-4 shadow-xl flex flex-col justify-between gap-3"
+          className="w-full [@media(max-height:500px)]:w-68 [@media(max-height:500px)]:h-full [@media(max-height:500px)]:overflow-y-auto lg:w-76 xl:w-84 lg:h-full lg:overflow-y-auto shrink-0 rounded-2xl border border-slate-800 bg-slate-900/95 p-3 sm:p-4 shadow-xl flex flex-col justify-between gap-3"
         >
           <SharedLobbySidebar
             snapshot={snapshot}
@@ -318,7 +335,7 @@ export function SkyTeamConfigContent({
       <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 flex items-center justify-between gap-3">
         <div>
           <div className="font-bold text-white text-xs">
-            🌬️ Module Gió (Wind Module)
+            Module Gió (Wind Module)
           </div>
           <p className="text-[11px] text-slate-400">
             Cộng/trừ tốc độ Động Cơ (+3 đến -3) theo hướng gió; vòng gió xoay
@@ -344,7 +361,7 @@ export function SkyTeamConfigContent({
       <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 flex items-center justify-between gap-3">
         <div>
           <div className="font-bold text-white text-xs">
-            🎓 Module Thực Tập Sinh (Intern)
+            Module Thực Tập Sinh (Intern)
           </div>
           <p className="text-[11px] text-slate-400">
             Gắn thanh Thực Tập Sinh dưới đáy bàn chơi — phải huấn luyện đủ 6 dấu
@@ -370,7 +387,7 @@ export function SkyTeamConfigContent({
       <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3 flex items-center justify-between gap-3">
         <div>
           <div className="font-bold text-white text-xs">
-            ⛽ Module Nhiên Liệu (Kerosene)
+            Module Nhiên Liệu (Kerosene)
           </div>
           <p className="text-[11px] text-slate-400">
             Bắt đầu với 20 nhiên liệu; cuối mỗi vòng trừ theo số xúc xắc đặt vào
@@ -473,8 +490,16 @@ export function SkyTeamRulesContent() {
           </li>
           <li>
             <strong>Cà Phê (Dùng chung):</strong> Đặt bất kỳ xúc xắc nào để lấy
-            +1 ☕ (tối đa 3). Có thể tiêu ☕ để chỉnh số xúc xắc lên/xuống ±1 mỗi
-            ly khi đặt.
+            +1 token Cà Phê (tối đa 3). Khi đã chọn 1 viên xúc xắc tới lượt đặt,
+            bạn có thể bấm nút <strong>[-1] / [+1]</strong> ở thanh Cà Phê để chủ
+            động tăng/giảm giá trị xúc xắc cho <strong>mọi ô</strong> (kể cả
+            Trục Cánh, Động Cơ, Radio, Càng, Cánh Tà, Phanh, Nhiên Liệu).
+          </li>
+          <li>
+            <strong>Token Tung Lại (Reroll):</strong> Khi gặp bộ xúc xắc bất
+            lợi ở lượt của bạn, bấm nút <strong>Tung lại</strong> để chọn 1 hoặc
+            nhiều viên xúc xắc và tung lại ngẫu nhiên. Thêm token mới được cấp
+            tại các mốc độ cao đánh dấu trên thước.
           </li>
         </ul>
       </section>
@@ -483,7 +508,7 @@ export function SkyTeamRulesContent() {
         <h3 className="font-extrabold text-emerald-400 text-sm">
           4. Điều kiện Hạ Cánh An Toàn (Vòng 7 — 0 FT)
         </h3>
-        <p>Để chiến thắng khi kết thúc vòng 0 ft, cả 5 điều kiện phải đạt:</p>
+        <p>Để chiến thắng khi kết thúc vòng 0 ft, cả 5 điều kiện cơ bản phải đạt:</p>
         <ol className="list-decimal pl-5 space-y-0.5">
           <li>Máy bay đang ở đúng ô Sân bay và không còn máy bay cản đường.</li>
           <li>Trục Cánh cân bằng hoàn hảo (<strong>0°</strong>).</li>
@@ -493,6 +518,33 @@ export function SkyTeamRulesContent() {
             Tổng 2 xúc xắc Động Cơ ở vòng 0 ft <strong>≤ Lực Phanh</strong>.
           </li>
         </ol>
+      </section>
+
+      <section className="space-y-1.5">
+        <h3 className="font-extrabold text-amber-300 text-sm">
+          5. Ba Module Mở Rộng (Tùy chọn trong Cấu hình)
+        </h3>
+        <ul className="list-disc pl-5 space-y-1">
+          <li>
+            <strong>Module Gió (Wind):</strong> Cộng hoặc trừ trực tiếp từ -3
+            đến +3 vào tổng tốc độ Động Cơ ở mỗi vòng (kể cả lúc Phanh vòng 0 ft).
+            Cuối mỗi pha Trục Cánh, vòng gió xoay tương ứng theo độ lệch giữa 2
+            viên xúc xắc cánh!
+          </li>
+          <li>
+            <strong>Module Thực Tập Sinh (Intern):</strong> Cơ trưởng và Cơ phó
+            có thêm ô huấn luyện ở thanh đáy bàn chơi; bắt buộc huấn luyện đủ{" "}
+            <strong>6/6 dấu ✓</strong> trước khi kết thúc vòng 0 ft mới được tính
+            hạ cánh thành công.
+          </li>
+          <li>
+            <strong>Module Nhiên Liệu (Kerosene):</strong> Khởi đầu với{" "}
+            <strong>20 đơn vị nhiên liệu</strong>. Cuối mỗi vòng, nhiên liệu bị
+            tiêu thụ đúng bằng giá trị xúc xắc đặt vào ô Xe Bồn; nếu bỏ trống sẽ
+            bị <strong>rò rỉ -6 nhiên liệu</strong>. Nhiên liệu xuống dưới 0 sẽ
+            thua ngay lập tức!
+          </li>
+        </ul>
       </section>
     </div>
   );

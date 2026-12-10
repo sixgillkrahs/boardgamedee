@@ -67,11 +67,15 @@ export interface SkyTeamCanvasProps {
   viewerSeatNo: number | null;
   playerView: SkyTeamPlayerView | null;
   selectedDieIndex: number | null;
+  coffeeDelta?: number;
   rerollMode: boolean;
   rerollSelectedIndices: number[];
   soundEnabled?: boolean;
+  isExpanded?: boolean;
+  busy?: boolean;
   tourAnchorsRef?: React.MutableRefObject<SkyTeamTourAnchors>;
   onSelectDie: (dieIndex: number | null) => void;
+  onChangeCoffeeDelta?: (delta: number) => void;
   onToggleRerollDie: (dieIndex: number) => void;
   onStartRerollMode?: () => void;
   onCancelRerollMode?: () => void;
@@ -90,11 +94,15 @@ export function SkyTeamCanvas({
   viewerSeatNo,
   playerView,
   selectedDieIndex,
+  coffeeDelta = 0,
   rerollMode,
   rerollSelectedIndices,
   soundEnabled = true,
+  isExpanded = false,
+  busy = false,
   tourAnchorsRef,
   onSelectDie,
+  onChangeCoffeeDelta,
   onToggleRerollDie,
   onStartRerollMode,
   onCancelRerollMode,
@@ -130,6 +138,8 @@ export function SkyTeamCanvas({
   >([]);
   const shakeStartMsRef = useRef<number>(0);
   const lastActionSeqRef = useRef<number>(0);
+  const lastRolledRoundRef = useRef<number>(0);
+  const prevAxisAbsRef = useRef<number>(0);
   const rollStartMsRef = useRef<number>(0);
   const rollSeedRef = useRef<number>(1);
   const rollingTargetRef = useRef<"all" | "pilot" | "copilot" | null>(null);
@@ -143,11 +153,15 @@ export function SkyTeamCanvas({
     viewerSeatNo,
     playerView,
     selectedDieIndex,
+    coffeeDelta,
     rerollMode,
     rerollSelectedIndices,
     soundEnabled,
+    isExpanded,
+    busy,
     tourAnchorsRef,
     onSelectDie,
+    onChangeCoffeeDelta,
     onToggleRerollDie,
     onStartRerollMode,
     onCancelRerollMode,
@@ -167,11 +181,15 @@ export function SkyTeamCanvas({
       viewerSeatNo,
       playerView,
       selectedDieIndex,
+      coffeeDelta,
       rerollMode,
       rerollSelectedIndices,
       soundEnabled,
+      isExpanded,
+      busy,
       tourAnchorsRef,
       onSelectDie,
+      onChangeCoffeeDelta,
       onToggleRerollDie,
       onStartRerollMode,
       onCancelRerollMode,
@@ -186,6 +204,10 @@ export function SkyTeamCanvas({
   useEffect(() => {
     if (!playerView) return;
     if (playerView.actionSeq === lastActionSeqRef.current) return;
+    if (playerView.actionSeq < lastActionSeqRef.current) {
+      lastRolledRoundRef.current = 0;
+      prevAxisAbsRef.current = 0;
+    }
     lastActionSeqRef.current = playerView.actionSeq;
 
     const nowMs = performance.now();
@@ -219,6 +241,14 @@ export function SkyTeamCanvas({
     prevPlacementsRef.current = nextMap;
 
     const msg = playerView.lastActionSummaryVi;
+    const canvasEl = canvasRef.current;
+    const dpr = Math.min(typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1, 2);
+    const burstCx = canvasEl && canvasEl.width > 0 ? canvasEl.width / (2 * dpr) : 400;
+    const burstCy = canvasEl && canvasEl.height > 0 ? canvasEl.height / (2 * dpr) : 260;
+
+    const justEnteredPlacement =
+      playerView.step === "PlacementStep" &&
+      playerView.roundNumber !== lastRolledRoundRef.current;
 
     if (playerView.step === "MatchOver") {
       const spawnBurst = (color: string, count: number, speed: number) => {
@@ -226,8 +256,8 @@ export function SkyTeamCanvas({
           const angle = (Math.PI * 2 * i) / count + (i % 3) * 0.15;
           const mag = speed * (0.45 + ((i * 17) % 10) * 0.06);
           particlesRef.current.spawn({
-            x: 400,
-            y: 260,
+            x: burstCx,
+            y: burstCy,
             vx: Math.cos(angle) * mag,
             vy: Math.sin(angle) * mag,
             radius: 3 + (i % 3),
@@ -241,21 +271,22 @@ export function SkyTeamCanvas({
         playSkyTeamSfx("victory", soundEnabled);
         spawnBurst("#4ade80", 30, 160);
         spawnBurst("#38bdf8", 22, 140);
-        pushFloat("🛬 HẠ CÁNH AN TOÀN!", "#4ade80", 0.5, 0.35);
+        pushFloat("HẠ CÁNH AN TOÀN!", "#4ade80", 0.5, 0.35);
       } else {
         playSkyTeamSfx("crash", soundEnabled);
         shakeStartMsRef.current = nowMs;
         spawnBurst("#ef4444", 32, 170);
-        pushFloat("💥 SỰ CỐ HẠ CÁNH!", "#f87171", 0.5, 0.35);
+        pushFloat("SỰ CỐ HẠ CÁNH!", "#f87171", 0.5, 0.35);
       }
-    } else if (msg.includes("Đã tung xúc xắc")) {
+    } else if (msg.includes("Đã tung xúc xắc") || justEnteredPlacement) {
+      lastRolledRoundRef.current = playerView.roundNumber;
       playSkyTeamSfx("dice_roll", soundEnabled);
       rollStartMsRef.current = nowMs;
       rollSeedRef.current =
         (rollSeedRef.current * 1664525 + playerView.actionSeq + 1013904223) >>>
         0;
       rollingTargetRef.current = "all";
-      pushFloat(`🎲 VÒNG ${playerView.roundNumber} • TUNG XÚC XẮC!`, "#fde047", 0.5, 0.36);
+      pushFloat(`VÒNG ${playerView.roundNumber} • TUNG XÚC XẮC!`, "#fde047", 0.5, 0.36);
     } else if (msg.includes("dùng 1 token Tung Lại")) {
       playSkyTeamSfx("dice_roll", soundEnabled);
       rollStartMsRef.current = nowMs;
@@ -266,23 +297,23 @@ export function SkyTeamCanvas({
         (s) => s.seatNo === playerView.activeSeatNo
       );
       rollingTargetRef.current = activeObj?.role ?? "all";
-      pushFloat("🎲 TUNG LẠI XÚC XẮC!", "#38bdf8", 0.5, 0.4);
+      pushFloat("TUNG LẠI XÚC XẮC!", "#38bdf8", 0.5, 0.4);
     } else if (msg.includes("Hạ độ cao xuống")) {
       playSkyTeamSfx("engine_hum", soundEnabled);
       pushFloat(
         playerView.altitude === 0
-          ? "🛬 0 FT — VÒNG HẠ CÁNH!"
-          : `📉 HẠ ĐỘ CAO → ${playerView.altitude * 1000} FT`,
+          ? "0 FT — VÒNG HẠ CÁNH!"
+          : `HẠ ĐỘ CAO → ${playerView.altitude * 1000} FT`,
         playerView.altitude === 0 ? "#4ade80" : "#fde047",
         0.5,
         0.32
       );
     } else if (msg.includes("dọn 1 máy bay")) {
       playSkyTeamSfx("radio_beep", soundEnabled);
-      pushFloat("📡 DỌN -1 MÁY BAY!", "#7dd3fc", 0.42, 0.22);
-    } else if (msg.includes("☕")) {
+      pushFloat("DỌN -1 MÁY BAY!", "#7dd3fc", 0.42, 0.22);
+    } else if (msg.includes("+1 ☕") || msg.includes("kho Cà Phê đã đầy")) {
       playSkyTeamSfx("coffee_sip", soundEnabled);
-      pushFloat("☕ +1 CÀ PHÊ!", "#fbbf24", 0.5, 0.78);
+      pushFloat("+1 CÀ PHÊ!", "#fbbf24", 0.5, 0.78);
     } else if (msg.includes("ngưỡng tốc độ Xanh")) {
       playSkyTeamSfx("switch_flip", soundEnabled);
       pushFloat(`✓ CÀNG HẠ CÁNH • XANH → ${playerView.blueMarker}`, "#4ade80", 0.36, 0.48);
@@ -294,18 +325,27 @@ export function SkyTeamCanvas({
       pushFloat(`✓ PHANH → ${playerView.brakeLevel}`, "#f87171", 0.5, 0.68);
     } else if (msg.includes("Thực Tập Sinh")) {
       playSkyTeamSfx("switch_flip", soundEnabled);
-      pushFloat("🎓 HUẤN LUYỆN THỰC TẬP SINH ✓", "#86efac", 0.5, 0.85);
-    } else if (msg.includes("Động cơ tổng")) {
+      pushFloat("HUẤN LUYỆN THỰC TẬP SINH ✓", "#86efac", 0.5, 0.85);
+    } else if (msg.includes("Động cơ tổng") || msg.includes("Động cơ hạ cánh tổng")) {
       playSkyTeamSfx("engine_hum", soundEnabled);
-      pushFloat("⚡ ĐỘNG CƠ KÍCH HOẠT!", "#fde047", 0.5, 0.52);
+      pushFloat("ĐỘNG CƠ KÍCH HOẠT!", "#fde047", 0.5, 0.52);
+    } else if (msg.includes("đã sẵn sàng")) {
+      playSkyTeamSfx("switch_flip", soundEnabled);
     } else {
       playSkyTeamSfx("place_die", soundEnabled);
     }
 
-    // Subtle cockpit tremor if plane tilts dangerously to ±2
-    if (Math.abs(playerView.axis) >= 2 && playerView.step !== "MatchOver") {
+    // Subtle cockpit tremor & warning beep ONLY when tilt freshly hits dangerous ±2
+    const nextAxisAbs = Math.abs(playerView.axis);
+    if (
+      nextAxisAbs >= 2 &&
+      prevAxisAbsRef.current < 2 &&
+      playerView.step !== "MatchOver"
+    ) {
       shakeStartMsRef.current = nowMs;
+      playSkyTeamSfx("warning", soundEnabled);
     }
+    prevAxisAbsRef.current = nextAxisAbs;
   }, [playerView, soundEnabled]);
 
   useEffect(() => {
@@ -320,8 +360,8 @@ export function SkyTeamCanvas({
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = Math.max(320, Math.floor(rect.width));
-      const h = Math.max(320, Math.floor(rect.height));
+      const w = Math.max(220, Math.floor(rect.width));
+      const h = Math.max(180, Math.floor(rect.height));
       if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
         canvas.width = Math.floor(w * dpr);
         canvas.height = Math.floor(h * dpr);
@@ -422,8 +462,10 @@ export function SkyTeamCanvas({
           rollSeedRef.current,
           rollingTargetRef.current,
           p.selectedDieIndex,
+          p.coffeeDelta,
           p.rerollMode,
           p.rerollSelectedIndices,
+          p.isExpanded,
           hoveredIdRef.current,
           regions,
           localAnchors
@@ -463,16 +505,18 @@ export function SkyTeamCanvas({
       hitRegionsRef.current = regions;
       if (p.tourAnchorsRef) {
         const rect = canvas.getBoundingClientRect();
+        const scaleX = rect.width > 0 ? w / rect.width : 1;
+        const scaleY = rect.height > 0 ? h / rect.height : 1;
         const mapped: SkyTeamTourAnchors = {};
         (Object.keys(localAnchors) as Array<keyof SkyTeamTourAnchors>).forEach(
           (key) => {
             const r = localAnchors[key];
             if (r) {
               mapped[key] = {
-                x: rect.left + r.x,
-                y: rect.top + r.y,
-                w: r.w,
-                h: r.h,
+                x: rect.left + r.x / scaleX,
+                y: rect.top + r.y / scaleY,
+                w: r.w / scaleX,
+                h: r.h / scaleY,
               };
             }
           }
@@ -488,9 +532,12 @@ export function SkyTeamCanvas({
 
     const getLocalPoint = (e: PointerEvent) => {
       const rect = canvas.getBoundingClientRect();
+      const dprCur = Math.min(window.devicePixelRatio || 1, 2);
+      const scaleX = rect.width > 0 ? canvas.width / dprCur / rect.width : 1;
+      const scaleY = rect.height > 0 ? canvas.height / dprCur / rect.height : 1;
       return {
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top,
+        x: (e.clientX - rect.left) * scaleX,
+        y: (e.clientY - rect.top) * scaleY,
       };
     };
 
@@ -512,6 +559,7 @@ export function SkyTeamCanvas({
         return;
       }
       if (hit.id === "btn_ready") {
+        if (p.busy) return;
         p.onDispatchCommand({ type: "READY_TO_ROLL" });
         return;
       }
@@ -520,6 +568,7 @@ export function SkyTeamCanvas({
         return;
       }
       if (hit.id === "btn_reroll_confirm") {
+        if (p.busy) return;
         p.onConfirmReroll?.();
         return;
       }
@@ -529,6 +578,31 @@ export function SkyTeamCanvas({
       }
       if (hit.id === "btn_rematch") {
         p.onRematch?.();
+        return;
+      }
+      if (
+        hit.id === "btn_coffee_dec" ||
+        hit.id === "btn_coffee_inc" ||
+        hit.id === "btn_coffee_reset"
+      ) {
+        const view = p.playerView;
+        if (!view || p.selectedDieIndex === null || p.viewerSeatNo === null) return;
+        const mySeat = view.seats.find((s) => s.seatNo === p.viewerSeatNo);
+        const rawVal = mySeat?.dice[p.selectedDieIndex];
+        if (typeof rawVal !== "number") return;
+        if (hit.id === "btn_coffee_reset") {
+          p.onChangeCoffeeDelta?.(0);
+          return;
+        }
+        const step = hit.id === "btn_coffee_dec" ? -1 : 1;
+        const nextDelta = p.coffeeDelta + step;
+        if (
+          Math.abs(nextDelta) <= view.coffeeTokens &&
+          rawVal + nextDelta >= 1 &&
+          rawVal + nextDelta <= 6
+        ) {
+          p.onChangeCoffeeDelta?.(nextDelta);
+        }
         return;
       }
 
@@ -543,6 +617,7 @@ export function SkyTeamCanvas({
       }
 
       if (hit.id.startsWith("slot:")) {
+        if (p.busy) return;
         const slotId = hit.id.slice(5) as SkyTeamSlotId;
         const view = p.playerView;
         if (!view || p.selectedDieIndex === null || p.viewerSeatNo === null) return;
@@ -551,10 +626,12 @@ export function SkyTeamCanvas({
         const rawVal = mySeat.dice[p.selectedDieIndex];
         if (typeof rawVal !== "number") return;
 
-        const delta = findBestCoffeeDeltaForSlot(
-          rawVal,
+        const delta = resolveCoffeeDeltaForPlacement(
+          view,
+          mySeat.seatNo,
+          p.selectedDieIndex,
           slotId,
-          view.coffeeTokens
+          p.coffeeDelta
         );
         if (delta === null) return;
 
@@ -704,6 +781,80 @@ function drawLobbyScene(
 }
 
 const BOARD_ASPECT = 607 / 850;
+const FUEL_ASPECT = 118 / 637;
+
+function resolveCoffeeDeltaForPlacement(
+  view: SkyTeamPlayerView,
+  seatNo: number,
+  dieIndex: number,
+  slotId: SkyTeamSlotId,
+  manualDelta: number
+): number | null {
+  const seat = view.seats.find((s) => s.seatNo === seatNo);
+  const rawVal = seat?.dice[dieIndex];
+  if (typeof rawVal !== "number") return null;
+
+  const candidateDelta =
+    manualDelta !== 0
+      ? manualDelta
+      : findBestCoffeeDeltaForSlot(rawVal, slotId, view.coffeeTokens);
+  if (candidateDelta === null) return null;
+
+  const check = canPlaceDieOnSlot({
+    state: {
+      step: view.step,
+      activeSeatNo: view.activeSeatNo,
+      roundPlacements: view.roundPlacements,
+      switches: view.switches,
+      coffeeTokens: view.coffeeTokens,
+      internEnabled: view.internEnabled,
+      internTrained: view.internTrained,
+      fuelEnabled: view.fuelEnabled,
+      seats: view.seats.map((s) => ({
+        seatNo: s.seatNo,
+        actorId: s.actorId,
+        displayName: s.displayName,
+        role: s.role,
+        dice: s.dice.filter((d): d is number => typeof d === "number"),
+        readyForRoll: s.readyForRoll,
+      })),
+    },
+    seatNo,
+    dieIndex,
+    slotId,
+    coffeeDelta: candidateDelta,
+  });
+
+  return check.valid ? candidateDelta : null;
+}
+
+function wrapCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  maxLines: number
+): string[] {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  const lines: string[] = [];
+  let cur = "";
+  for (let i = 0; i < words.length; i++) {
+    const wd = words[i];
+    const next = cur ? `${cur} ${wd}` : wd;
+    if (ctx.measureText(next).width <= maxWidth || !cur) {
+      cur = next;
+    } else {
+      lines.push(cur);
+      if (lines.length >= maxLines) {
+        lines[maxLines - 1] = `${lines[maxLines - 1]}…`;
+        return lines;
+      }
+      cur = wd;
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
 
 /** Normalized (cx, cy) centers of the 20 base dice slots on sky-team-board.png */
 const BOARD_SLOT_COORDS: Partial<Record<SkyTeamSlotId, { cx: number; cy: number }>> = {
@@ -820,8 +971,10 @@ function drawMatchScene(
   rollSeed: number,
   rollingTarget: "all" | "pilot" | "copilot" | null,
   selectedDieIndex: number | null,
+  coffeeDelta: number,
   rerollMode: boolean,
   rerollSelectedIndices: number[],
+  isExpanded: boolean,
   hoveredId: string | null,
   regions: HitRegion[],
   anchors: SkyTeamTourAnchors
@@ -838,6 +991,7 @@ function drawMatchScene(
   const pad = layoutMode === "desktop" ? 10 : 6;
   const internGap = view.internEnabled ? 4 : 0;
   const internRatio = view.internEnabled ? 0.145 : 0;
+  const expandedTopInset = isExpanded ? 38 : 0;
 
   // Portrait top bars & bottom dock heights
   const portraitTopBarH = 60;
@@ -850,42 +1004,58 @@ function drawMatchScene(
   let boardY: number;
 
   if (layoutMode === "desktop") {
-    const availH = Math.max(320, h - pad * 2 - internGap);
+    const availH = Math.max(300, h - pad * 2 - internGap);
     boardH = availH / (1 + internRatio * BOARD_ASPECT);
     boardW = boardH * BOARD_ASPECT;
-    const maxBoardW = w - 360;
-    if (boardW > maxBoardW) {
-      boardW = Math.max(260, maxBoardW);
-      boardH = boardW / BOARD_ASPECT;
-    }
-    const totalCenterH = boardH + internGap + boardW * internRatio;
-    boardX = (w - boardW) / 2;
-    boardY = (h - totalCenterH) / 2;
-  } else if (layoutMode === "landscape") {
-    const availH = Math.max(220, h - pad * 2 - internGap);
-    boardH = availH / (1 + internRatio * BOARD_ASPECT);
-    boardW = boardH * BOARD_ASPECT;
-    // Ensure generous space on both flanks for Approach Strip + Pilot Tray (left) & Co-pilot Tray + Altitude Strip (right)
-    const maxBoardW = Math.max(170, w * 0.36);
+    const estFuelW = view.fuelEnabled ? Math.ceil(boardH * 0.62 * FUEL_ASPECT) + 10 : 0;
+    const maxBoardW = Math.max(240, w - 360 - estFuelW);
     if (boardW > maxBoardW) {
       boardW = maxBoardW;
       boardH = boardW / BOARD_ASPECT;
     }
+    const fuelShift = view.fuelEnabled
+      ? Math.round((boardH * 0.62 * FUEL_ASPECT + 8) * 0.45)
+      : 0;
     const totalCenterH = boardH + internGap + boardW * internRatio;
-    boardX = (w - boardW) / 2;
+    boardX = (w - boardW) / 2 + fuelShift;
+    boardY = (h - totalCenterH) / 2;
+  } else if (layoutMode === "landscape") {
+    const availH = Math.max(170, h - pad * 2 - internGap);
+    boardH = availH / (1 + internRatio * BOARD_ASPECT);
+    boardW = boardH * BOARD_ASPECT;
+    const estFuelW = view.fuelEnabled ? Math.ceil(boardH * 0.62 * FUEL_ASPECT) + 6 : 0;
+    const maxBoardW = Math.max(145, w * 0.35 - estFuelW * 0.5);
+    if (boardW > maxBoardW) {
+      boardW = maxBoardW;
+      boardH = boardW / BOARD_ASPECT;
+    }
+    const fuelShift = view.fuelEnabled
+      ? Math.round((boardH * 0.62 * FUEL_ASPECT + 6) * 0.48)
+      : 0;
+    const totalCenterH = boardH + internGap + boardW * internRatio;
+    boardX = (w - boardW) / 2 + fuelShift;
     boardY = (h - totalCenterH) / 2;
   } else {
     // Portrait phone: top radar + status strip, maximized center board, touch-friendly bottom dice dock
-    const topUsed = pad + portraitTopBarH + 4 + portraitStatusH + 5;
+    const topUsed = pad + expandedTopInset + portraitTopBarH + 4 + portraitStatusH + 5;
     const bottomUsed = portraitTrayH + pad + 5;
-    const availH = Math.max(200, h - topUsed - bottomUsed - internGap);
-    const fuelWReserve = view.fuelEnabled ? 42 : 0;
-    const availW = Math.max(180, w - pad * 2 - fuelWReserve);
+    const availH = Math.max(160, h - topUsed - bottomUsed - internGap);
+    const prelimH = availH / (1 + internRatio * BOARD_ASPECT);
+    const fuelWReserve = view.fuelEnabled
+      ? Math.ceil(prelimH * 0.62 * FUEL_ASPECT) + 8
+      : 0;
+    const availW = Math.max(160, w - pad * 2 - fuelWReserve);
     boardH = availH / (1 + internRatio * BOARD_ASPECT);
     boardW = Math.min(availW, boardH * BOARD_ASPECT);
     boardH = boardW / BOARD_ASPECT;
+    const actualFuelW = view.fuelEnabled
+      ? Math.ceil(boardH * 0.62 * FUEL_ASPECT) + 6
+      : 0;
     const totalCenterH = boardH + internGap + boardW * internRatio;
-    boardX = fuelWReserve + (w - fuelWReserve - boardW) / 2;
+    boardX =
+      pad +
+      actualFuelW +
+      Math.max(0, (w - pad * 2 - actualFuelW - boardW) / 2);
     boardY = topUsed + Math.max(0, (availH - totalCenterH) / 2);
   }
 
@@ -1088,35 +1258,15 @@ function drawMatchScene(
     if (!isMyTurn || selectedDieIndex === null || !mySeat) {
       return { playable: false, coffeeDelta: 0 };
     }
-    const rawVal = mySeat.dice[selectedDieIndex];
-    if (typeof rawVal !== "number") return { playable: false, coffeeDelta: 0 };
-    const delta = findBestCoffeeDeltaForSlot(rawVal, slotId, view.coffeeTokens);
-    if (delta === null) return { playable: false, coffeeDelta: 0 };
-    const check = canPlaceDieOnSlot({
-      state: {
-        step: view.step,
-        activeSeatNo: view.activeSeatNo,
-        roundPlacements: view.roundPlacements,
-        switches: view.switches,
-        coffeeTokens: view.coffeeTokens,
-        internEnabled: view.internEnabled,
-        internTrained: view.internTrained,
-        fuelEnabled: view.fuelEnabled,
-        seats: view.seats.map((s) => ({
-          seatNo: s.seatNo,
-          actorId: s.actorId,
-          displayName: s.displayName,
-          role: s.role,
-          dice: s.dice.filter((d): d is number => typeof d === "number"),
-          readyForRoll: s.readyForRoll,
-        })),
-      },
-      seatNo: mySeat.seatNo,
-      dieIndex: selectedDieIndex,
+    const resolved = resolveCoffeeDeltaForPlacement(
+      view,
+      mySeat.seatNo,
+      selectedDieIndex,
       slotId,
-      coffeeDelta: delta,
-    });
-    return { playable: check.valid, coffeeDelta: delta };
+      coffeeDelta
+    );
+    if (resolved === null) return { playable: false, coffeeDelta: 0 };
+    return { playable: true, coffeeDelta: resolved };
   };
 
   const slotSize = boardW * 0.105;
@@ -1245,7 +1395,7 @@ function drawMatchScene(
   // 4C. Official Kerosene Fuel Module Strip clipped to the LEFT edge of the cockpit board!
   if (view.fuelEnabled) {
     const fuelH = boardH * 0.62;
-    const fuelW = fuelH * (169 / 633);
+    const fuelW = fuelH * FUEL_ASPECT;
     const fuelX = Math.max(4, boardX - fuelW - 3);
     const fuelY = boardY + boardH * 0.36;
     const { fuelSlot } = drawFuelModuleStrip(
@@ -1446,9 +1596,20 @@ function drawMatchScene(
         return;
       }
 
-      drawSkyTeamDie(ctx, dx, dy, dieSize, val, seat.role, {
+      const displayVal =
+        isViewer && !rerollMode && selectedDieIndex === idx && typeof val === "number"
+          ? Math.min(6, Math.max(1, val + coffeeDelta))
+          : val;
+      const isModifiedSelected =
+        isViewer &&
+        !rerollMode &&
+        selectedDieIndex === idx &&
+        coffeeDelta !== 0;
+
+      drawSkyTeamDie(ctx, dx, dy, dieSize, displayVal, seat.role, {
         selected: isSelected,
         hovered: hoveredId === hitId && isViewer && isActive,
+        modified: isModifiedSelected,
       });
       if (isViewer && isActive && typeof val === "number") {
         regions.push({
@@ -1576,7 +1737,7 @@ function drawMatchScene(
 
   const activeSeatObj = view.seats.find((s) => s.seatNo === view.activeSeatNo);
   const fuelExtra = view.fuelEnabled
-    ? Math.round(boardH * 0.62 * (169 / 633)) + 8
+    ? Math.round(boardH * 0.62 * FUEL_ASPECT) + 8
     : 0;
 
   if (layoutMode === "desktop") {
@@ -1657,7 +1818,7 @@ function drawMatchScene(
       const hudX = outerRightW >= 185 ? outerRightX : pad;
       const itemH = 22;
       const cardH = 56 + checklistItems.length * itemH + 14;
-      const hudY = pad;
+      const hudY = outerRightW >= 185 ? pad + expandedTopInset : pad;
 
       // Card 1: Landing Criteria Checklist
       drawRoundedRect(ctx, hudX, hudY, hudW, cardH, 14);
@@ -1838,22 +1999,106 @@ function drawMatchScene(
           }
         });
       }
+    } else if (
+      isMyTurn &&
+      mySeat &&
+      view.rerollTokens > 0 &&
+      mySeat.dice.length > 0
+    ) {
+      // Desktop compact fallback (hudW === 0 on 1024..1280px screens):
+      // keep Reroll confirmation / cancel controls directly reachable above/left of cockpit!
+      const barW = rerollMode ? 228 : 178;
+      const barH = 30;
+      const barX = Math.max(leftX + sideW + 8, boardX + boardW / 2 - barW / 2);
+      const barY = Math.max(pad + expandedTopInset, boardY - barH - 6);
+      drawRoundedRect(ctx, barX, barY, barW, barH, 9);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+      ctx.fill();
+      ctx.strokeStyle = rerollMode ? "#f59e0b" : "#38bdf8";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      ctx.textBaseline = "middle";
+      if (!rerollMode) {
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#bae6fd";
+        ctx.font = "800 11px system-ui, sans-serif";
+        ctx.fillText(
+          `Dùng Token Tung Lại (${view.rerollTokens})`,
+          barX + barW / 2,
+          barY + barH / 2
+        );
+        regions.push({
+          id: "btn_reroll_start",
+          shape: "rect",
+          x: barX,
+          y: barY,
+          width: barW,
+          height: barH,
+        });
+      } else {
+        const cfmW = 140;
+        const cnlW = barW - cfmW - 14;
+        const cfmX = barX + 5;
+        const cnlX = cfmX + cfmW + 4;
+        const byIn = barY + 3;
+        const bhIn = barH - 6;
+
+        drawRoundedRect(ctx, cfmX, byIn, cfmW, bhIn, 6);
+        ctx.fillStyle =
+          rerollSelectedIndices.length > 0 ? "#f59e0b" : "#334155";
+        ctx.fill();
+        ctx.textAlign = "center";
+        ctx.fillStyle =
+          rerollSelectedIndices.length > 0 ? "#0f172a" : "#94a3b8";
+        ctx.font = "900 10.5px system-ui, sans-serif";
+        ctx.fillText(
+          `Tung lại (${rerollSelectedIndices.length})`,
+          cfmX + cfmW / 2,
+          byIn + bhIn / 2
+        );
+        if (rerollSelectedIndices.length > 0) {
+          regions.push({
+            id: "btn_reroll_confirm",
+            shape: "rect",
+            x: cfmX,
+            y: byIn,
+            width: cfmW,
+            height: bhIn,
+          });
+        }
+
+        drawRoundedRect(ctx, cnlX, byIn, cnlW, bhIn, 6);
+        ctx.fillStyle = "#1e293b";
+        ctx.fill();
+        ctx.strokeStyle = "#475569";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = "#cbd5e1";
+        ctx.fillText("Huỷ", cnlX + cnlW / 2, byIn + bhIn / 2);
+        regions.push({
+          id: "btn_reroll_cancel",
+          shape: "rect",
+          x: cnlX,
+          y: byIn,
+          width: cnlW,
+          height: bhIn,
+        });
+      }
+      ctx.textAlign = "left";
     }
   } else if (layoutMode === "landscape") {
     // =========================================================================
     // MOBILE / COMPACT LANDSCAPE 4-COLUMN FLIGHT DECK (ZERO VERTICAL OVERFLOW!)
-    // Far-Left: Full-Height Airport Strip | Inner-Left: Pilot Tray + Turn/Reroll HUD
-    // Center: Full-Height Cockpit Board   | Inner-Right: Co-pilot Tray + Checklist/Wind
-    // Far-Right: Full-Height Altitude Strip
     // =========================================================================
     const colGap = 6;
     const fullH = h - pad * 2;
     const leftBudget = Math.max(120, boardX - fuelExtra - pad * 2);
     const rightBudget = Math.max(120, w - (boardX + boardW) - pad * 2);
 
-    const approachW = Math.min(132, Math.max(86, Math.round(leftBudget * 0.46)));
+    const approachW = Math.min(132, Math.max(82, Math.round(leftBudget * 0.45)));
     const pilotColX = pad + approachW + colGap;
-    const pilotColW = Math.max(76, leftBudget - approachW - colGap);
+    const pilotColW = Math.max(74, leftBudget - approachW - colGap);
 
     anchors.approachTrack = { x: pad, y: pad, w: approachW, h: fullH };
     drawFullAirportStrip(
@@ -1868,7 +2113,7 @@ function drawMatchScene(
     );
 
     const trayRatio = fullH < 340 ? 0.56 : 0.54;
-    const leftTrayH = Math.max(96, Math.round(fullH * trayRatio));
+    const leftTrayH = Math.max(92, Math.round(fullH * trayRatio));
     drawSeatTray(pilotSeat, pilotColX, pad, pilotColW, leftTrayH, true, true);
 
     const lHudY = pad + leftTrayH + colGap;
@@ -2041,32 +2286,58 @@ function drawMatchScene(
       copilotColW - 14
     );
 
-    const rowGapC = Math.max(
-      11,
-      Math.min(15, Math.floor((rHudH - 22) / Math.min(5, checklistItems.length)))
-    );
-    checklistItems.slice(0, 5).forEach((item, idx) => {
-      const iy = rHudY + 25 + idx * rowGapC;
-      if (iy < rHudY + rHudH - 5) {
-        ctx.fillStyle = item.ok ? "#4ade80" : "#cbd5e1";
-        ctx.font = "700 9px system-ui, sans-serif";
-        ctx.fillText(
-          `${item.ok ? "✓" : "•"} ${item.shortLabel}`,
-          rightStartX + 8,
-          iy,
-          copilotColW - 14
-        );
-      }
-    });
+    const needsTwoCols =
+      checklistItems.length > 5 && rHudH < 24 + checklistItems.length * 12;
+    if (needsTwoCols) {
+      const rows = Math.ceil(checklistItems.length / 2);
+      const colW = (copilotColW - 16) / 2;
+      const rowGap2 = Math.max(11, Math.min(15, Math.floor((rHudH - 22) / rows)));
+      checklistItems.forEach((item, idx) => {
+        const col = Math.floor(idx / rows);
+        const row = idx % rows;
+        const ix = rightStartX + 8 + col * (colW + 4);
+        const iy = rHudY + 25 + row * rowGap2;
+        if (iy < rHudY + rHudH - 4) {
+          ctx.fillStyle = item.ok ? "#4ade80" : "#cbd5e1";
+          ctx.font = "700 8.5px system-ui, sans-serif";
+          ctx.fillText(
+            `${item.ok ? "✓" : "•"} ${item.shortLabel}`,
+            ix,
+            iy,
+            colW
+          );
+        }
+      });
+    } else {
+      const rowGapC = Math.max(
+        10.5,
+        Math.min(15, Math.floor((rHudH - 22) / checklistItems.length))
+      );
+      checklistItems.forEach((item, idx) => {
+        const iy = rHudY + 25 + idx * rowGapC;
+        if (iy < rHudY + rHudH - 4) {
+          ctx.fillStyle = item.ok ? "#4ade80" : "#cbd5e1";
+          ctx.font = "700 8.8px system-ui, sans-serif";
+          ctx.fillText(
+            `${item.ok ? "✓" : "•"} ${item.shortLabel}`,
+            rightStartX + 8,
+            iy,
+            copilotColW - 14
+          );
+        }
+      });
+    }
 
-    anchors.altitudeTrack = { x: altXPos, y: pad, w: altW, h: fullH };
-    if (view.windEnabled && fullH >= 280) {
-      const windSz = Math.min(altW, Math.max(66, Math.round(fullH * 0.28)));
-      const altHOnly = Math.max(120, fullH - windSz - 6);
+    const altTopY = pad + expandedTopInset;
+    const altAvailH = Math.max(120, fullH - expandedTopInset);
+    anchors.altitudeTrack = { x: altXPos, y: altTopY, w: altW, h: altAvailH };
+    if (view.windEnabled && altAvailH >= 240) {
+      const windSz = Math.min(altW, Math.max(64, Math.round(altAvailH * 0.28)));
+      const altHOnly = Math.max(110, altAvailH - windSz - 6);
       drawFullAltitudeStrip(
         ctx,
         altXPos,
-        pad,
+        altTopY,
         altW,
         altHOnly,
         smoothAlt,
@@ -2075,7 +2346,7 @@ function drawMatchScene(
       drawWindModuleWidget(
         ctx,
         altXPos + (altW - windSz) / 2,
-        pad + altHOnly + 6,
+        altTopY + altHOnly + 6,
         windSz,
         smoothWind,
         view.windModifier
@@ -2084,22 +2355,18 @@ function drawMatchScene(
       drawFullAltitudeStrip(
         ctx,
         altXPos,
-        pad,
+        altTopY,
         altW,
-        fullH,
+        altAvailH,
         smoothAlt,
         hardAltitudeStrip
       );
     }
   } else {
     // =========================================================================
-    // MOBILE PORTRAIT FLIGHT DECK:
-    // Top: Horizontal Approach Radar (72%) + Altitude/Round/Reroll Pill (28%)
-    // Strip 2: Turn Status / Checklist / Inline Reroll Confirm-Cancel Bar
-    // Center: Maximized Cockpit Board
-    // Bottom: Touch-Friendly Dice Dock (57% width for viewer's own dice!)
+    // MOBILE PORTRAIT FLIGHT DECK
     // =========================================================================
-    const topBarY = pad;
+    const topBarY = pad + expandedTopInset;
     const altPillW = Math.min(118, Math.max(88, Math.round((w - pad * 2) * 0.28)));
     const appBarW = Math.max(160, w - pad * 2 - altPillW - 6);
     const altPillX = pad + appBarW + 6;
@@ -2148,6 +2415,7 @@ function drawMatchScene(
       topBarY + 29
     );
 
+    const windText = `Gió ${view.windModifier > 0 ? `+${view.windModifier}` : view.windModifier}`;
     if (
       isMyTurn &&
       mySeat &&
@@ -2158,9 +2426,12 @@ function drawMatchScene(
       ctx.fillStyle = "#7dd3fc";
       ctx.font = "800 8.5px system-ui, sans-serif";
       ctx.fillText(
-        `Tung lại (${view.rerollTokens})`,
+        view.windEnabled
+          ? `${windText} • TL(${view.rerollTokens})`
+          : `Tung lại (${view.rerollTokens})`,
         altPillX + altPillW / 2,
-        topBarY + 47
+        topBarY + 47,
+        altPillW - 8
       );
       regions.push({
         id: "btn_reroll_start",
@@ -2173,11 +2444,7 @@ function drawMatchScene(
     } else if (view.windEnabled) {
       ctx.fillStyle = "#bae6fd";
       ctx.font = "800 8.5px system-ui, sans-serif";
-      ctx.fillText(
-        `Gió: ${view.windModifier > 0 ? `+${view.windModifier}` : view.windModifier}`,
-        altPillX + altPillW / 2,
-        topBarY + 47
-      );
+      ctx.fillText(windText, altPillX + altPillW / 2, topBarY + 47);
     } else {
       ctx.fillStyle = "#cbd5e1";
       ctx.font = "700 8.5px system-ui, sans-serif";
@@ -2270,23 +2537,27 @@ function drawMatchScene(
       const leftTxt =
         view.step === "BriefingStep"
           ? "Thảo luận"
-          : isMyTurn
-            ? "Lượt bạn"
-            : `Chờ ${activeSeatObj?.displayName ?? "đồng đội"}`;
-      ctx.fillText(leftTxt, pad + 8, statusY + portraitStatusH / 2, 105);
+          : view.step === "MatchOver"
+            ? view.outcome === "victory"
+              ? "Hạ cánh OK"
+              : "Thất bại"
+            : isMyTurn
+              ? "Lượt bạn"
+              : `Chờ ${activeSeatObj?.displayName ?? "đồng đội"}`;
+      ctx.fillText(leftTxt, pad + 8, statusY + portraitStatusH / 2, 92);
 
       const summaryPills = checklistItems
-        .slice(1, 5)
+        .slice(1)
         .map((it) => `${it.ok ? "✓" : ""}${it.shortLabel}`)
         .join(" • ");
       ctx.textAlign = "right";
       ctx.fillStyle = "#e2e8f0";
-      ctx.font = "700 9px system-ui, sans-serif";
+      ctx.font = "700 8.8px system-ui, sans-serif";
       ctx.fillText(
         summaryPills,
         w - pad - 8,
         statusY + portraitStatusH / 2,
-        Math.max(120, w - pad * 2 - 115)
+        Math.max(120, w - pad * 2 - 102)
       );
     }
 
@@ -2311,6 +2582,116 @@ function drawMatchScene(
       false,
       true
     );
+  }
+
+  // =========================================================================
+  // 5B. MANUAL COFFEE (±1) FLOATING ADJUSTER BAR (ALL SLOTS SUPPORTED!)
+  // =========================================================================
+  if (
+    isMyTurn &&
+    !rerollMode &&
+    selectedDieIndex !== null &&
+    mySeat &&
+    view.coffeeTokens > 0
+  ) {
+    const rawVal = mySeat.dice[selectedDieIndex];
+    if (typeof rawVal === "number") {
+      const effVal = Math.min(6, Math.max(1, rawVal + coffeeDelta));
+      const canDec =
+        Math.abs(coffeeDelta - 1) <= view.coffeeTokens && rawVal + coffeeDelta - 1 >= 1;
+      const canInc =
+        Math.abs(coffeeDelta + 1) <= view.coffeeTokens && rawVal + coffeeDelta + 1 <= 6;
+
+      const barH = 30;
+      const barW = coffeeDelta !== 0 ? 238 : 204;
+      const centerX = boardX + boardW / 2;
+      const barX = Math.max(pad, Math.min(w - barW - pad, centerX - barW / 2));
+      const barY =
+        layoutMode === "portrait"
+          ? Math.max(pad + 60, h - portraitTrayH - pad - barH - 6)
+          : Math.min(h - barH - pad, boardY + boardH - barH - 4);
+
+      drawRoundedRect(ctx, barX, barY, barW, barH, 10);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+      ctx.fill();
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      const btnSize = 24;
+      const decX = barX + 4;
+      const decY = barY + 3;
+      drawRoundedRect(ctx, decX, decY, btnSize, btnSize, 6);
+      ctx.fillStyle = canDec ? "#f59e0b" : "#334155";
+      ctx.fill();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = canDec ? "#0f172a" : "#64748b";
+      ctx.font = "900 11px system-ui, sans-serif";
+      ctx.fillText("-1", decX + btnSize / 2, decY + btnSize / 2);
+      if (canDec) {
+        regions.push({
+          id: "btn_coffee_dec",
+          shape: "rect",
+          x: decX,
+          y: decY,
+          width: btnSize,
+          height: btnSize,
+        });
+      }
+
+      const incX = barX + (coffeeDelta !== 0 ? barW - 64 : barW - 28);
+      drawRoundedRect(ctx, incX, decY, btnSize, btnSize, 6);
+      ctx.fillStyle = canInc ? "#f59e0b" : "#334155";
+      ctx.fill();
+      ctx.fillStyle = canInc ? "#0f172a" : "#64748b";
+      ctx.fillText("+1", incX + btnSize / 2, decY + btnSize / 2);
+      if (canInc) {
+        regions.push({
+          id: "btn_coffee_inc",
+          shape: "rect",
+          x: incX,
+          y: decY,
+          width: btnSize,
+          height: btnSize,
+        });
+      }
+
+      const midX = (decX + btnSize + incX) / 2;
+      ctx.fillStyle = coffeeDelta !== 0 ? "#fde047" : "#f8fafc";
+      ctx.font = "800 10.5px system-ui, sans-serif";
+      ctx.fillText(
+        coffeeDelta !== 0
+          ? `Cà phê: ${rawVal} -> ${effVal}`
+          : `Cà phê (${view.coffeeTokens}): ${rawVal}`,
+        midX,
+        barY + barH / 2,
+        incX - (decX + btnSize) - 6
+      );
+
+      if (coffeeDelta !== 0) {
+        const rstX = barX + barW - 36;
+        const rstW = 32;
+        drawRoundedRect(ctx, rstX, decY, rstW, btnSize, 6);
+        ctx.fillStyle = "#1e293b";
+        ctx.fill();
+        ctx.strokeStyle = "#64748b";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "800 10px system-ui, sans-serif";
+        ctx.fillText("Gốc", rstX + rstW / 2, decY + btnSize / 2);
+        regions.push({
+          id: "btn_coffee_reset",
+          shape: "rect",
+          x: rstX,
+          y: decY,
+          width: rstW,
+          height: btnSize,
+        });
+      }
+      ctx.textAlign = "left";
+    }
   }
 
   // =========================================================================
@@ -2379,7 +2760,17 @@ function drawMatchScene(
     const compactOverlay = h < 380 || w < 420;
     const isWin = view.outcome === "victory";
     const bw = Math.min(460, w - 24);
-    const bh = isHost ? (compactOverlay ? 126 : 148) : compactOverlay ? 96 : 114;
+    ctx.font = `600 ${compactOverlay ? 11 : 12}px system-ui, sans-serif`;
+    const reasonLines = wrapCanvasText(
+      ctx,
+      view.outcomeReasonVi ?? "",
+      bw - 28,
+      5
+    );
+    const lineH = compactOverlay ? 14.5 : 16.5;
+    const headerH = compactOverlay ? 44 : 52;
+    const footerH = isHost ? (compactOverlay ? 46 : 52) : compactOverlay ? 14 : 18;
+    const bh = headerH + Math.max(1, reasonLines.length) * lineH + footerH;
     const bx0 = (w - bw) / 2;
     const by0 = (h - bh) / 2;
 
@@ -2399,25 +2790,21 @@ function drawMatchScene(
     ctx.fillText(
       isWin ? "HẠ CÁNH AN TOÀN! CHIẾN THẮNG!" : "CHUYẾN BAY THẤT BẠI!",
       w / 2,
-      by0 + (compactOverlay ? 28 : 34),
+      by0 + (compactOverlay ? 24 : 28),
       bw - 24
     );
 
     ctx.fillStyle = "#ffffff";
     ctx.font = `600 ${compactOverlay ? 11 : 12}px system-ui, sans-serif`;
-    const reason = view.outcomeReasonVi ?? "";
-    ctx.fillText(
-      reason.length > 74 ? `${reason.slice(0, 72)}…` : reason,
-      w / 2,
-      by0 + (compactOverlay ? 56 : 70),
-      bw - 24
-    );
+    reasonLines.forEach((ln, idx) => {
+      ctx.fillText(ln, w / 2, by0 + headerH + idx * lineH + lineH / 2, bw - 24);
+    });
 
     if (isHost) {
       const btnW = Math.min(190, bw - 36);
       const btnH = compactOverlay ? 30 : 34;
       const btnX = w / 2 - btnW / 2;
-      const btnY = by0 + (compactOverlay ? 82 : 98);
+      const btnY = by0 + bh - btnH - (compactOverlay ? 10 : 12);
       const isHov = hoveredId === "btn_rematch";
       drawRoundedRect(ctx, btnX, btnY, btnW, btnH, 10);
       ctx.fillStyle = isHov ? "#fde047" : "#f59e0b";

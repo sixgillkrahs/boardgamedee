@@ -112,9 +112,9 @@ export const SKY_TEAM_MATCH_TOUR_STEPS: readonly SkyTeamTourStepDef[] = [
     id: "coffee-zone",
     badge: "Cà Phê (±1) & Độ Cao",
     title: "Tích Cà Phê chỉnh số xúc xắc & theo dõi Độ Cao",
-    body: "Ô Cà Phê ở đáy bảng nhận mọi số 1–6 để lấy +1 ly Cà Phê (tối đa 3 ly). Mỗi ly cho phép tự động cộng/trừ ±1 giá trị xúc xắc khi bạn đặt vào các ô cần số chính xác như Càng, Cánh Tà hoặc Phanh.",
+    body: "Ô Cà Phê ở đáy bảng nhận mọi số 1–6 để lấy +1 ly Cà Phê (tối đa 3 ly). Khi đã chọn 1 viên xúc xắc, dùng thanh [-1] / [+1] phía trên khay để chỉnh số cho mọi ô (Trục Cánh, Động Cơ, Radio, Càng, Cánh Tà, Phanh, Nhiên Liệu).",
     tips: [
-      "Mỗi khi hết 8 viên, độ cao tự hạ 1000 ft (tới 2000 ft thường được tặng thêm Token Tung Lại).",
+      "Mỗi khi hết 8 viên, độ cao tự hạ 1000 ft (các mốc có biểu tượng sẽ tặng thêm Token Tung Lại).",
       "Khi thanh Độ Cao chạm 0 ft là vòng hạ cánh cuối cùng!",
     ],
     anchorKey: "coffeeZone",
@@ -123,12 +123,13 @@ export const SKY_TEAM_MATCH_TOUR_STEPS: readonly SkyTeamTourStepDef[] = [
     id: "victory-checklist",
     badge: "Điều Kiện Chiến Thắng",
     title: "5 tiêu chí bắt buộc khi kết thúc vòng 0 ft",
-    body: "Ở vòng cuối 0 ft, Động Cơ không còn đẩy máy bay tiến thêm ô mà dùng để kiểm tra Phanh. Cả hai chiến thắng khi đạt đủ cả 5 điều kiện:",
+    body: "Ở vòng cuối 0 ft, Động Cơ không còn đẩy máy bay tiến thêm ô mà dùng để kiểm tra Phanh. Cả hai chiến thắng khi đạt đủ cả 5 điều kiện cơ bản (cùng Thực Tập Sinh 6/6 và Nhiên Liệu ≥ 0 nếu bật module):",
     tips: [
       "1. Đang đứng đúng ô Sân bay và sạch hoàn toàn máy bay cản đường.",
       "2. Trục Cánh cân bằng hoàn hảo ở mức 0°.",
-      "3. Đã bật đủ 3/3 Càng Hạ Cánh và 4/4 Cánh Tà.",
-      "4. Tổng 2 xúc xắc Động Cơ (kèm Gió nếu bật) ≤ Lực Phanh đã mở.",
+      "3. Đã bật đủ 3/3 Càng Hạ Cánh.",
+      "4. Đã bật đủ 4/4 Cánh Tà.",
+      "5. Tổng 2 xúc xắc Động Cơ (kèm Gió nếu bật) ≤ Lực Phanh đã mở.",
     ],
     anchorKey: "altitudeTrack",
   },
@@ -154,6 +155,11 @@ export function SkyTeamSpotlightTour({
 
   const safeIdx = Math.max(0, Math.min(steps.length - 1, stepIdx));
   const step = steps[safeIdx];
+
+  const handleClose = () => {
+    setStepIdx(0);
+    onClose();
+  };
 
   useEffect(() => {
     if (!open || !step) return;
@@ -195,10 +201,15 @@ export function SkyTeamSpotlightTour({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-      else if (e.key === "ArrowRight" || e.key === "Enter") {
+      if (e.key === "Escape") {
+        setStepIdx(0);
+        onClose();
+      } else if (e.key === "ArrowRight" || e.key === "Enter") {
         if (safeIdx < steps.length - 1) setStepIdx(safeIdx + 1);
-        else onClose();
+        else {
+          setStepIdx(0);
+          onClose();
+        }
       } else if (e.key === "ArrowLeft" && safeIdx > 0) {
         setStepIdx(safeIdx - 1);
       }
@@ -270,7 +281,7 @@ export function SkyTeamSpotlightTour({
         width={vp.w}
         height={vp.h}
         className="fixed inset-0 w-full h-full pointer-events-auto"
-        onClick={onClose}
+        onClick={handleClose}
       >
         <defs>
           <mask id={maskId}>
@@ -328,7 +339,7 @@ export function SkyTeamSpotlightTour({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             className="shrink-0 rounded-lg border border-slate-700 bg-slate-800 hover:bg-slate-700 px-2 py-0.5 text-xs font-bold text-slate-300 cursor-pointer"
           >
             Đóng
@@ -382,7 +393,7 @@ export function SkyTeamSpotlightTour({
             type="button"
             onClick={() => {
               if (safeIdx < steps.length - 1) setStepIdx(safeIdx + 1);
-              else onClose();
+              else handleClose();
             }}
             className="rounded-xl bg-sky-500 hover:bg-sky-400 px-3.5 py-1.5 text-xs font-black text-slate-950 cursor-pointer"
           >

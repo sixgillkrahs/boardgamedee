@@ -163,8 +163,8 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     rivers: [fR("r0", [1, 2], [0.35, 0.45])],
     lakes: [],
     meadows: [
-      fM("f0", [0, 1, 2, 5, 6, 7], [0.55, 0.75], { deer: 1 }),
-      fM("f1", [3, 4], [0.84, 0.84]),
+      fM("f0", [0, 1, 2, 5, 6, 7], [0.22, 0.24]),
+      fM("f1", [3, 4], [0.68, 0.72], { deer: 1 }),
     ],
   },
   {
@@ -190,24 +190,28 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     nameVi: "Suối nguồn trong rừng & Hổ răng kiếm",
     atlasRow: 0,
     atlasCol: 3,
-    edges: ["river", "meadow", "forest", "forest"],
-    forests: [fF("fo0", [2, 3], [0.22, 0.82])],
-    rivers: [fR("r0", [0], [0.56, 0.28], true)],
+    edges: ["river", "forest", "forest", "forest"],
+    forests: [fF("fo0", [1, 2, 3], [0.22, 0.8])],
+    rivers: [fR("r0", [0], [0.56, 0.24], true)],
     lakes: [],
-    meadows: [fM("f0", [0, 1, 2, 3], [0.72, 0.6], { tiger: 1 })],
+    meadows: [
+      fM("f0", [0], [0.3, 0.16]),
+      fM("f1", [1], [0.64, 0.58], { tiger: 1 }),
+    ],
   },
   {
     code: "HG_0_4",
-    nameVi: "Hồ cá (2 cá) 3 nhánh sông & 2 Hươu",
+    nameVi: "Hồ 2 cá 4 nhánh sông & 2 Hươu",
     atlasRow: 0,
     atlasCol: 4,
-    edges: ["river", "river", "river", "meadow"],
+    edges: ["river", "river", "river", "river"],
     forests: [],
-    ...lakeRivers("l0", [0, 1, 2], 2, [0.5, 0.5]),
+    ...lakeRivers("l0", [0, 1, 2, 3], 2, [0.5, 0.5]),
     meadows: [
-      fM("f0", [0, 5, 6, 7], [0.2, 0.5], { deer: 2 }),
+      fM("f0", [0, 7], [0.2, 0.2], { deer: 1 }),
       fM("f1", [1, 2], [0.84, 0.16]),
       fM("f2", [3, 4], [0.84, 0.84]),
+      fM("f3", [5, 6], [0.2, 0.8], { deer: 1 }),
     ],
   },
   {
@@ -233,7 +237,10 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     forests: [fF("fo0", [0, 3], [0.28, 0.28])],
     rivers: [],
     lakes: [],
-    meadows: [fM("f0", [2, 3, 4, 5], [0.68, 0.72], { deer: 1 })],
+    meadows: [
+      fM("f0", [2, 3], [0.84, 0.5]),
+      fM("f1", [4, 5], [0.46, 0.82], { deer: 1 }),
+    ],
   },
   {
     code: "HG_0_7",
@@ -287,7 +294,8 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     lakes: [],
     meadows: [
       fM("f0", [1, 2], [0.84, 0.16]),
-      fM("f1", [0, 3, 6, 7], [0.2, 0.46], { aurochs: 1 }),
+      fM("f1", [0, 6, 7], [0.2, 0.46], { aurochs: 1 }),
+      fM("f2", [3], [0.9, 0.7]),
     ],
   },
   {
@@ -299,9 +307,10 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     forests: [fF("fo0", [0], [0.5, 0.14])],
     ...lakeRivers("l0", [1, 2, 3], 1, [0.5, 0.56]),
     meadows: [
-      fM("f0", [2, 7], [0.22, 0.34]),
-      fM("f1", [3, 4], [0.82, 0.84]),
-      fM("f2", [5, 6], [0.18, 0.84]),
+      fM("f0", [7], [0.16, 0.34]),
+      fM("f1", [2], [0.84, 0.34]),
+      fM("f2", [3, 4], [0.82, 0.84]),
+      fM("f3", [5, 6], [0.18, 0.84]),
     ],
   },
   {
@@ -356,7 +365,7 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
   },
   {
     code: "HG_1_6",
-    nameVi: "Sông uốn Đông-Nam & 2 Bò rừng",
+    nameVi: "Sông uốn Đông-Nam & Bò rừng",
     atlasRow: 1,
     atlasCol: 6,
     edges: ["meadow", "river", "river", "meadow"],
@@ -364,8 +373,8 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     rivers: [fR("r0", [1, 2], [0.34, 0.48])],
     lakes: [],
     meadows: [
-      fM("f0", [0, 1, 2, 5, 6, 7], [0.64, 0.56], { aurochs: 1 }),
-      fM("f1", [3, 4], [0.84, 0.84]),
+      fM("f0", [0, 1, 2, 5, 6, 7], [0.24, 0.22]),
+      fM("f1", [3, 4], [0.62, 0.6], { aurochs: 1 }),
     ],
   },
   {
@@ -378,8 +387,8 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     rivers: [fR("r0", [0, 3], [0.36, 0.38])],
     lakes: [],
     meadows: [
-      fM("f0", [0, 6, 7], [0.16, 0.16]),
-      fM("f1", [1, 2, 3], [0.76, 0.42], { aurochs: 1 }),
+      fM("f0", [0, 7], [0.16, 0.16]),
+      fM("f1", [1, 2, 3, 6], [0.76, 0.42], { aurochs: 1 }),
     ],
   },
   {
@@ -461,7 +470,8 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     ...lakeRivers("l0", [0, 3], 1, [0.44, 0.34]),
     meadows: [
       fM("f0", [0, 7], [0.16, 0.16]),
-      fM("f1", [1, 2, 3, 6], [0.76, 0.42], { aurochs: 1 }),
+      fM("f1", [1, 2, 3], [0.76, 0.42], { aurochs: 1 }),
+      fM("f2", [6], [0.14, 0.66]),
     ],
   },
   {
@@ -480,11 +490,14 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
   },
   {
     code: "HG_2_5",
-    nameVi: "Sông Bắc-Tây & Rừng Đông-Nam",
+    nameVi: "Sông Bắc-Tây & Hai rừng Đông-Nam tách biệt",
     atlasRow: 2,
     atlasCol: 5,
     edges: ["river", "forest", "forest", "river"],
-    forests: [fF("fo0", [1, 2], [0.72, 0.74])],
+    forests: [
+      fF("fo0", [1], [0.86, 0.44]),
+      fF("fo1", [2], [0.46, 0.86]),
+    ],
     rivers: [fR("r0", [0, 3], [0.34, 0.34])],
     lakes: [],
     meadows: [
@@ -516,7 +529,8 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     ...lakeRivers("l0", [0, 2], 1, [0.46, 0.5]),
     meadows: [
       fM("f0", [0, 5, 6, 7], [0.18, 0.5]),
-      fM("f1", [1, 4], [0.68, 0.16], { deer: 1 }),
+      fM("f1", [1], [0.68, 0.16], { deer: 1 }),
+      fM("f2", [4], [0.68, 0.88]),
     ],
   },
   {
@@ -585,19 +599,23 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     edges: ["meadow", "river", "forest", "forest"],
     forests: [fF("fo0", [2, 3], [0.28, 0.72], 1)],
     ...lakeRivers("l0", [1], 1, [0.54, 0.44]),
-    meadows: [fM("f0", [0, 1, 2, 3], [0.68, 0.18])],
+    meadows: [
+      fM("f0", [0, 1, 2], [0.68, 0.18]),
+      fM("f1", [3], [0.86, 0.72]),
+    ],
   },
   {
     code: "HG_3_3",
-    nameVi: "Hồ 2 cá Đông-Tây & Rừng Bắc",
+    nameVi: "Hồ 3 cá Đông-Tây & Rừng Bắc",
     atlasRow: 3,
     atlasCol: 3,
     edges: ["forest", "river", "meadow", "river"],
     forests: [fF("fo0", [0], [0.5, 0.16])],
-    ...lakeRivers("l0", [1, 3], 2, [0.52, 0.56]),
+    ...lakeRivers("l0", [1, 3], 3, [0.52, 0.56]),
     meadows: [
-      fM("f0", [2, 7], [0.22, 0.34]),
-      fM("f1", [3, 4, 5, 6], [0.5, 0.86]),
+      fM("f0", [7], [0.16, 0.34]),
+      fM("f1", [2], [0.84, 0.34]),
+      fM("f2", [3, 4, 5, 6], [0.5, 0.86]),
     ],
   },
   {
@@ -608,7 +626,10 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     edges: ["meadow", "forest", "forest", "river"],
     forests: [fF("fo0", [1, 2], [0.72, 0.74])],
     ...lakeRivers("l0", [3], 2, [0.54, 0.46]),
-    meadows: [fM("f0", [0, 1, 6, 7], [0.52, 0.16])],
+    meadows: [
+      fM("f0", [0, 1, 7], [0.52, 0.16]),
+      fM("f1", [6], [0.16, 0.74]),
+    ],
   },
   {
     code: "HG_3_5",
@@ -618,7 +639,10 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     edges: ["river", "meadow", "forest", "meadow"],
     forests: [fF("fo0", [2], [0.5, 0.84])],
     ...lakeRivers("l0", [0], 1, [0.52, 0.5]),
-    meadows: [fM("f0", [0, 1, 2, 3, 6, 7], [0.8, 0.22], { tiger: 1 })],
+    meadows: [
+      fM("f0", [0, 6, 7], [0.18, 0.48]),
+      fM("f1", [1, 2, 3], [0.8, 0.22], { tiger: 1 }),
+    ],
   },
   {
     code: "HG_3_6",
@@ -628,7 +652,10 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     edges: ["forest", "forest", "river", "forest"],
     forests: [fF("fo0", [0, 1, 3], [0.52, 0.24], 1)],
     ...lakeRivers("l0", [2], 1, [0.46, 0.58]),
-    meadows: [fM("f0", [4, 5], [0.3, 0.88])],
+    meadows: [
+      fM("f0", [4], [0.7, 0.88]),
+      fM("f1", [5], [0.28, 0.88]),
+    ],
   },
   {
     code: "HG_3_7",
@@ -638,7 +665,10 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     edges: ["river", "forest", "forest", "forest"],
     forests: [fF("fo0", [1, 2, 3], [0.72, 0.64], 1)],
     ...lakeRivers("l0", [0], 2, [0.5, 0.42]),
-    meadows: [fM("f0", [0, 1], [0.3, 0.16])],
+    meadows: [
+      fM("f0", [0], [0.3, 0.14]),
+      fM("f1", [1], [0.72, 0.14]),
+    ],
   },
   {
     code: "HG_3_8",
@@ -678,16 +708,19 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
   // ==================== ROW 4 (4,0..4,9) ====================
   {
     code: "HG_4_0",
-    nameVi: "Sông thẳng Bắc-Nam, Rừng Đông & Hổ răng kiếm",
+    nameVi: "Sông thẳng giữa hai rừng & Hổ răng kiếm",
     atlasRow: 4,
     atlasCol: 0,
-    edges: ["river", "forest", "river", "meadow"],
-    forests: [fF("fo0", [1], [0.84, 0.52])],
-    rivers: [fR("r0", [0, 2], [0.5, 0.5])],
+    edges: ["river", "forest", "river", "forest"],
+    forests: [
+      fF("fo0", [1], [0.86, 0.52]),
+      fF("fo1", [3], [0.14, 0.52]),
+    ],
+    rivers: [fR("r0", [0, 2], [0.52, 0.5])],
     lakes: [],
     meadows: [
-      fM("f0", [0, 5, 6, 7], [0.22, 0.2], { tiger: 1 }),
-      fM("f1", [1, 4], [0.68, 0.24]),
+      fM("f0", [0, 5], [0.28, 0.24], { tiger: 1 }),
+      fM("f1", [1, 4], [0.7, 0.24]),
     ],
   },
   {
@@ -747,7 +780,7 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
   },
   {
     code: "HG_4_6",
-    nameVi: "Rừng Đá Dựng Đông-Nam & Hươu",
+    nameVi: "Rừng Đá Dựng Đông-Nam",
     atlasRow: 4,
     atlasCol: 6,
     edges: ["meadow", "forest", "forest", "meadow"],
@@ -755,7 +788,7 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     rivers: [],
     lakes: [],
     meadows: [
-      fM("f0", [0, 1, 6, 7], [0.26, 0.24], { deer: 1 }),
+      fM("f0", [0, 1, 6, 7], [0.26, 0.24]),
     ],
   },
   {
@@ -781,15 +814,18 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     forests: [fF("fo0", [0, 1, 2], [0.68, 0.48], 1)],
     rivers: [fR("r0", [3], [0.28, 0.62], true)],
     lakes: [],
-    meadows: [fM("f0", [6, 7], [0.16, 0.46])],
+    meadows: [
+      fM("f0", [7], [0.18, 0.34]),
+      fM("f1", [6], [0.2, 0.76]),
+    ],
   },
   {
     code: "HG_4_9",
-    nameVi: "Sông Đông-Nam, Rừng Bắc-Tây & Hươu",
+    nameVi: "Sông Đông-Nam, Rừng Đá Dựng Bắc-Tây & Hươu",
     atlasRow: 4,
     atlasCol: 9,
     edges: ["forest", "river", "river", "forest"],
-    forests: [fF("fo0", [0, 3], [0.3, 0.28])],
+    forests: [fF("fo0", [0, 3], [0.3, 0.28], 1)],
     rivers: [fR("r0", [1, 2], [0.54, 0.56])],
     lakes: [],
     meadows: [
@@ -801,32 +837,39 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
   // ==================== ROW 5 (5,0..5,9) ====================
   {
     code: "HG_5_0",
-    nameVi: "Hồ 2 cá Nam, Suối Bắc & Rừng Đá Dựng Đông",
+    nameVi: "Hồ 2 cá Nam, Suối Bắc & Cầu Rừng Đá Dựng",
     atlasRow: 5,
     atlasCol: 0,
     edges: ["river", "forest", "river", "forest"],
-    forests: [
-      fF("fo0", [1], [0.82, 0.42], 1),
-      fF("fo1", [3], [0.16, 0.34]),
+    forests: [fF("fo0", [1, 3], [0.64, 0.36], 1)],
+    lakes: [fL("l0", [2], 2, [0.4, 0.72])],
+    rivers: [
+      fR("r0", [0], [0.52, 0.14], true),
+      fR("r1", [2], [0.46, 0.9], true, 0, "l0"),
     ],
-    ...lakeRivers("l0", [0, 2], 2, [0.36, 0.72]),
     meadows: [
-      fM("f0", [0, 5], [0.16, 0.62]),
-      fM("f1", [1, 4], [0.76, 0.84]),
+      fM("f0", [0], [0.34, 0.12]),
+      fM("f1", [1], [0.7, 0.12]),
+      fM("f2", [4], [0.74, 0.86]),
+      fM("f3", [5], [0.2, 0.86]),
     ],
   },
   {
     code: "HG_5_1",
-    nameVi: "Sông Bắc-Đông & Rừng Đá Dựng Nam-Tây",
+    nameVi: "Hai Suối Bắc-Đông & Rừng Đá Dựng Nam-Tây",
     atlasRow: 5,
     atlasCol: 1,
     edges: ["river", "river", "forest", "forest"],
     forests: [fF("fo0", [2, 3], [0.28, 0.7], 1)],
-    rivers: [fR("r0", [0, 1], [0.72, 0.32])],
+    rivers: [
+      fR("r0", [0], [0.46, 0.24], true),
+      fR("r1", [1], [0.78, 0.56], true),
+    ],
     lakes: [],
     meadows: [
-      fM("f0", [1, 2], [0.84, 0.16]),
-      fM("f1", [0, 3], [0.52, 0.46]),
+      fM("f0", [0], [0.24, 0.16]),
+      fM("f1", [1, 2], [0.76, 0.22]),
+      fM("f2", [3], [0.86, 0.72]),
     ],
   },
   {
@@ -845,13 +888,13 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
   },
   {
     code: "HG_5_3",
-    nameVi: "Hai rừng Đông-Tây tách biệt (Đá Dựng) & Hươu",
+    nameVi: "Hai rừng Đông-Tây tách biệt & Hươu",
     atlasRow: 5,
     atlasCol: 3,
     edges: ["meadow", "forest", "meadow", "forest"],
     forests: [
       fF("fo0", [1], [0.84, 0.42]),
-      fF("fo1", [3], [0.16, 0.36], 1),
+      fF("fo1", [3], [0.16, 0.36]),
     ],
     rivers: [],
     lakes: [],
@@ -873,7 +916,7 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
   },
   {
     code: "HG_5_5",
-    nameVi: "Cầu rừng Đá Dựng Đông-Tây & Hươu Bắc",
+    nameVi: "Cầu rừng Đá Dựng Đông-Tây",
     atlasRow: 5,
     atlasCol: 5,
     edges: ["meadow", "forest", "meadow", "forest"],
@@ -881,17 +924,17 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     rivers: [],
     lakes: [],
     meadows: [
-      fM("f0", [0, 1], [0.24, 0.16], { deer: 1 }),
+      fM("f0", [0, 1], [0.5, 0.14]),
       fM("f1", [4, 5], [0.5, 0.86]),
     ],
   },
   {
     code: "HG_5_6",
-    nameVi: "Rừng Bắc-Đông & Đồng Nam-Tây có Hươu",
+    nameVi: "Rừng Đá Dựng Bắc-Đông & Đồng Nam-Tây có Hươu",
     atlasRow: 5,
     atlasCol: 6,
     edges: ["forest", "forest", "meadow", "meadow"],
-    forests: [fF("fo0", [0, 1], [0.72, 0.28])],
+    forests: [fF("fo0", [0, 1], [0.72, 0.28], 1)],
     rivers: [],
     lakes: [],
     meadows: [fM("f0", [4, 5, 6, 7], [0.24, 0.72], { deer: 1 })],
@@ -971,29 +1014,38 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     forests: [fF("fo0", [2], [0.5, 0.84])],
     rivers: [fR("r0", [0], [0.44, 0.34], true)],
     lakes: [],
-    meadows: [fM("f0", [0, 1, 2, 3, 6, 7], [0.22, 0.44])],
+    meadows: [
+      fM("f0", [0, 6, 7], [0.22, 0.44]),
+      fM("f1", [1, 2, 3], [0.82, 0.46]),
+    ],
   },
   {
     code: "HG_6_3",
-    nameVi: "Rừng Bắc-Đông & Đồng có Hươu",
+    nameVi: "Hai rừng Bắc-Đông tách biệt & Đồng có Hươu",
     atlasRow: 6,
     atlasCol: 3,
     edges: ["forest", "forest", "meadow", "meadow"],
-    forests: [fF("fo0", [0, 1], [0.7, 0.24])],
+    forests: [
+      fF("fo0", [0], [0.48, 0.16]),
+      fF("fo1", [1], [0.86, 0.52]),
+    ],
     rivers: [],
     lakes: [],
     meadows: [fM("f0", [4, 5, 6, 7], [0.36, 0.68], { deer: 1 })],
   },
   {
     code: "HG_6_4",
-    nameVi: "Suối Đá Dựng Bắc-Tây tuôn Nam",
+    nameVi: "Suối Đá Dựng Bắc-Đông tuôn Nam",
     atlasRow: 6,
     atlasCol: 4,
-    edges: ["forest", "meadow", "river", "forest"],
-    forests: [fF("fo0", [0, 3], [0.36, 0.3], 1)],
-    rivers: [fR("r0", [2], [0.52, 0.68], true)],
+    edges: ["forest", "forest", "river", "meadow"],
+    forests: [fF("fo0", [0, 1], [0.68, 0.28], 1)],
+    rivers: [fR("r0", [2], [0.54, 0.72], true)],
     lakes: [],
-    meadows: [fM("f0", [2, 3, 4, 5], [0.78, 0.56])],
+    meadows: [
+      fM("f0", [5, 6, 7], [0.24, 0.62]),
+      fM("f1", [4], [0.82, 0.86]),
+    ],
   },
   {
     code: "HG_6_5",
@@ -1033,16 +1085,19 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
   },
   {
     code: "HG_6_8",
-    nameVi: "Sông thẳng có cá, Rừng Tây & Hươu Đông",
+    nameVi: "Sông thẳng có cá, hai rừng Đông-Tây & Hươu",
     atlasRow: 6,
     atlasCol: 8,
-    edges: ["river", "meadow", "river", "forest"],
-    forests: [fF("fo0", [3], [0.16, 0.5])],
+    edges: ["river", "forest", "river", "forest"],
+    forests: [
+      fF("fo0", [1], [0.86, 0.4]),
+      fF("fo1", [3], [0.16, 0.5]),
+    ],
     rivers: [fR("r0", [0, 2], [0.48, 0.5], false, 1)],
     lakes: [],
     meadows: [
       fM("f0", [0, 5], [0.34, 0.5]),
-      fM("f1", [1, 2, 3, 4], [0.76, 0.68], { deer: 1 }),
+      fM("f1", [1, 4], [0.74, 0.82], { deer: 1 }),
     ],
   },
   {
@@ -1171,7 +1226,10 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     edges: ["meadow", "forest", "forest", "river"],
     forests: [fF("fo0", [1, 2], [0.76, 0.64], 1)],
     ...lakeRivers("l0", [3], 1, [0.46, 0.56]),
-    meadows: [fM("f0", [0, 1, 6, 7], [0.34, 0.16], { aurochs: 1 })],
+    meadows: [
+      fM("f0", [0, 1, 7], [0.34, 0.16], { aurochs: 1 }),
+      fM("f1", [6], [0.14, 0.74]),
+    ],
   },
 
   // ==================== MENHIR BONUS TILES (16 tiles: 8,1..9,6) ====================
@@ -1223,13 +1281,13 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     atlasCol: 4,
     isMenhir: true,
     special: "mushrooms",
-    edges: ["meadow", "forest", "river", "forest"],
-    forests: [fF("fo0", [1, 3], [0.48, 0.44], 0, 1)],
+    edges: ["forest", "forest", "river", "forest"],
+    forests: [fF("fo0", [0, 1, 3], [0.48, 0.42], 0, 1)],
     rivers: [fR("r0", [2], [0.5, 0.84], true)],
     lakes: [],
     meadows: [
-      fM("f0", [0, 1], [0.5, 0.12]),
-      fM("f1", [4, 5], [0.32, 0.84]),
+      fM("f0", [4], [0.7, 0.88]),
+      fM("f1", [5], [0.3, 0.88]),
     ],
   },
   {
@@ -1291,16 +1349,17 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
   },
   {
     code: "HG_M_8_9",
-    nameVi: "Hồ 2 cá Bắc-Tây & Rừng Đông-Nam",
+    nameVi: "Hồ 3 cá Bắc-Tây & Rừng Đông-Nam",
     atlasRow: 8,
     atlasCol: 9,
     isMenhir: true,
     edges: ["river", "forest", "forest", "river"],
     forests: [fF("fo0", [1, 2], [0.76, 0.76])],
-    ...lakeRivers("l0", [0, 3], 2, [0.46, 0.5]),
+    ...lakeRivers("l0", [0, 3], 3, [0.46, 0.5]),
     meadows: [
       fM("f0", [0, 7], [0.16, 0.16]),
-      fM("f1", [1, 6], [0.7, 0.18]),
+      fM("f1", [1], [0.7, 0.16]),
+      fM("f2", [6], [0.18, 0.82]),
     ],
   },
   {
@@ -1365,7 +1424,10 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     edges: ["river", "meadow", "meadow", "forest"],
     forests: [fF("fo0", [3], [0.16, 0.5])],
     ...lakeRivers("l0", [0], 2, [0.5, 0.56]),
-    meadows: [fM("f0", [0, 1, 2, 3, 4, 5], [0.78, 0.78], { deer: 1 })],
+    meadows: [
+      fM("f0", [0], [0.34, 0.14]),
+      fM("f1", [1, 2, 3, 4, 5], [0.78, 0.78], { deer: 1 }),
+    ],
   },
   {
     code: "HG_M_9_4",
@@ -1391,7 +1453,10 @@ export const HG_TILE_TEMPLATES: HgTileTemplate[] = [
     edges: ["meadow", "forest", "forest", "river"],
     forests: [fF("fo0", [1, 2], [0.7, 0.74], 0, 1)],
     ...lakeRivers("l0", [3], 2, [0.48, 0.44]),
-    meadows: [fM("f0", [0, 1, 6, 7], [0.5, 0.16])],
+    meadows: [
+      fM("f0", [0, 1, 7], [0.5, 0.16]),
+      fM("f1", [6], [0.16, 0.74]),
+    ],
   },
   {
     code: "HG_M_SHAMAN",

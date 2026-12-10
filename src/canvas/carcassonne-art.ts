@@ -2090,7 +2090,7 @@ export function drawCarcassonneMeeple2D(
     const row = meepleType === "abbot" ? 2 : lyingDown ? 1 : 0;
     const cellW = sheet.naturalWidth / 5;
     const cellH = sheet.naturalHeight / 3;
-    const drawSize = Math.max(16, size * 1.18);
+    const drawSize = Math.max(11, size * 1.18);
 
     ctx.save();
     ctx.translate(Math.round(cx), Math.round(cy));

@@ -55,6 +55,7 @@ export function CarcassonneHgRoom({
   const tourAnchorsRef = useRef<HgTourAnchors>({});
   const [tourOpen, setTourOpen] = useState(false);
 
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [pingMenuOpen, setPingMenuOpen] = useState(false);
   const [mapPingMode, setMapPingMode] = useState(false);
   const [pingMuted, setPingMuted] = useState(false);
@@ -141,12 +142,17 @@ export function CarcassonneHgRoom({
       const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
       if (tag === "input" || tag === "textarea") return;
       if (e.key === "Escape") {
+        setToolsOpen(false);
         setPingMenuOpen(false);
         setRadialWheel(null);
         setMapPingMode(false);
       } else if (e.key === "g" || e.key === "G") {
         e.preventDefault();
-        setPingMenuOpen((v) => !v);
+        setPingMenuOpen((v) => {
+          const next = !v;
+          if (next) setToolsOpen(true);
+          return next;
+        });
         setRadialWheel(null);
       }
     };
@@ -329,135 +335,157 @@ export function CarcassonneHgRoom({
           </div>
         )}
 
-        {/* Match Floating Quick-Ping / Taunt + Tutorial Strip */}
+        {/* Match Floating Quick-Ping / Taunt + Tutorial Strip (collapsed behind '>' at left edge by default) */}
         {!isLobby && (
-          <div
-            className={`absolute z-30 flex flex-col items-start gap-2 ${
-              isExpanded
-                ? "left-3 top-14"
-                : "left-2.5 top-[56px] sm:top-[64px]"
-            }`}
-          >
-            {pingMenuOpen && sendRoomPing && (
-              <div className="w-[min(86vw,256px)] rounded-2xl border border-amber-400/35 bg-slate-950/94 backdrop-blur-md p-2.5 shadow-2xl space-y-2">
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-[11px] font-black uppercase tracking-wide text-amber-300">
-                    😈 Ping / Khịa nhanh
-                  </span>
-                  {cooldownSecsLeft > 0 && (
-                    <span className="text-[10px] font-mono text-rose-300">
-                      {cooldownSecsLeft}s
-                    </span>
-                  )}
-                </div>
-                {cooldownHint && (
-                  <div className="rounded-lg bg-rose-500/15 border border-rose-400/35 px-2 py-1 text-[10px] font-bold text-rose-200">
-                    {cooldownHint}
-                  </div>
-                )}
-                <div className="grid grid-cols-2 gap-1.5">
-                  {CARCASSONNE_PING_PRESETS.map((preset) => (
-                    <button
-                      key={preset.kind}
-                      type="button"
-                      disabled={cooldownSecsLeft > 0}
-                      onClick={() => {
-                        setPingMenuOpen(false);
-                        void firePing({
-                          kind: preset.kind,
-                          phraseVi: preset.phraseVi,
-                        });
-                      }}
-                      style={{ borderColor: `${preset.color}66` }}
-                      className="flex items-center gap-1.5 rounded-xl border bg-slate-900/90 hover:bg-slate-800 px-2.5 py-1.5 text-left transition cursor-pointer disabled:opacity-40"
-                    >
-                      <span style={{ color: preset.color }} className="text-sm font-black shrink-0">
-                        {preset.symbol}
-                      </span>
-                      <span className="text-[11px] font-bold text-slate-100 truncate">
-                        {preset.shortVi}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                <div className="flex items-center justify-between gap-2 border-t border-slate-800 pt-1.5 px-1 text-[10px] text-slate-400">
-                  <span>Mẹo: Alt+Click bản đồ</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPingMenuOpen(false);
-                      setMapPingMode(true);
-                    }}
-                    className="shrink-0 rounded-md border border-sky-400/45 bg-sky-500/15 hover:bg-sky-500/30 px-2 py-0.5 font-bold text-sky-200 cursor-pointer"
-                  >
-                    🎯 Chọn trên bàn
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className="flex items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-950/88 backdrop-blur-md p-1 shadow-xl">
+          <div className="absolute left-0 z-30 flex flex-col items-start gap-2 top-[58px] sm:top-[64px] [@media(max-height:500px)]:top-[46px]">
+            {!toolsOpen ? (
               <button
                 type="button"
-                onClick={() => setTourOpen(true)}
-                title="Xem hướng dẫn tương tác từng bước"
-                className="h-7 rounded-lg px-2 text-[11px] font-black inline-flex items-center gap-1 bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-400/45 transition cursor-pointer"
+                onClick={() => setToolsOpen(true)}
+                aria-label="Mở Hướng dẫn và Ping"
+                aria-expanded={false}
+                title="Mở Hướng dẫn & Ping"
+                className="h-8 w-7 rounded-r-xl border-y border-r border-amber-400/55 bg-slate-950/90 hover:bg-slate-800 text-amber-200 text-sm font-black shadow-xl backdrop-blur-md flex items-center justify-center transition cursor-pointer"
               >
-                <span>🎓</span>
-                <span>Hướng dẫn</span>
+                &gt;
               </button>
-              {sendRoomPing && (
-                <>
+            ) : (
+              <>
+                <div className="rounded-r-xl border-y border-r border-slate-700/80 bg-slate-950/90 backdrop-blur-md p-1 pl-1.5 shadow-xl flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => {
-                      setPingMenuOpen((v) => !v);
-                      setRadialWheel(null);
-                    }}
-                    title="Bảng Ping nhanh (Phím G)"
-                    className={`h-7 rounded-lg px-2 text-[11px] font-extrabold inline-flex items-center gap-1 transition cursor-pointer ${
-                      pingMenuOpen
-                        ? "bg-amber-400 text-slate-950"
-                        : "bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 border border-amber-400/35"
-                    }`}
-                  >
-                    <span>😈</span>
-                    <span className="hidden sm:inline">Ping</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMapPingMode((v) => !v);
+                      setToolsOpen(false);
                       setPingMenuOpen(false);
-                      setRadialWheel(null);
                     }}
-                    title="Ping tọa độ trên bản đồ"
-                    className={`h-7 w-7 rounded-lg inline-flex items-center justify-center text-xs transition cursor-pointer ${
-                      mapPingMode
-                        ? "bg-sky-400 text-slate-950 font-black"
-                        : "bg-slate-800/90 hover:bg-slate-700 text-sky-300 border border-slate-700"
-                    }`}
+                    aria-label="Thu gọn Hướng dẫn và Ping"
+                    aria-expanded={true}
+                    title="Thu gọn"
+                    className="h-7 w-6 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-amber-200 text-xs font-black flex items-center justify-center cursor-pointer"
                   >
-                    🎯
+                    &lt;
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setPingMuted((v) => !v);
-                      if (!pingMuted) setTauntBubbles([]);
-                    }}
-                    title={pingMuted ? "Bật nhận Ping" : "Tắt nhận Ping"}
-                    className={`h-7 w-7 rounded-lg inline-flex items-center justify-center text-xs transition cursor-pointer ${
-                      pingMuted
-                        ? "bg-rose-500/20 text-rose-300 border border-rose-400/40"
-                        : "bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700"
-                    }`}
+                    onClick={() => setTourOpen(true)}
+                    title="Xem hướng dẫn tương tác từng bước"
+                    className="h-7 rounded-lg px-2 text-[11px] font-black inline-flex items-center gap-1 bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-400/45 transition cursor-pointer"
                   >
-                    {pingMuted ? "🔕" : "🔔"}
+                    <span>🎓</span>
+                    <span>Hướng dẫn</span>
                   </button>
-                </>
-              )}
-            </div>
+                  {sendRoomPing && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPingMenuOpen((v) => !v);
+                          setRadialWheel(null);
+                        }}
+                        title="Bảng Ping nhanh (Phím G)"
+                        className={`h-7 rounded-lg px-2 text-[11px] font-extrabold inline-flex items-center gap-1 transition cursor-pointer ${
+                          pingMenuOpen
+                            ? "bg-amber-400 text-slate-950"
+                            : "bg-amber-500/15 hover:bg-amber-500/30 text-amber-200 border border-amber-400/35"
+                        }`}
+                      >
+                        <span>😈</span>
+                        <span className="hidden sm:inline">Ping</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMapPingMode((v) => !v);
+                          setPingMenuOpen(false);
+                          setRadialWheel(null);
+                        }}
+                        title="Ping tọa độ trên bản đồ"
+                        className={`h-7 w-7 rounded-lg inline-flex items-center justify-center text-xs transition cursor-pointer ${
+                          mapPingMode
+                            ? "bg-sky-400 text-slate-950 font-black"
+                            : "bg-slate-800/90 hover:bg-slate-700 text-sky-300 border border-slate-700"
+                        }`}
+                      >
+                        🎯
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPingMuted((v) => !v);
+                          if (!pingMuted) setTauntBubbles([]);
+                        }}
+                        title={pingMuted ? "Bật nhận Ping" : "Tắt nhận Ping"}
+                        className={`h-7 w-7 rounded-lg inline-flex items-center justify-center text-xs transition cursor-pointer ${
+                          pingMuted
+                            ? "bg-rose-500/20 text-rose-300 border border-rose-400/40"
+                            : "bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700"
+                        }`}
+                      >
+                        {pingMuted ? "🔕" : "🔔"}
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                {pingMenuOpen && sendRoomPing && (
+                  <div className="ml-2 w-[min(86vw,256px)] rounded-2xl border border-amber-400/35 bg-slate-950/94 backdrop-blur-md p-2.5 shadow-2xl space-y-2">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="text-[11px] font-black uppercase tracking-wide text-amber-300">
+                        😈 Ping / Khịa nhanh
+                      </span>
+                      {cooldownSecsLeft > 0 && (
+                        <span className="text-[10px] font-mono text-rose-300">
+                          {cooldownSecsLeft}s
+                        </span>
+                      )}
+                    </div>
+                    {cooldownHint && (
+                      <div className="rounded-lg bg-rose-500/15 border border-rose-400/35 px-2 py-1 text-[10px] font-bold text-rose-200">
+                        {cooldownHint}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {CARCASSONNE_PING_PRESETS.map((preset) => (
+                        <button
+                          key={preset.kind}
+                          type="button"
+                          disabled={cooldownSecsLeft > 0}
+                          onClick={() => {
+                            setPingMenuOpen(false);
+                            void firePing({
+                              kind: preset.kind,
+                              phraseVi: preset.phraseVi,
+                            });
+                          }}
+                          style={{ borderColor: `${preset.color}66` }}
+                          className="flex items-center gap-1.5 rounded-xl border bg-slate-900/90 hover:bg-slate-800 px-2.5 py-1.5 text-left transition cursor-pointer disabled:opacity-40"
+                        >
+                          <span style={{ color: preset.color }} className="text-sm font-black shrink-0">
+                            {preset.symbol}
+                          </span>
+                          <span className="text-[11px] font-bold text-slate-100 truncate">
+                            {preset.shortVi}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 border-t border-slate-800 pt-1.5 px-1 text-[10px] text-slate-400">
+                      <span>Mẹo: Alt+Click bản đồ</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPingMenuOpen(false);
+                          setMapPingMode(true);
+                        }}
+                        className="shrink-0 rounded-md border border-sky-400/45 bg-sky-500/15 hover:bg-sky-500/30 px-2 py-0.5 font-bold text-sky-200 cursor-pointer"
+                      >
+                        🎯 Chọn trên bàn
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
 

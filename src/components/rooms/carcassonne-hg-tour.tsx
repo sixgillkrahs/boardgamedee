@@ -50,7 +50,7 @@ export const HG_MATCH_TOUR_STEPS: readonly HgTourStepDef[] = [
   {
     id: "match-scoreboard",
     badge: "Bảng Điểm Bộ Lạc",
-    title: "Theo dõi Điểm số, Thành viên (♟) & Chòi Cá (⛺)",
+    title: "Theo dõi Điểm số, Thành viên & Chòi Cá",
     body: "Mỗi bảng tên hiển thị điểm hiện tại, số Thành viên (tối đa 6) và số Chòi Cá (tối đa 3) còn lại trong tay. Viền vàng báo hiệu người đang tới lượt.",
     tips: [
       "Thành viên đặt vào Rừng/Sông sẽ quay về tay ngay khi khu đó hoàn thành.",

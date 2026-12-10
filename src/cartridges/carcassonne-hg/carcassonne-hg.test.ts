@@ -8,6 +8,9 @@ import {
   HG_START_TILE,
   HG_REGULAR_TILES,
   HG_MENHIR_TILES,
+  canPlaceHgTileAt,
+  getRotatedEdges,
+  rotateAnchor,
   type CarcassonneHgState,
 } from "./index";
 
@@ -135,6 +138,16 @@ describe("Carcassonne: Hunters & Gatherers cartridge", () => {
       actorSeatNo: 1,
       nowMs: 3,
     }).state;
+    const midView = carcassonneHgCartridge.projectView({
+      state,
+      viewerSeatNo: 1,
+    });
+    const forestOpt = midView.validPieceOptions.find(
+      (o) => o.featureId === capTpl.forests[0].id
+    );
+    expect(forestOpt).toBeDefined();
+    expect(forestOpt!.anchor).toEqual(rotateAnchor(capTpl.forests[0].anchor, 2));
+
     state = carcassonneHgCartridge.reduce({
       state,
       command: {
@@ -335,6 +348,108 @@ describe("Carcassonne: Hunters & Gatherers cartridge", () => {
       expect(["hut", "meadow"]).toContain(step.kind);
       expect(step.tileCoords.length).toBeGreaterThan(0);
       expect(step.winnerSeatNos.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("matches sprite atlas edges, fish, menhirs, animals, and topology on audited tiles", () => {
+    expect(HG_TILE_MAP["HG_0_3"].edges).toEqual(["river", "forest", "forest", "forest"]);
+    expect(HG_TILE_MAP["HG_0_4"].edges).toEqual(["river", "river", "river", "river"]);
+    expect(HG_TILE_MAP["HG_4_0"].edges).toEqual(["river", "forest", "river", "forest"]);
+    expect(HG_TILE_MAP["HG_6_4"].edges).toEqual(["forest", "forest", "river", "meadow"]);
+    expect(HG_TILE_MAP["HG_6_8"].edges).toEqual(["river", "forest", "river", "forest"]);
+    expect(HG_TILE_MAP["HG_M_MUSH_FOREST"].edges).toEqual([
+      "forest",
+      "forest",
+      "river",
+      "forest",
+    ]);
+
+    // Screenshot regression: HG_4_0 rotated 270deg (rotation 3) has South="forest",
+    // so it cannot legally sit directly north of HG_4_2 rotated 90deg (rotation 1, North="meadow").
+    expect(getRotatedEdges("HG_4_0", 3)[2]).toBe("forest");
+    expect(getRotatedEdges("HG_4_2", 1)[0]).toBe("meadow");
+    const board = {
+      "0,0": {
+        x: 0,
+        y: 0,
+        templateCode: "HG_4_2",
+        rotation: 1,
+        isMenhir: false,
+        pieces: [],
+      },
+    };
+    expect(
+      canPlaceHgTileAt(board, { templateCode: "HG_4_0", isMenhir: false }, 0, -1, 3)
+    ).toBe(false);
+
+    // Lake fish counts
+    expect(HG_TILE_MAP["HG_3_3"].lakes[0].fish).toBe(3);
+    expect(HG_TILE_MAP["HG_M_8_9"].lakes[0].fish).toBe(3);
+
+    // Animals on audited tiles
+    expect(HG_TILE_MAP["HG_0_1"].meadows.find((m) => m.id === "f0")?.deer).toBe(0);
+    expect(HG_TILE_MAP["HG_0_1"].meadows.find((m) => m.id === "f1")?.deer).toBe(1);
+    expect(HG_TILE_MAP["HG_1_6"].meadows.find((m) => m.id === "f0")?.aurochs).toBe(0);
+    expect(HG_TILE_MAP["HG_1_6"].meadows.find((m) => m.id === "f1")?.aurochs).toBe(1);
+    expect(
+      HG_TILE_MAP["HG_4_6"].meadows.reduce(
+        (sum, m) => sum + m.deer + m.aurochs + m.mammoth + m.tiger,
+        0
+      )
+    ).toBe(0);
+    expect(
+      HG_TILE_MAP["HG_5_5"].meadows.reduce(
+        (sum, m) => sum + m.deer + m.aurochs + m.mammoth + m.tiger,
+        0
+      )
+    ).toBe(0);
+    expect(HG_TILE_MAP["HG_0_4"].meadows.filter((m) => m.deer === 1).length).toBe(2);
+
+    // Forest splits, capped springs, and menhirs
+    const hg50 = HG_TILE_MAP["HG_5_0"];
+    expect(hg50.forests.length).toBe(1);
+    expect(hg50.forests[0].edges).toEqual([1, 3]);
+    expect(hg50.forests[0].menhirs).toBe(1);
+    expect(hg50.lakes).toHaveLength(1);
+    expect(hg50.lakes[0].fish).toBe(2);
+    expect(hg50.rivers.find((r) => r.edges.includes(0))).toMatchObject({
+      capped: true,
+      lakeId: undefined,
+    });
+    expect(hg50.rivers.find((r) => r.edges.includes(2))).toMatchObject({
+      capped: true,
+      lakeId: "l0",
+    });
+
+    const hg51 = HG_TILE_MAP["HG_5_1"];
+    expect(hg51.rivers.length).toBe(2);
+    expect(hg51.rivers.every((r) => r.capped && r.edges.length === 1)).toBe(true);
+
+    expect(HG_TILE_MAP["HG_2_5"].forests.length).toBe(2);
+    expect(HG_TILE_MAP["HG_6_3"].forests.length).toBe(2);
+    expect(HG_TILE_MAP["HG_5_6"].forests[0].menhirs).toBe(1);
+    expect(HG_TILE_MAP["HG_4_9"].forests[0].menhirs).toBe(1);
+    expect(HG_TILE_MAP["HG_5_3"].forests.every((f) => f.menhirs === 0)).toBe(true);
+
+    // Global lake-river consistency & unique feature IDs per tile
+    for (const tpl of HG_TILE_TEMPLATES) {
+      const ids = [
+        ...tpl.forests.map((f) => f.id),
+        ...tpl.rivers.map((r) => r.id),
+        ...tpl.lakes.map((l) => l.id),
+        ...tpl.meadows.map((m) => m.id),
+      ];
+      expect(new Set(ids).size, `Duplicate feature id on ${tpl.code}`).toBe(ids.length);
+
+      for (const lake of tpl.lakes) {
+        const linkedEdges = tpl.rivers
+          .filter((r) => r.lakeId === lake.id)
+          .flatMap((r) => r.edges)
+          .sort((a, b) => a - b);
+        expect(linkedEdges, `Lake riverEdges mismatch on ${tpl.code}`).toEqual(
+          [...lake.riverEdges].sort((a, b) => a - b)
+        );
+      }
     }
   });
 });

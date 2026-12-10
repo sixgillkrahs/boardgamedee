@@ -42,6 +42,67 @@ import {
 import type { RoomPingEvent } from "@/platform/event-bus";
 import type { LobbySeatItem } from "@/components/werewolf-canvas";
 
+function spreadCloseAnchors(
+  anchors: Array<[number, number]>,
+  minDist = 0.28
+): Array<[number, number]> {
+  const pts: Array<[number, number]> = anchors.map(([x, y]) => [x, y]);
+  if (pts.length <= 1) return pts;
+  const clamp = (v: number) => Math.max(0.16, Math.min(0.84, v));
+  for (let iter = 0; iter < 4; iter++) {
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        let dx = pts[j][0] - pts[i][0];
+        let dy = pts[j][1] - pts[i][1];
+        let dist = Math.hypot(dx, dy);
+        if (dist < 1e-4) {
+          dx = i % 2 === 0 ? 1 : -1;
+          dy = 0.35;
+          dist = Math.hypot(dx, dy);
+        }
+        if (dist < minDist) {
+          const push = (minDist - dist) * 0.52;
+          const ux = dx / dist;
+          const uy = dy / dist;
+          pts[i][0] = clamp(pts[i][0] - ux * push);
+          pts[i][1] = clamp(pts[i][1] - uy * push);
+          pts[j][0] = clamp(pts[j][0] + ux * push);
+          pts[j][1] = clamp(pts[j][1] + uy * push);
+        }
+      }
+    }
+  }
+  return pts;
+}
+
+function formatCarcassonneOptionLabels(
+  options: CarcassonnePlayerView["validMeepleOptions"]
+): string[] {
+  const counts = new Map<string, number>();
+  const baseLabel = (kind: CarcassonnePlayerView["validMeepleOptions"][number]["featureKind"]) =>
+    kind === "city"
+      ? "Thành"
+      : kind === "road"
+        ? "Đường"
+        : kind === "monastery"
+          ? "Tu viện"
+          : kind === "garden"
+            ? "Vườn hoa"
+            : "Đồng cỏ (Nằm)";
+  for (const o of options) {
+    counts.set(o.featureKind, (counts.get(o.featureKind) ?? 0) + 1);
+  }
+  const seen = new Map<string, number>();
+  return options.map((o) => {
+    const total = counts.get(o.featureKind) ?? 1;
+    const base = baseLabel(o.featureKind);
+    if (total <= 1) return base;
+    const idx = (seen.get(o.featureKind) ?? 0) + 1;
+    seen.set(o.featureKind, idx);
+    return `${base} #${idx}`;
+  });
+}
+
 function findValidRotationsAt(
   view: CarcassonnePlayerView,
   gx: number,
@@ -132,6 +193,7 @@ export function CarcassonneCanvas({
   const lastActionSeqRef = useRef<number>(0);
   const lastRecentTileSeqRef = useRef<number>(-1);
   const lastTilePopRef = useRef<{ key: string; startMs: number } | null>(null);
+  const optimisticDrawActionSeqRef = useRef<number | null>(null);
   const drawFlightRef = useRef<{
     startMs: number;
     durMs: number;
@@ -264,6 +326,7 @@ export function CarcassonneCanvas({
     if (playerView.actionSeq === lastActionSeqRef.current) return;
     lastActionSeqRef.current = playerView.actionSeq;
     draftPlacementRef.current = null;
+    optimisticDrawActionSeqRef.current = null;
 
     const nowMs = performance.now();
 
@@ -460,6 +523,16 @@ export function CarcassonneCanvas({
   // Keyboard shortcuts: R / Space to rotate, Enter to confirm draft, Escape to cancel draft
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
       const pv = propsRef.current.playerView;
       if (!pv || pv.activeSeatNo !== propsRef.current.viewerSeatNo) {
         return;
@@ -467,6 +540,8 @@ export function CarcassonneCanvas({
       if (pv.step === "DrawTileStep") {
         if (e.key === " " || e.key === "Enter") {
           e.preventDefault();
+          if (optimisticDrawActionSeqRef.current === pv.actionSeq) return;
+          optimisticDrawActionSeqRef.current = pv.actionSeq;
           propsRef.current.onDispatchCommand({ type: "DRAW_TILE" });
         }
         return;
@@ -597,6 +672,7 @@ export function CarcassonneCanvas({
           celebrationBannerRef.current,
           activePopupsRef.current,
           endGameTallyRef.current,
+          optimisticDrawActionSeqRef.current,
           hoveredIdRef.current,
           regions
         );
@@ -832,6 +908,9 @@ export function CarcassonneCanvas({
       if (!hit) return;
 
       if (hit.id === "btn_draw_tile") {
+        const pv = p.playerView;
+        if (pv && optimisticDrawActionSeqRef.current === pv.actionSeq) return;
+        if (pv) optimisticDrawActionSeqRef.current = pv.actionSeq;
         p.onDispatchCommand({ type: "DRAW_TILE" });
         return;
       }
@@ -996,8 +1075,13 @@ export function CarcassonneCanvas({
         return;
       }
 
-      if (hit.id.startsWith("meeple_opt:")) {
-        const featureId = hit.id.slice("meeple_opt:".length);
+      if (
+        hit.id.startsWith("meeple_opt:") ||
+        hit.id.startsWith("dock_meeple_opt:")
+      ) {
+        const featureId = hit.id.startsWith("dock_meeple_opt:")
+          ? hit.id.slice("dock_meeple_opt:".length)
+          : hit.id.slice("meeple_opt:".length);
         const pv = p.playerView;
         const opt = pv?.validMeepleOptions.find(
           (o) => o.featureId === featureId
@@ -1236,6 +1320,7 @@ function drawCarcassonneMatch(
     durMs: number;
   }>,
   endGameTally: EndGameTallyState,
+  optimisticDrawActionSeq: number | null,
   hoveredId: string | null,
   regions: HitRegion[]
 ) {
@@ -1681,7 +1766,7 @@ function drawCarcassonneMatch(
     ctx.restore();
   }
 
-  // 3. Interactive Meeple / Abbot placement pins on newly placed tile
+  // 3. Interactive Ghost Token previews on newly placed tile
   if (
     isMyTurn &&
     view.step === "PlaceMeepleStep" &&
@@ -1693,50 +1778,116 @@ function drawCarcassonneMatch(
       view.lastPlacedCoord.y
     );
     const mySeat = view.seats.find((s) => s.seatNo === view.viewerSeatNo);
-    const myColor = mySeat ? CARCASSONNE_COLOR_META[mySeat.color] : null;
-    const pinR = Math.max(10, ts * 0.14);
+    const myColorKey = mySeat?.color ?? "blue";
+    const spreadAnchors = spreadCloseAnchors(
+      view.validMeepleOptions.map((o) => o.anchor)
+    );
+    const optLabels = formatCarcassonneOptionLabels(view.validMeepleOptions);
+    const pulse = 0.5 + 0.5 * Math.sin(now * 0.005);
+    let focusedIdx = -1;
 
-    for (const opt of view.validMeepleOptions) {
-      const px = sx + opt.anchor[0] * ts;
-      const py = sy + opt.anchor[1] * ts;
-      const hitId = `meeple_opt:${opt.featureId}`;
-      const isHov = hoveredId === hitId;
+    for (let i = 0; i < view.validMeepleOptions.length; i++) {
+      const opt = view.validMeepleOptions[i];
+      const [ax, ay] = spreadAnchors[i] ?? opt.anchor;
+      const px = sx + ax * ts;
+      const py = sy + ay * ts;
+      const tileHitId = `meeple_opt:${opt.featureId}`;
+      const dockHitId = `dock_meeple_opt:${opt.featureId}`;
+      const isFocused = hoveredId === tileHitId || hoveredId === dockHitId;
+      if (isFocused) focusedIdx = i;
+
+      const chosenType: MeepleType = opt.meepleTypes.includes(preferredMeeple)
+        ? preferredMeeple
+        : opt.meepleTypes[0];
+      const isFarmer = opt.featureKind === "field";
+      const accent =
+        opt.featureKind === "city"
+          ? "#fbbf24"
+          : opt.featureKind === "road"
+            ? "#60a5fa"
+            : opt.featureKind === "field"
+              ? "#4ade80"
+              : opt.featureKind === "garden"
+                ? "#f472b6"
+                : "#fde047";
+
+      const haloR = Math.max(11, ts * (isFocused ? 0.22 : 0.165));
+      const tokenS = Math.max(16, ts * (isFocused ? 0.34 : 0.26));
 
       ctx.save();
       ctx.beginPath();
-      ctx.arc(px, py, isHov ? pinR * 1.18 : pinR, 0, Math.PI * 2);
-      ctx.fillStyle = isHov
-        ? "#fde047"
-        : myColor?.fill ?? "rgba(56, 189, 248, 0.9)";
+      ctx.arc(px, py, haloR + pulse * (isFocused ? 4 : 2), 0, Math.PI * 2);
+      ctx.fillStyle = isFocused
+        ? "rgba(250, 204, 21, 0.34)"
+        : "rgba(15, 23, 42, 0.56)";
       ctx.fill();
-      ctx.lineWidth = 2.2;
-      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = isFocused ? 2.4 : 1.6;
+      ctx.strokeStyle = isFocused ? "#fef08a" : accent;
+      ctx.setLineDash(isFocused ? [] : [4, 3]);
       ctx.stroke();
+      ctx.setLineDash([]);
 
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = isHov ? "#0f172a" : "#ffffff";
-      ctx.font = `900 ${Math.max(9, Math.round(pinR * 0.95))}px system-ui, sans-serif`;
-      const icon =
-        opt.featureKind === "city"
-          ? "🏰"
-          : opt.featureKind === "road"
-            ? "🛣"
-            : opt.featureKind === "monastery"
-              ? "⛪"
-              : opt.featureKind === "garden"
-                ? "🌸"
-                : "🌾";
-      ctx.fillText(icon, px, py + 0.5);
+      ctx.globalAlpha = isFocused ? 1 : 0.88;
+      drawCarcassonneMeeple2D(
+        ctx,
+        px,
+        py - (isFocused ? 4 : 0),
+        tokenS,
+        myColorKey,
+        chosenType,
+        isFarmer
+      );
+      ctx.globalAlpha = 1;
+
+      const lbl = optLabels[i];
+      const hashIdx = lbl.indexOf("#");
+      if (hashIdx >= 0) {
+        const tag = lbl.slice(hashIdx);
+        ctx.font = "900 8.5px system-ui, sans-serif";
+        const tw = Math.max(16, ctx.measureText(tag).width + 6);
+        const bx = Math.round(px + haloR * 0.48);
+        const by = Math.round(py + haloR * 0.42);
+        drawRoundedRect(ctx, bx - tw / 2, by - 6.5, tw, 13, 5);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+        ctx.fill();
+        ctx.lineWidth = 1.1;
+        ctx.strokeStyle = accent;
+        ctx.stroke();
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(tag, bx, by + 0.5);
+      }
       ctx.restore();
 
       regions.push({
-        id: hitId,
+        id: tileHitId,
         shape: "circle",
         x: px,
         y: py,
-        radius: pinR + 4,
+        radius: Math.max(15, ts * 0.21),
       });
+    }
+
+    if (focusedIdx >= 0) {
+      const tip = `Đặt ${optLabels[focusedIdx]}`;
+      ctx.save();
+      ctx.font = "900 11px system-ui, sans-serif";
+      const tw = ctx.measureText(tip).width + 18;
+      const th = 22;
+      const tx = Math.max(tw / 2 + 8, Math.min(w - tw / 2 - 8, sx + ts / 2));
+      const ty = Math.max(th / 2 + 6, sy - 16);
+      drawRoundedRect(ctx, tx - tw / 2, ty - th / 2, tw, th, 11);
+      ctx.fillStyle = "rgba(15, 23, 42, 0.96)";
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = "#fde047";
+      ctx.stroke();
+      ctx.fillStyle = "#fde047";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(tip, tx, ty + 0.5);
+      ctx.restore();
     }
   }
 
@@ -2002,13 +2153,33 @@ function drawCarcassonneMatch(
         : seat.displayName;
     ctx.fillText(nm, sx + 28, pad + 19);
 
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "700 9.5px system-ui, sans-serif";
-    ctx.fillText(
-      `♟${seat.meeplesLeft}${view.config.enableAbbot ? (seat.abbotAvailable ? " ⛪1" : " ⛪0") : ""}`,
-      sx + 28,
-      pad + 35
-    );
+    const row2Y = pad + 35;
+    const isTightCard = seatCardW < 114;
+    const tokenS = isTightCard ? 11 : 12;
+
+    // Standard Meeple token + remaining count
+    ctx.save();
+    if (seat.meeplesLeft === 0) ctx.globalAlpha = 0.35;
+    drawCarcassonneMeeple2D(ctx, sx + 32, row2Y, tokenS, seat.color, "standard");
+    ctx.restore();
+
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = seat.meeplesLeft > 0 ? "#e2e8f0" : "#64748b";
+    ctx.font = "800 10px system-ui, sans-serif";
+    ctx.fillText(String(seat.meeplesLeft), sx + 40, row2Y + 0.5);
+
+    // Abbot token + count (when Abbot expansion is enabled)
+    if (view.config.enableAbbot) {
+      const abbotX = isTightCard ? sx + 55 : sx + 60;
+      ctx.save();
+      if (!seat.abbotAvailable) ctx.globalAlpha = 0.32;
+      drawCarcassonneMeeple2D(ctx, abbotX, row2Y, tokenS, seat.color, "abbot");
+      ctx.restore();
+
+      ctx.fillStyle = seat.abbotAvailable ? "#e2e8f0" : "#64748b";
+      ctx.fillText(seat.abbotAvailable ? "1" : "0", abbotX + 8, row2Y + 0.5);
+    }
 
     const displayedScore =
       view.step === "MatchOver" && endGameTally.phase === "tallying"
@@ -2049,10 +2220,21 @@ function drawCarcassonneMatch(
   const currentTpl = view.currentTile
     ? ALL_TILE_TEMPLATES[view.currentTile.templateCode]
     : null;
+  const hasPendingOptDraw =
+    optimisticDrawActionSeq !== null &&
+    optimisticDrawActionSeq === view.actionSeq &&
+    view.step === "DrawTileStep";
+  const shownTilesRemaining = Math.max(
+    0,
+    view.tilesRemaining - (hasPendingOptDraw ? 1 : 0)
+  );
   const canDrawNow =
-    isMyTurn && view.step === "DrawTileStep" && view.tilesRemaining > 0;
+    isMyTurn &&
+    view.step === "DrawTileStep" &&
+    shownTilesRemaining > 0 &&
+    !hasPendingOptDraw;
   const drawPulse = 0.5 + 0.5 * Math.sin(now * 0.008);
-  drawCarcassonneDrawPile2D(ctx, pileX, pileY, pileSize, view.tilesRemaining, {
+  drawCarcassonneDrawPile2D(ctx, pileX, pileY, pileSize, shownTilesRemaining, {
     isRiverPhase: Boolean(currentTpl?.riverRole || view.lastRiverDir !== null),
     canDraw: canDrawNow,
     isHovered: hoveredId === "btn_draw_tile",
@@ -2275,15 +2457,42 @@ function drawCarcassonneMatch(
       });
     }
   } else if (isMyTurn && view.step === "PlaceMeepleStep") {
-    const hasMonasteryBoth = view.validMeepleOptions.some(
+    const isShortLandscape = h <= 500;
+    const isPortrait = w < 640 && h >= w;
+    const opts = view.validMeepleOptions;
+    const optLabels = formatCarcassonneOptionLabels(opts);
+    const mySeat = view.seats.find((s) => s.seatNo === view.activeSeatNo);
+    const tokenCol = mySeat?.color ?? "blue";
+    const hasMonasteryBoth = opts.some(
       (o) =>
         o.meepleTypes.includes("standard") && o.meepleTypes.includes("abbot")
     );
-    const dockW = 224;
-    const dockH =
-      88 + (view.canRecallAbbot ? 34 : 0) + (hasMonasteryBoth ? 32 : 0);
-    const dx = w - pad - dockW;
-    const dy = h - pad - dockH;
+
+    const cols = opts.length >= 3 && !isPortrait ? 2 : opts.length >= 4 ? 2 : 1;
+    const rowsCount = Math.ceil(opts.length / cols);
+    const btnH = isShortLandscape ? 26 : 30;
+    const btnGap = isShortLandscape ? 5 : 6;
+    const padIn = isShortLandscape ? 8 : 10;
+    const headerH = 22;
+    const gridH =
+      rowsCount > 0 ? rowsCount * btnH + (rowsCount - 1) * btnGap + 6 : 18;
+    const toggleH = hasMonasteryBoth ? 30 : 0;
+    const recallH = view.canRecallAbbot ? 32 : 0;
+    const skipH = isShortLandscape ? 28 : 30;
+
+    const dockW = isShortLandscape
+      ? cols === 2
+        ? 250
+        : 192
+      : isPortrait
+        ? Math.min(w - 142, 232)
+        : cols === 2
+          ? 286
+          : 224;
+    const dockH = padIn * 2 + headerH + gridH + toggleH + recallH + skipH + 4;
+    const dx = w - (isShortLandscape || isPortrait ? 8 : pad) - dockW;
+    const dy = h - (isShortLandscape || isPortrait ? 8 : pad) - dockH;
+
     drawRoundedRect(ctx, dx, dy, dockW, dockH, 16);
     ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
     ctx.fill();
@@ -2291,87 +2500,172 @@ function drawCarcassonneMatch(
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    ctx.textAlign = "center";
+    const ctrlX = dx + padIn;
+    const ctrlW = dockW - padIn * 2;
+    let curY = dy + padIn;
+
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
     ctx.fillStyle = "#fde047";
-    ctx.font = "900 11px system-ui, sans-serif";
-    ctx.fillText("ĐẶT MEEPLE HOẶC BỎ QUA", dx + dockW / 2, dy + 18);
+    ctx.font = `900 ${isShortLandscape ? 9.5 : 10.5}px system-ui, sans-serif`;
+    ctx.fillText("CHỌN VỊ TRÍ ĐẶT QUÂN", ctrlX, curY + 9, ctrlW);
+    curY += headerH;
 
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "600 10px system-ui, sans-serif";
-    ctx.fillText(
-      "Bấm biểu tượng trên mảnh vừa đặt",
-      dx + dockW / 2,
-      dy + 34
-    );
+    if (opts.length === 0) {
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "700 10px system-ui, sans-serif";
+      ctx.fillText("Không còn vị trí đặt quân", ctrlX, curY + 8, ctrlW);
+      curY += 18;
+    } else {
+      const cellW = Math.floor((ctrlW - btnGap * (cols - 1)) / cols);
+      for (let i = 0; i < opts.length; i++) {
+        const opt = opts[i];
+        const r = Math.floor(i / cols);
+        const c = i % cols;
+        const bx = ctrlX + c * (cellW + btnGap);
+        const by = curY + r * (btnH + btnGap);
+        const tileHitId = `meeple_opt:${opt.featureId}`;
+        const dockHitId = `dock_meeple_opt:${opt.featureId}`;
+        const isFocused = hoveredId === tileHitId || hoveredId === dockHitId;
+        const chosenType: MeepleType = opt.meepleTypes.includes(preferredMeeple)
+          ? preferredMeeple
+          : opt.meepleTypes[0];
+        const isFarmer = opt.featureKind === "field";
+        const accent =
+          opt.featureKind === "city"
+            ? "#fbbf24"
+            : opt.featureKind === "road"
+              ? "#60a5fa"
+              : opt.featureKind === "field"
+                ? "#4ade80"
+                : opt.featureKind === "garden"
+                  ? "#f472b6"
+                  : "#fde047";
 
-    let curY = dy + 46;
+        drawRoundedRect(ctx, bx, by, cellW, btnH, 8);
+        ctx.fillStyle = isFocused
+          ? "rgba(250, 204, 21, 0.22)"
+          : "rgba(30, 41, 59, 0.92)";
+        ctx.fill();
+        ctx.lineWidth = isFocused ? 1.8 : 1.1;
+        ctx.strokeStyle = isFocused ? "#fde047" : accent;
+        ctx.stroke();
+
+        drawCarcassonneMeeple2D(
+          ctx,
+          bx + 14,
+          by + btnH / 2,
+          isShortLandscape ? 12 : 13,
+          tokenCol,
+          chosenType,
+          isFarmer
+        );
+
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = isFocused ? "#fef08a" : "#f8fafc";
+        ctx.font = `800 ${isShortLandscape ? 9.5 : 10.5}px system-ui, sans-serif`;
+        ctx.fillText(
+          optLabels[i],
+          bx + 26,
+          by + btnH / 2 + 0.5,
+          cellW - 30
+        );
+
+        regions.push({
+          id: dockHitId,
+          shape: "rect",
+          x: bx,
+          y: by,
+          width: cellW,
+          height: btnH,
+        });
+      }
+      curY += rowsCount * btnH + (rowsCount - 1) * btnGap + 6;
+    }
 
     if (hasMonasteryBoth) {
-      const btnW = dockW - 24;
-      drawRoundedRect(ctx, dx + 12, curY, btnW, 26, 8);
+      drawRoundedRect(ctx, ctrlX, curY, ctrlW, 25, 8);
       ctx.fillStyle = "rgba(168, 85, 247, 0.25)";
       ctx.fill();
       ctx.strokeStyle = "#c084fc";
       ctx.lineWidth = 1.2;
       ctx.stroke();
+
+      drawCarcassonneMeeple2D(
+        ctx,
+        ctrlX + 14,
+        curY + 12.5,
+        12,
+        tokenCol,
+        preferredMeeple === "abbot" ? "abbot" : "standard"
+      );
+
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
       ctx.fillStyle = "#e9d5ff";
-      ctx.font = "800 10.5px system-ui, sans-serif";
+      ctx.font = "800 10px system-ui, sans-serif";
       ctx.fillText(
         preferredMeeple === "abbot"
-          ? "Đang chọn: ⛪ Tu viện trưởng (Đổi)"
-          : "Đang chọn: ♟ Meeple thường (Đổi)",
-        dx + dockW / 2,
-        curY + 13
+          ? "Tu viện trưởng (Bấm để đổi)"
+          : "Meeple thường (Bấm để đổi)",
+        ctrlX + 26,
+        curY + 13,
+        ctrlW - 30
       );
       regions.push({
         id: "btn_toggle_meeple_type",
         shape: "rect",
-        x: dx + 12,
+        x: ctrlX,
         y: curY,
-        width: btnW,
-        height: 26,
+        width: ctrlW,
+        height: 25,
       });
-      curY += 32;
+      curY += toggleH;
     }
 
     if (view.canRecallAbbot) {
-      const btnW = dockW - 24;
-      drawRoundedRect(ctx, dx + 12, curY, btnW, 28, 8);
+      drawRoundedRect(ctx, ctrlX, curY, ctrlW, 27, 8);
       ctx.fillStyle =
         hoveredId === "btn_recall_abbot" ? "#10b981" : "#059669";
       ctx.fill();
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
       ctx.fillStyle = "#ffffff";
-      ctx.font = "900 10.5px system-ui, sans-serif";
+      ctx.font = "900 10px system-ui, sans-serif";
       ctx.fillText(
-        `↩ Thu hồi Tu viện trưởng (+${view.abbotRecallPoints}đ)`,
-        dx + dockW / 2,
-        curY + 14
+        `Thu hồi Tu viện trưởng (+${view.abbotRecallPoints}đ)`,
+        ctrlX + ctrlW / 2,
+        curY + 13.5,
+        ctrlW - 8
       );
       regions.push({
         id: "btn_recall_abbot",
         shape: "rect",
-        x: dx + 12,
+        x: ctrlX,
         y: curY,
-        width: btnW,
-        height: 28,
+        width: ctrlW,
+        height: 27,
       });
-      curY += 34;
+      curY += recallH;
     }
 
-    const skipW = dockW - 24;
-    drawRoundedRect(ctx, dx + 12, curY, skipW, 28, 8);
+    const skipY = dy + dockH - skipH - padIn;
+    drawRoundedRect(ctx, ctrlX, skipY, ctrlW, skipH, 8);
     ctx.fillStyle = hoveredId === "btn_skip_meeple" ? "#475569" : "#334155";
     ctx.fill();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
     ctx.fillStyle = "#ffffff";
-    ctx.font = "900 11px system-ui, sans-serif";
-    ctx.fillText("Bỏ Qua (Không Đặt) →", dx + dockW / 2, curY + 14);
+    ctx.font = `900 ${isShortLandscape ? 10 : 10.5}px system-ui, sans-serif`;
+    ctx.fillText("Bỏ Qua (Không Đặt) →", ctrlX + ctrlW / 2, skipY + skipH / 2 + 0.5, ctrlW - 8);
     regions.push({
       id: "btn_skip_meeple",
       shape: "rect",
-      x: dx + 12,
-      y: curY,
-      width: skipW,
-      height: 28,
+      x: ctrlX,
+      y: skipY,
+      width: ctrlW,
+      height: skipH,
     });
   } else if (view.step === "PlaceMeepleStep") {
     const actSeat = view.seats.find((s) => s.seatNo === view.activeSeatNo);

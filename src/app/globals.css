@@ -340,8 +340,11 @@ body {
   border-color: rgba(29, 26, 74, 0.28) !important;
 }
 .sakuga-modal-body :not([data-sakuga-native="true"]) [class*="text-white"],
+.sakuga-modal-body > [class*="text-white"],
 .sakuga-modal-body :not([data-sakuga-native="true"]) [class*="text-slate-100"],
+.sakuga-modal-body > [class*="text-slate-100"],
 .sakuga-modal-body :not([data-sakuga-native="true"]) [class*="text-slate-200"],
+.sakuga-modal-body > [class*="text-slate-200"],
 .sakuga-modal-body :not([data-sakuga-native="true"]) [class*="text-[#e2e8f0]"] {
   color: #1d1a4a !important;
 }
@@ -350,7 +353,8 @@ body {
 .sakuga-modal-body :not([data-sakuga-native="true"]) [class*="text-[#cbd5e1]"] {
   color: #363166 !important;
 }
-.sakuga-modal-body :not([data-sakuga-native="true"]) [class*="text-slate-400"] {
+.sakuga-modal-body :not([data-sakuga-native="true"]) [class*="text-slate-400"],
+.sakuga-modal-body > [class*="text-slate-400"] {
   color: #5e588c !important;
 }
 .sakuga-modal-body :not([data-sakuga-native="true"]) [class*="text-amber-300"],
@@ -360,10 +364,13 @@ body {
   color: #b45309 !important;
 }
 .sakuga-modal-body :not([data-sakuga-native="true"]) [class*="text-sky-300"],
+.sakuga-modal-body :not([data-sakuga-native="true"]) [class*="text-sky-200"],
 .sakuga-modal-body :not([data-sakuga-native="true"]) [class*="text-cyan-300"] {
   color: #0369a1 !important;
 }
+.sakuga-modal-body :not([data-sakuga-native="true"]) [class*="text-emerald-400"],
 .sakuga-modal-body :not([data-sakuga-native="true"]) [class*="text-emerald-300"],
+.sakuga-modal-body :not([data-sakuga-native="true"]) [class*="text-emerald-200"],
 .sakuga-modal-body :not([data-sakuga-native="true"]) [class*="text-lime-300"] {
   color: #047857 !important;
 }

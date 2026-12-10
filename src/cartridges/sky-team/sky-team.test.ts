@@ -348,4 +348,239 @@ describe("skyTeamCartridge", () => {
     expect(res.state.actionSeq).toBeGreaterThan(2);
     expect(res.events).toEqual([]);
   });
+
+  it("allows manual Coffee ±1 adjustments on Axis, Engine, and Radio slots", () => {
+    const base = startPlacementMatch();
+    let state: SkyTeamState = {
+      ...base,
+      coffeeTokens: 2,
+      activeSeatNo: 0,
+      traffic: [0, 0, 1, 0, 0, 0, 0],
+      blueMarker: 4,
+      orangeMarker: 8,
+      seats: [
+        { ...base.seats[0], dice: [1, 2, 4, 6] },
+        { ...base.seats[1], dice: [3, 4, 5, 6] },
+      ],
+    };
+
+    // Pilot places 2 + 1 = 3 on radio_pilot to clear traffic[2]
+    state = skyTeamCartridge.reduce({
+      state,
+      command: { type: "PLACE_DIE", dieIndex: 1, slotId: "radio_pilot", coffeeDelta: 1 },
+      actorSeatNo: 0,
+      nowMs: 6000,
+    }).state;
+    expect(state.traffic[2]).toBe(0);
+    expect(state.coffeeTokens).toBe(1);
+
+    // Co-pilot places 3 on axis_copilot
+    state = skyTeamCartridge.reduce({
+      state,
+      command: { type: "PLACE_DIE", dieIndex: 0, slotId: "axis_copilot" },
+      actorSeatNo: 1,
+      nowMs: 6001,
+    }).state;
+
+    // Pilot adjusts 4 -> 3 using -1 coffee on axis_pilot to keep axis at 0
+    state = skyTeamCartridge.reduce({
+      state,
+      command: { type: "PLACE_DIE", dieIndex: 1, slotId: "axis_pilot", coffeeDelta: -1 },
+      actorSeatNo: 0,
+      nowMs: 6002,
+    }).state;
+    expect(state.axis).toBe(0);
+    expect(state.coffeeTokens).toBe(0);
+  });
+
+  it("applies Wind, Intern, and Fuel expansion module rules accurately", () => {
+    const init = skyTeamCartridge.createInitialState({
+      config: {
+        airportId: "montreal",
+        swapRoles: false,
+        enableWindModule: true,
+        enableInternModule: true,
+        enableFuelModule: true,
+      },
+      seats: SEATS,
+      nowMs: 1000,
+      rng: () => 0.35,
+    });
+    expect(init.state.windEnabled).toBe(true);
+    expect(init.state.internEnabled).toBe(true);
+    expect(init.state.fuelEnabled).toBe(true);
+    expect(init.state.fuelLevel).toBe(20);
+
+    // Preserve initial briefing context when 1 player readies up first
+    const oneReady = skyTeamCartridge.reduce({
+      state: init.state,
+      command: { type: "READY_TO_ROLL" },
+      actorSeatNo: 1,
+      nowMs: 1001,
+    }).state;
+    expect(oneReady.step).toBe("BriefingStep");
+    expect(oneReady.lastActionSummaryVi).toContain("YUL");
+    expect(oneReady.lastActionSummaryVi).toContain("Cơ phó Bình đã sẵn sàng");
+
+    const base = skyTeamCartridge.reduce({
+      state: oneReady,
+      command: { type: "READY_TO_ROLL" },
+      actorSeatNo: 0,
+      nowMs: 1002,
+    }).state;
+
+    // Test windIndex=1 -> rotates by -1 -> windIndex=0 (SKY_TEAM_WIND_RING[0] === +3 wind)
+    // Engine speed = 3 + 5 + 3 = 11 > orangeMarker(8) -> 2 steps!
+    // Also test fuel consumption at end of round (-4 fuel when die 4 placed)
+    let state: SkyTeamState = {
+      ...base,
+      windIndex: 1,
+      fuelLevel: 10,
+      activeSeatNo: 0,
+      seats: [
+        { ...base.seats[0], dice: [2, 3, 4, 4] },
+        { ...base.seats[1], dice: [2, 3, 4, 5] },
+      ],
+    };
+
+    // Place 2+2+2 moves: intern, fuel, axis, engine
+    state = skyTeamCartridge.reduce({
+      state,
+      command: { type: "PLACE_DIE", dieIndex: 0, slotId: "intern_pilot" },
+      actorSeatNo: 0,
+      nowMs: 7000,
+    }).state;
+    expect(state.internTrained[0]).toBe(true);
+
+    state = skyTeamCartridge.reduce({
+      state,
+      command: { type: "PLACE_DIE", dieIndex: 2, slotId: "fuel_leak" }, // value 4
+      actorSeatNo: 1,
+      nowMs: 7001,
+    }).state;
+    state = skyTeamCartridge.reduce({
+      state,
+      command: { type: "PLACE_DIE", dieIndex: 1, slotId: "axis_pilot" }, // 4
+      actorSeatNo: 0,
+      nowMs: 7002,
+    }).state;
+    state = skyTeamCartridge.reduce({
+      state,
+      command: { type: "PLACE_DIE", dieIndex: 1, slotId: "axis_copilot" }, // 3 -> delta -1
+      actorSeatNo: 1,
+      nowMs: 7003,
+    }).state;
+    expect(state.axis).toBe(-1);
+    expect(state.windIndex).toBe(0); // rotated by -1 (SKY_TEAM_WIND_RING[0] = +3)
+
+    state = skyTeamCartridge.reduce({
+      state,
+      command: { type: "PLACE_DIE", dieIndex: 1, slotId: "coffee_1" },
+      actorSeatNo: 0,
+      nowMs: 7004,
+    }).state;
+    state = skyTeamCartridge.reduce({
+      state,
+      command: { type: "PLACE_DIE", dieIndex: 0, slotId: "intern_copilot" },
+      actorSeatNo: 1,
+      nowMs: 7005,
+    }).state;
+    expect(state.internTrained[5]).toBe(true);
+
+    state = skyTeamCartridge.reduce({
+      state,
+      command: { type: "PLACE_DIE", dieIndex: 0, slotId: "engine_pilot" }, // 3
+      actorSeatNo: 0,
+      nowMs: 7006,
+    }).state;
+    state = skyTeamCartridge.reduce({
+      state,
+      command: { type: "PLACE_DIE", dieIndex: 0, slotId: "engine_copilot" }, // 5 -> 3+5+(+3 wind)=11 > 8 -> 2 steps!
+      actorSeatNo: 1,
+      nowMs: 7007,
+    }).state;
+
+    expect(state.approachPos).toBe(2);
+    expect(state.fuelLevel).toBe(6); // 10 - 4
+
+    // Final landing at 0 ft fails if Intern is incomplete (< 6/6)
+    const airportIdx = state.traffic.length - 1;
+    let landingState: SkyTeamState = {
+      ...state,
+      step: "PlacementStep",
+      altitude: 0,
+      approachPos: airportIdx,
+      traffic: state.traffic.map(() => 0),
+      axis: 0,
+      brakeLevel: 6,
+      blueMarker: 7,
+      orangeMarker: 12,
+      fuelEnabled: false,
+      roundPlacements: {},
+      axisResolvedThisRound: false,
+      enginesResolvedThisRound: false,
+      switches: {
+        gear_12: true,
+        gear_34: true,
+        gear_56: true,
+        flap_12: true,
+        flap_23: true,
+        flap_45: true,
+        flap_56: true,
+        brake_2: true,
+        brake_4: true,
+        brake_6: true,
+      },
+      activeSeatNo: 0,
+      seats: [
+        { ...state.seats[0], dice: [3, 3, 2, 2] },
+        { ...state.seats[1], dice: [3, 3, 2, 2] },
+      ],
+    };
+    const seq: Array<[number, SkyTeamState["seats"][number]["role"] extends never ? never : Parameters<typeof skyTeamCartridge.reduce>[0]["command"]]> = [
+      [0, { type: "PLACE_DIE", dieIndex: 0, slotId: "axis_pilot" }],
+      [1, { type: "PLACE_DIE", dieIndex: 0, slotId: "axis_copilot" }],
+      [0, { type: "PLACE_DIE", dieIndex: 0, slotId: "radio_pilot" }],
+      [1, { type: "PLACE_DIE", dieIndex: 0, slotId: "radio_copilot_1" }],
+      [0, { type: "PLACE_DIE", dieIndex: 0, slotId: "coffee_1" }],
+      [1, { type: "PLACE_DIE", dieIndex: 0, slotId: "coffee_2" }],
+      [0, { type: "PLACE_DIE", dieIndex: 0, slotId: "engine_pilot" }],
+      [1, { type: "PLACE_DIE", dieIndex: 0, slotId: "engine_copilot" }],
+    ];
+    for (let i = 0; i < seq.length; i++) {
+      landingState = skyTeamCartridge.reduce({
+        state: landingState,
+        command: seq[i][1],
+        actorSeatNo: seq[i][0],
+        nowMs: 8000 + i,
+      }).state;
+    }
+    expect(landingState.step).toBe("MatchOver");
+    expect(landingState.outcome).toBe("defeat");
+    expect(landingState.outcomeReasonVi).toContain("Thực Tập Sinh");
+  });
+
+  it("upgraded Bot AI wins Montreal across seeded simulations without crashing", () => {
+    let wins = 0;
+    for (let s = 1; s <= 25; s++) {
+      let cur = skyTeamCartridge.createInitialState({
+        config: { airportId: "montreal", swapRoles: false },
+        seats: SEATS,
+        nowMs: 1000 + s,
+        rng: () => ((s * 37) % 100) / 100 + 0.005,
+      });
+      let guard = 0;
+      while (!skyTeamCartridge.isMatchOver(cur.state) && guard < 25) {
+        cur = skyTeamCartridge.autoActBots!({
+          current: cur,
+          botSeatNos: [0, 1],
+          nowMs: 2000 + guard,
+        });
+        guard++;
+      }
+      expect(skyTeamCartridge.isMatchOver(cur.state)).toBe(true);
+      if (cur.state.outcome === "victory") wins++;
+    }
+    expect(wins).toBeGreaterThanOrEqual(8);
+  });
 });

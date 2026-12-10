@@ -1043,11 +1043,17 @@ function reduce(input: {
     const nextSeats = state.seats.map((s) =>
       s.seatNo === actorSeatNo ? { ...s, readyForRoll: true } : s
     );
+    const readyNote = `${actorSeat.displayName} đã sẵn sàng`;
+    const nextSummary = state.lastActionSummaryVi.includes(readyNote)
+      ? state.lastActionSummaryVi
+      : state.lastActionSummaryVi.includes("đã sẵn sàng")
+        ? `${state.lastActionSummaryVi.replace(/\.$/, "")}, ${readyNote}.`
+        : `${state.lastActionSummaryVi} (${readyNote})`;
     const updated: SkyTeamState = {
       ...state,
       seats: nextSeats,
       actionSeq: state.actionSeq + 1,
-      lastActionSummaryVi: `${actorSeat.displayName} đã sẵn sàng tung xúc xắc.`,
+      lastActionSummaryVi: nextSummary,
     };
     const bothReady = nextSeats.every((s) => s.readyForRoll);
     if (bothReady) {
@@ -1460,136 +1466,227 @@ function chooseBotPlacement(
   const airportIndex = state.traffic.length - 1;
   const distToAirport = airportIndex - state.approachPos;
   const roundsToMove = Math.max(0, state.altitude); // rounds left before 0ft
+  const windMod = state.windEnabled ? SKY_TEAM_WIND_RING[state.windIndex] : 0;
+
+  const partnerAxisSlot: SkyTeamSlotId =
+    role === "pilot" ? "axis_copilot" : "axis_pilot";
+  const partnerEngSlot: SkyTeamSlotId =
+    role === "pilot" ? "engine_copilot" : "engine_pilot";
+  const partnerAxisVal = state.roundPlacements[partnerAxisSlot]?.value;
+  const partnerEngVal = state.roundPlacements[partnerEngSlot]?.value;
+
+  const checkMove = (steps: number): "ok" | "collision" | "overshoot" => {
+    let pos = state.approachPos;
+    for (let s = 0; s < steps; s++) {
+      if ((state.traffic[pos] ?? 0) > 0) return "collision";
+      pos += 1;
+      if (pos >= state.traffic.length) return "overshoot";
+    }
+    return "ok";
+  };
+
+  const evaluateAxisVal = (val: number): number => {
+    const newAxis =
+      state.axis + (role === "copilot" ? val - partnerAxisVal! : partnerAxisVal! - val);
+    if (Math.abs(newAxis) >= 3) return -1500;
+    if (state.altitude === 0 && newAxis !== 0) return -1200;
+    if (newAxis === 0) return state.altitude <= 1 ? 185 : 145;
+    if (Math.abs(newAxis) === 1) return 80;
+    return -45;
+  };
+
+  const desiredSteps = (() => {
+    if (state.altitude === 0 || distToAirport <= 0) return 0;
+    if (checkMove(1) !== "ok") return 0;
+    if (state.altitude === 1) {
+      return distToAirport >= 2 && checkMove(2) === "ok" ? 2 : 1;
+    }
+    if (distToAirport > roundsToMove && checkMove(2) === "ok") return 2;
+    return 1;
+  })();
+
+  const evaluateEngineVal = (val: number): number => {
+    const sum = Math.max(0, partnerEngVal! + val + windMod);
+    if (state.altitude === 0) {
+      if (state.brakeLevel > 0 && sum <= state.brakeLevel) return 185;
+      return -1200;
+    }
+    const steps = sum <= state.blueMarker ? 0 : sum <= state.orangeMarker ? 1 : 2;
+    if (checkMove(steps) !== "ok") return -1500;
+    if (state.altitude === 1 && state.approachPos + steps < airportIndex) return -1100;
+    if (steps === desiredSteps) return 150;
+    if (steps === 0 && distToAirport > roundsToMove) return -60;
+    return 60;
+  };
 
   for (let dieIndex = 0; dieIndex < botSeat.dice.length; dieIndex++) {
     const rawVal = botSeat.dice[dieIndex];
+    const remDice = botSeat.dice.filter((_, i) => i !== dieIndex);
 
     for (const slotId of ALL_SKY_TEAM_SLOT_IDS) {
       const slot = SKY_TEAM_SLOTS[slotId];
       if (slot.owner !== "any" && slot.owner !== role) continue;
       if (mustDoMandatory && !missingMandatory.includes(slotId)) continue;
 
-      const delta = findBestCoffeeDeltaForSlot(
-        rawVal,
-        slotId,
-        state.coffeeTokens
-      );
-      if (delta === null) continue;
+      const remMissing = missingMandatory.filter((s) => s !== slotId);
 
-      const check = canPlaceDieOnSlot({
-        state,
-        seatNo: botSeat.seatNo,
-        dieIndex,
-        slotId,
-        coffeeDelta: delta,
-      });
-      if (!check.valid || check.effectiveValue === undefined) continue;
+      // Enumerate all legal coffee adjustments (-tokens..+tokens) so Axis/Engine/Radio can use Coffee too!
+      const maxDelta = state.coffeeTokens;
+      for (let delta = -maxDelta; delta <= maxDelta; delta++) {
+        const effVal = rawVal + delta;
+        if (effVal < 1 || effVal > 6) continue;
+        if (!slot.allowedValues.includes(effVal)) continue;
 
-      const val = check.effectiveValue;
-      let score = -Math.abs(delta) * 14;
+        const check = canPlaceDieOnSlot({
+          state,
+          seatNo: botSeat.seatNo,
+          dieIndex,
+          slotId,
+          coffeeDelta: delta,
+        });
+        if (!check.valid || check.effectiveValue === undefined) continue;
 
-      if (slot.category === "axis") {
-        const partnerSlot: SkyTeamSlotId =
-          role === "pilot" ? "axis_copilot" : "axis_pilot";
-        const partnerVal = state.roundPlacements[partnerSlot]?.value;
-        if (partnerVal !== undefined) {
-          const newAxis =
-            state.axis + (role === "copilot" ? val - partnerVal : partnerVal - val);
-          if (Math.abs(newAxis) >= 3) {
-            score -= 500;
-          } else if (newAxis === 0) {
-            score += 95;
-          } else if (Math.abs(newAxis) === 1) {
-            score += 40;
-          } else {
-            score -= 20;
-          }
-          if (state.altitude === 0 && newAxis !== 0) {
-            score -= 250;
-          }
-        } else {
-          // Partner hasn't placed axis yet: prefer middle values (3 or 4), biased to correct tilt
-          const ideal =
-            role === "pilot"
-              ? Math.min(6, Math.max(1, 3 + state.axis))
-              : Math.min(6, Math.max(1, 3 - state.axis));
-          score += 50 - Math.abs(val - ideal) * 10;
-        }
-      } else if (slot.category === "engine") {
-        const partnerSlot: SkyTeamSlotId =
-          role === "pilot" ? "engine_copilot" : "engine_pilot";
-        const partnerVal = state.roundPlacements[partnerSlot]?.value;
+        const val = check.effectiveValue;
+        const coffeeAfter =
+          state.coffeeTokens -
+          Math.abs(delta) +
+          (slot.category === "coffee" && state.coffeeTokens - Math.abs(delta) < 3 ? 1 : 0);
 
-        if (state.altitude === 0) {
-          // Final round: stay <= brakeLevel!
-          if (partnerVal !== undefined) {
-            const sum = partnerVal + val;
-            if (state.brakeLevel > 0 && sum <= state.brakeLevel) {
-              score += 110;
-            } else {
-              score -= 300;
+        let score = -Math.abs(delta) * 16;
+
+        // Lookahead guard: don't consume our only safe mandatory die on a side slot!
+        if (remMissing.includes(role === "pilot" ? "axis_pilot" : "axis_copilot") && remDice.length > 0) {
+          if (partnerAxisVal !== undefined) {
+            let bestRemAxis = -2000;
+            for (const rd of remDice) {
+              for (let c = -coffeeAfter; c <= coffeeAfter; c++) {
+                const v = rd + c;
+                if (v < 1 || v > 6) continue;
+                bestRemAxis = Math.max(bestRemAxis, evaluateAxisVal(v) - Math.abs(c) * 16);
+              }
             }
-          } else {
-            score += 60 - val * 12;
+            if (bestRemAxis <= -500) score -= 950;
+          } else if (remDice.every((d) => d === 1 || d === 6)) {
+            score -= 130;
           }
-        } else {
-          // Normal round: desired steps
-          const desiredSteps =
-            state.traffic[state.approachPos] > 0
-              ? 0
-              : distToAirport === 0
-                ? 0
-                : distToAirport > roundsToMove
-                  ? 2
-                  : 1;
+        }
 
-          if (partnerVal !== undefined) {
-            const sum = partnerVal + val;
-            const steps =
-              sum <= state.blueMarker ? 0 : sum <= state.orangeMarker ? 1 : 2;
-            if (steps > 0 && state.traffic[state.approachPos] > 0) {
-              score -= 450; // avoid collision!
-            } else if (state.approachPos + steps >= state.traffic.length) {
-              score -= 450; // avoid overshoot!
-            } else if (steps === desiredSteps) {
-              score += 95;
-            } else {
-              score += 20;
+        if (remMissing.includes(role === "pilot" ? "engine_pilot" : "engine_copilot") && remDice.length > 0) {
+          if (partnerEngVal !== undefined) {
+            let bestRemEng = -2000;
+            for (const rd of remDice) {
+              for (let c = -coffeeAfter; c <= coffeeAfter; c++) {
+                const v = rd + c;
+                if (v < 1 || v > 6) continue;
+                bestRemEng = Math.max(bestRemEng, evaluateEngineVal(v) - Math.abs(c) * 16);
+              }
+            }
+            if (bestRemEng <= -500) score -= 950;
+          }
+        }
+
+        if (slot.category === "axis") {
+          if (partnerAxisVal !== undefined) {
+            score += evaluateAxisVal(val);
+            if (state.windEnabled) {
+              const axisDelta =
+                role === "copilot" ? val - partnerAxisVal : partnerAxisVal - val;
+              const nextWindIdx = (((state.windIndex + axisDelta) % 20) + 20) % 20;
+              const nextWindAbs = Math.abs(SKY_TEAM_WIND_RING[nextWindIdx]);
+              if (nextWindAbs <= 1) score += 8;
             }
           } else {
             const ideal =
-              desiredSteps === 0 ? 2 : desiredSteps === 1 ? 3 : 5;
-            score += 45 - Math.abs(val - ideal) * 9;
+              role === "pilot"
+                ? Math.min(6, Math.max(1, 3.5 + state.axis))
+                : Math.min(6, Math.max(1, 3.5 - state.axis));
+            score += 118 - Math.abs(val - ideal) * 18;
+          }
+        } else if (slot.category === "engine") {
+          if (partnerEngVal !== undefined) {
+            let engScore = evaluateEngineVal(val);
+            // If current tile still has a blocker and we aren't forced to finish mandatory slots yet,
+            // give Radio a chance to clear it first instead of stalling for 0 steps!
+            if (
+              state.altitude > 0 &&
+              state.traffic[state.approachPos] > 0 &&
+              !mustDoMandatory &&
+              distToAirport >= roundsToMove
+            ) {
+              engScore -= 85;
+            }
+            score += engScore;
+          } else if (state.altitude === 0) {
+            score += 115 - val * 18;
+          } else {
+            const paceNeeded = distToAirport > 0 && distToAirport >= roundsToMove;
+            const targetSum =
+              desiredSteps === 0 && !paceNeeded
+                ? state.blueMarker - 1 - windMod
+                : desiredSteps === 2
+                  ? state.orangeMarker + 2 - windMod
+                  : (state.blueMarker + 1 + state.orangeMarker) / 2 - windMod;
+            const ideal = Math.min(6, Math.max(1, targetSum / 2));
+            score += 88 - Math.abs(val - ideal) * 14;
+          }
+        } else if (slot.category === "radio") {
+          const targetPos = state.approachPos + (val - 1);
+          if (targetPos < state.traffic.length && state.traffic[targetPos] > 0) {
+            if (targetPos === state.approachPos) score += 210;
+            else if (targetPos === state.approachPos + 1) score += 155;
+            else score += 112 - (targetPos - state.approachPos) * 6;
+          } else {
+            score -= 55;
+          }
+        } else if (slot.category === "gear") {
+          score += state.altitude <= 2 ? 140 : 102;
+        } else if (slot.category === "flap") {
+          // Don't push orangeMarker to 11-12 early while we still need 2-step catch-up moves!
+          const needFastCatchup = distToAirport > roundsToMove && (slotId === "flap_45" || slotId === "flap_56");
+          score += needFastCatchup ? 42 : state.altitude <= 2 ? 140 : 102;
+        } else if (slot.category === "brake") {
+          score += state.altitude <= 2 ? 130 : 92;
+        } else if (slot.category === "coffee") {
+          score += state.coffeeTokens < 3 ? (state.coffeeTokens === 0 ? 74 : 46) : -25;
+        } else if (slot.category === "intern") {
+          const remaining = state.internTrained.filter((d) => !d).length;
+          if (remaining > 0) {
+            score += remaining >= state.altitude + 1 ? 145 : 105;
+          } else {
+            score -= 100;
+          }
+        } else if (slot.category === "fuel") {
+          if (state.fuelEnabled) {
+            if (state.fuelLevel - 6 < 0 && state.fuelLevel - val >= 0) {
+              score += 220 - val * 20;
+            } else {
+              const savings = 6 - val;
+              score += 28 + savings * (state.fuelLevel <= 12 ? 26 : 14);
+            }
           }
         }
-      } else if (slot.category === "radio") {
-        const targetPos = state.approachPos + (val - 1);
-        if (targetPos < state.traffic.length && state.traffic[targetPos] > 0) {
-          score += targetPos === state.approachPos ? 120 : 80 - (targetPos - state.approachPos) * 8;
-        } else {
-          score -= 35;
-        }
-      } else if (slot.category === "gear" || slot.category === "flap") {
-        score += 85;
-      } else if (slot.category === "brake") {
-        score += state.altitude <= 2 ? 105 : 75;
-      } else if (slot.category === "coffee") {
-        score += state.coffeeTokens < 3 ? 42 : -15;
-      } else if (slot.category === "intern") {
-        const remaining = state.internTrained.filter((d) => !d).length;
-        score += remaining > 0 ? 78 : -100;
-      } else if (slot.category === "fuel") {
-        // Low dice save lots of Kerosene (especially when fuel is below 14)
-        const savings = 6 - val;
-        score += savings * (state.fuelLevel <= 12 ? 22 : 12);
-      }
 
-      candidates.push({ dieIndex, slotId, coffeeDelta: delta, score });
+        candidates.push({ dieIndex, slotId, coffeeDelta: delta, score });
+      }
     }
   }
 
   candidates.sort((a, b) => b.score - a.score);
   const best = candidates[0];
+
+  // If every legal move looks catastrophic and a Reroll token is available, reroll!
+  if (
+    state.rerollTokens > 0 &&
+    best &&
+    best.score <= -300 &&
+    botSeat.dice.length > 0
+  ) {
+    return {
+      type: "USE_REROLL",
+      dieIndices: botSeat.dice.map((_, idx) => idx),
+    };
+  }
+
   if (best) {
     return {
       type: "PLACE_DIE",

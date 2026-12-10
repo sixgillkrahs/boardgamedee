@@ -47,6 +47,12 @@ describe("carcassonneCartridge", () => {
     // Start tile at (0,0) is D: City N, Road E-W
     // First test DRAW_TILE transition from DrawTileStep -> PlaceTileStep
     expect(init.state.step).toBe("DrawTileStep");
+    const preDrawView = carcassonneCartridge.projectView({
+      state: init.state,
+      viewerSeatNo: 0,
+    });
+    expect(preDrawView.tilesRemaining).toBe(71);
+
     const drawn = carcassonneCartridge.reduce({
       state: init.state,
       command: { type: "DRAW_TILE" },
@@ -55,6 +61,11 @@ describe("carcassonneCartridge", () => {
     }).state;
     expect(drawn.step).toBe("PlaceTileStep");
     expect(drawn.currentTile).not.toBeNull();
+    const postDrawView = carcassonneCartridge.projectView({
+      state: drawn,
+      viewerSeatNo: 0,
+    });
+    expect(postDrawView.tilesRemaining).toBe(70);
 
     // Place tile E (City N) rotated 180 deg (City S) at (0, -1) -> completes a 2-tile City!
     let state: CarcassonneState = {

@@ -59,6 +59,67 @@ export interface HgTourAnchors {
   actionPanel?: HgTourRect;
 }
 
+function spreadCloseAnchors(
+  anchors: Array<[number, number]>,
+  minDist = 0.28
+): Array<[number, number]> {
+  const pts: Array<[number, number]> = anchors.map(([x, y]) => [x, y]);
+  if (pts.length <= 1) return pts;
+  const clamp = (v: number) => Math.max(0.16, Math.min(0.84, v));
+  for (let iter = 0; iter < 4; iter++) {
+    for (let i = 0; i < pts.length; i++) {
+      for (let j = i + 1; j < pts.length; j++) {
+        let dx = pts[j][0] - pts[i][0];
+        let dy = pts[j][1] - pts[i][1];
+        let dist = Math.hypot(dx, dy);
+        if (dist < 1e-4) {
+          dx = i % 2 === 0 ? 1 : -1;
+          dy = 0.35;
+          dist = Math.hypot(dx, dy);
+        }
+        if (dist < minDist) {
+          const push = (minDist - dist) * 0.52;
+          const ux = dx / dist;
+          const uy = dy / dist;
+          pts[i][0] = clamp(pts[i][0] - ux * push);
+          pts[i][1] = clamp(pts[i][1] - uy * push);
+          pts[j][0] = clamp(pts[j][0] + ux * push);
+          pts[j][1] = clamp(pts[j][1] + uy * push);
+        }
+      }
+    }
+  }
+  return pts;
+}
+
+function formatHgOptionLabels(
+  options: CarcassonneHgPlayerView["validPieceOptions"]
+): string[] {
+  const counts = new Map<string, number>();
+  const baseLabel = (opt: CarcassonneHgPlayerView["validPieceOptions"][number]) =>
+    opt.pieceType === "hut"
+      ? "Chòi Cá"
+      : opt.featureKind === "forest"
+        ? "Rừng"
+        : opt.featureKind === "river"
+          ? "Sông"
+          : "Đồng cỏ (Nằm)";
+  for (const o of options) {
+    const k = `${o.pieceType}:${o.featureKind}`;
+    counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  const seen = new Map<string, number>();
+  return options.map((o) => {
+    const k = `${o.pieceType}:${o.featureKind}`;
+    const total = counts.get(k) ?? 1;
+    const base = baseLabel(o);
+    if (total <= 1) return base;
+    const idx = (seen.get(k) ?? 0) + 1;
+    seen.set(k, idx);
+    return `${base} #${idx}`;
+  });
+}
+
 function findValidRotationsAt(
   view: CarcassonneHgPlayerView,
   gx: number,
@@ -134,6 +195,7 @@ export function CarcassonneHgCanvas({
   const lastRecentTileSeqRef = useRef(-1);
   const lastTilePopRef = useRef<{ key: string; startMs: number } | null>(null);
   const lastDrawnSigRef = useRef<string | null>(null);
+  const optimisticDrawRef = useRef<{ actionSeq: number; isMenhir: boolean } | null>(null);
   const drawFlightRef = useRef<{
     startMs: number;
     durMs: number;
@@ -256,12 +318,13 @@ export function CarcassonneHgCanvas({
     if (playerView.actionSeq === lastActionSeqRef.current) return;
     lastActionSeqRef.current = playerView.actionSeq;
     draftPlacementRef.current = null;
+    optimisticDrawRef.current = null;
 
     const nowMs = performance.now();
 
     // Detect newly drawn tile -> trigger 3D flip & arc animation + Menhir banner
     if (playerView.step === "PlaceTileStep" && playerView.currentTile) {
-      const sig = `${playerView.turnNumber}:${playerView.actionSeq}:${playerView.currentTile.templateCode}:${playerView.currentTile.isMenhir}`;
+      const sig = `${playerView.turnNumber}:${playerView.activeSeatNo}:${playerView.tilesRemaining}:${playerView.menhirTilesRemaining}:${playerView.currentTile.templateCode}:${playerView.currentTile.isMenhir}`;
       if (lastDrawnSigRef.current !== sig) {
         lastDrawnSigRef.current = sig;
         drawFlightRef.current = {
@@ -283,6 +346,8 @@ export function CarcassonneHgCanvas({
           };
         }
       }
+    } else {
+      lastDrawnSigRef.current = null;
     }
 
     // Detect newly placed pieces on the board -> trigger drop-in spring bounce + ring shockwave
@@ -502,11 +567,29 @@ export function CarcassonneHgCanvas({
     const onKeyDown = (e: KeyboardEvent) => {
       const { mode: m, viewerSeatNo: vs, playerView: pv } = propsRef.current;
       if (m !== "match" || !pv || vs === null || pv.activeSeatNo !== vs) return;
-      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
-      if (tag === "input" || tag === "textarea") return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
 
       if (pv.step === "DrawTileStep" && e.code === "Space") {
         e.preventDefault();
+        if (
+          optimisticDrawRef.current !== null &&
+          optimisticDrawRef.current.actionSeq === pv.actionSeq
+        ) {
+          return;
+        }
+        optimisticDrawRef.current = {
+          actionSeq: pv.actionSeq,
+          isMenhir: pv.pendingMenhirTurn,
+        };
         playCarcassonneSfx("tile_draw", propsRef.current.soundEnabled);
         propsRef.current.onDispatchCommand({ type: "DRAW_TILE" });
         return;
@@ -757,6 +840,10 @@ export function CarcassonneHgCanvas({
       if (!pv || vs === null || pv.activeSeatNo !== vs) return;
 
       if (id === "draw_pile" || id === "btn_draw_tile") {
+        optimisticDrawRef.current = {
+          actionSeq: pv.actionSeq,
+          isMenhir: pv.pendingMenhirTurn,
+        };
         playCarcassonneSfx("tile_draw", sfxOn);
         propsRef.current.onDispatchCommand({ type: "DRAW_TILE" });
         return;
@@ -798,7 +885,7 @@ export function CarcassonneHgCanvas({
         });
         return;
       }
-      if (id.startsWith("piece:") && hit.data) {
+      if ((id.startsWith("piece:") || id.startsWith("dock_piece:")) && hit.data) {
         playCarcassonneSfx("meeple_place", sfxOn);
         propsRef.current.onDispatchCommand({
           type: "PLACE_PIECE",
@@ -1381,60 +1468,113 @@ export function CarcassonneHgCanvas({
           pv.lastPlacedCoord.x,
           pv.lastPlacedCoord.y
         );
-        for (const opt of pv.validPieceOptions) {
-          const px = sx + opt.anchor[0] * ts;
-          const py = sy + opt.anchor[1] * ts;
-          const rId = `piece:${opt.featureId}:${opt.pieceType}`;
-          const hov = hoveredIdRef.current === rId;
-          const rad = Math.max(12, ts * (hov ? 0.2 : 0.175));
+        const myColor =
+          pv.seats.find((s) => s.seatNo === pv.activeSeatNo)?.color ?? "blue";
+        const spreadAnchors = spreadCloseAnchors(
+          pv.validPieceOptions.map((o) => o.anchor)
+        );
+        const optLabels = formatHgOptionLabels(pv.validPieceOptions);
+        let focusedIdx = -1;
 
-          ctx.save();
-          ctx.beginPath();
-          ctx.arc(px, py, rad + pulse * 3, 0, Math.PI * 2);
-          ctx.fillStyle =
-            opt.pieceType === "hut"
-              ? "rgba(14, 165, 233, 0.36)"
-              : opt.featureKind === "meadow"
-                ? "rgba(34, 197, 94, 0.38)"
-                : "rgba(250, 204, 21, 0.38)";
-          ctx.fill();
+        for (let i = 0; i < pv.validPieceOptions.length; i++) {
+          const opt = pv.validPieceOptions[i];
+          const [ax, ay] = spreadAnchors[i] ?? opt.anchor;
+          const px = sx + ax * ts;
+          const py = sy + ay * ts;
+          const tileHitId = `piece:${opt.featureId}:${opt.pieceType}`;
+          const dockHitId = `dock_piece:${opt.featureId}:${opt.pieceType}`;
+          const isFocused =
+            hoveredIdRef.current === tileHitId ||
+            hoveredIdRef.current === dockHitId;
+          if (isFocused) focusedIdx = i;
 
-          ctx.beginPath();
-          ctx.arc(px, py, rad, 0, Math.PI * 2);
-          ctx.fillStyle = hov ? "#fef08a" : "#0f172a";
-          ctx.fill();
-          ctx.lineWidth = 2;
-          ctx.strokeStyle =
+          const accent =
             opt.pieceType === "hut"
               ? "#38bdf8"
               : opt.featureKind === "meadow"
                 ? "#4ade80"
-                : "#fde047";
-          ctx.stroke();
+                : opt.featureKind === "river"
+                  ? "#22d3ee"
+                  : "#fde047";
+          const haloR = Math.max(12, ts * (isFocused ? 0.22 : 0.17));
+          const tokenS = Math.max(18, ts * (isFocused ? 0.35 : 0.27));
 
-          ctx.font = `900 ${Math.round(rad * 1.15)}px system-ui, sans-serif`;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillStyle = hov ? "#0f172a" : "#ffffff";
-          const icon =
-            opt.pieceType === "hut"
-              ? "⛺"
-              : opt.featureKind === "meadow"
-                ? "🏃"
-                : opt.featureKind === "forest"
-                  ? "🌲"
-                  : "🐟";
-          ctx.fillText(icon, px, py + 0.5);
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(px, py, haloR + pulse * (isFocused ? 4 : 2.2), 0, Math.PI * 2);
+          ctx.fillStyle = isFocused
+            ? "rgba(250, 204, 21, 0.34)"
+            : "rgba(15, 23, 42, 0.56)";
+          ctx.fill();
+          ctx.lineWidth = isFocused ? 2.4 : 1.6;
+          ctx.strokeStyle = isFocused ? "#fef08a" : accent;
+          ctx.setLineDash(isFocused ? [] : [4, 3]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.globalAlpha = isFocused ? 1 : 0.88;
+          drawHgPiece2D(
+            ctx,
+            px,
+            py - (isFocused ? 4 : 0),
+            tokenS,
+            myColor,
+            opt.pieceType,
+            opt.featureKind,
+            { noShadow: true, highlight: isFocused }
+          );
+          ctx.globalAlpha = 1;
+
+          const lbl = optLabels[i];
+          const hashIdx = lbl.indexOf("#");
+          if (hashIdx >= 0) {
+            const tag = lbl.slice(hashIdx);
+            ctx.font = "900 8.5px system-ui, sans-serif";
+            const tw = Math.max(16, ctx.measureText(tag).width + 6);
+            const bx = Math.round(px + haloR * 0.48);
+            const by = Math.round(py + haloR * 0.42);
+            drawRoundedRect(ctx, bx - tw / 2, by - 6.5, tw, 13, 5);
+            ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+            ctx.fill();
+            ctx.lineWidth = 1.1;
+            ctx.strokeStyle = accent;
+            ctx.stroke();
+            ctx.fillStyle = "#ffffff";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(tag, bx, by + 0.5);
+          }
           ctx.restore();
 
           regions.push({
-            id: rId,
+            id: tileHitId,
             shape: "circle",
             x: px,
             y: py,
-            radius: Math.max(18, rad + 4),
+            radius: Math.max(16, ts * 0.22),
             data: { featureId: opt.featureId, pieceType: opt.pieceType },
           });
+        }
+
+        if (focusedIdx >= 0) {
+          const tip = `Đặt ${optLabels[focusedIdx]}`;
+          ctx.save();
+          ctx.font = "900 11px system-ui, sans-serif";
+          const tw = ctx.measureText(tip).width + 18;
+          const th = 22;
+          const tx = Math.max(tw / 2 + 8, Math.min(w - tw / 2 - 8, sx + ts / 2));
+          const ty = Math.max(th / 2 + 6, sy - 16);
+          drawRoundedRect(ctx, tx - tw / 2, ty - th / 2, tw, th, 11);
+          ctx.fillStyle = "rgba(15, 23, 42, 0.96)";
+          ctx.fill();
+          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = "#fde047";
+          ctx.stroke();
+          ctx.fillStyle = "#fde047";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(tip, tx, ty + 0.5);
+          ctx.restore();
         }
 
         // Shaman recall halos on own existing pieces
@@ -1566,19 +1706,44 @@ export function CarcassonneHgCanvas({
         drawCarcassonneMapPing2D(ctx, sx, sy, mp, now, w, h);
       }
 
-      // 6. SCOREBOARD HUD (Desktop / Portrait / Short Landscape h<=500)
+      // Precompute Fixed Top-Right Draw Pile geometry so Scoreboard stays clear
+      const pileTileS = isShortLandscape ? 50 : isPortrait ? 52 : 70;
+      const pilePad = isShortLandscape ? 6 : 8;
+      const pileBoxW = pileTileS + pilePad * 2;
+      const pileBoxH = pileTileS + pilePad * 2;
+      const pileBoxX = w - pileBoxW - (isShortLandscape || isPortrait ? 8 : 12);
+      const pileBoxY = isPortrait ? 58 : isShortLandscape ? 6 : 8;
+
+      const hasPendingOptDraw =
+        optimisticDrawRef.current !== null &&
+        optimisticDrawRef.current.actionSeq === pv.actionSeq &&
+        pv.step === "DrawTileStep";
+      const shownTilesRemaining = Math.max(
+        0,
+        pv.tilesRemaining -
+          (hasPendingOptDraw && !optimisticDrawRef.current!.isMenhir ? 1 : 0)
+      );
+      const shownMenhirRemaining = Math.max(
+        0,
+        pv.menhirTilesRemaining -
+          (hasPendingOptDraw && optimisticDrawRef.current!.isMenhir ? 1 : 0)
+      );
+
+      // 6. SCOREBOARD HUD (Top-Left across Desktop / Portrait / Short Landscape h<=500)
       const scorePad = 8;
       const seatCount = pv.seats.length;
       const sbH = isShortLandscape ? 36 : isPortrait ? 44 : 50;
-      const sbMaxW = Math.min(
-        w - scorePad * 2,
-        isShortLandscape ? w - 16 : isPortrait ? w - 12 : seatCount * 158
-      );
       const pillGap = isShortLandscape || isPortrait ? 5 : 8;
+      const maxPillW = isShortLandscape ? 132 : 156;
+      const desiredW = seatCount * maxPillW + pillGap * Math.max(0, seatCount - 1);
+      const maxScoreW = isPortrait
+        ? w - scorePad * 2
+        : Math.max(140, pileBoxX - scorePad * 2);
+      const sbMaxW = Math.min(maxScoreW, isPortrait ? maxScoreW : desiredW);
       const pillW = Math.floor(
-        (sbMaxW - pillGap * (seatCount - 1)) / Math.max(1, seatCount)
+        (sbMaxW - pillGap * Math.max(0, seatCount - 1)) / Math.max(1, seatCount)
       );
-      const sbStartX = Math.round((w - (pillW * seatCount + pillGap * (seatCount - 1))) / 2);
+      const sbStartX = scorePad;
       const sbY = isShortLandscape ? 6 : 8;
 
       anchors.scoreboard = {
@@ -1656,16 +1821,36 @@ export function CarcassonneHgCanvas({
         ctx.font = `900 ${isShortLandscape ? 11.5 : 13}px system-ui, sans-serif`;
         ctx.fillText(`${liveScore}đ`, px + pillW - 8, sbY + (isShortLandscape ? 12 : 15));
 
-        // Second line: tribe & huts left
+        // Second line: rendered Tribe Member & Fishing Hut tokens + remaining counts
+        const row2Y = sbY + sbH - (isShortLandscape ? 9.5 : 12);
+        const tokenS = isShortLandscape ? 11 : 13;
+        const isTightPill = pillW < 92;
+
+        ctx.save();
+        if (s.tribeLeft === 0) ctx.globalAlpha = 0.35;
+        drawHgPiece2D(ctx, px + 14, row2Y, tokenS, s.color, "tribe", "forest", {
+          noShadow: true,
+        });
+        ctx.restore();
+
         ctx.textAlign = "left";
-        ctx.fillStyle = pal.light;
-        ctx.font = `700 ${isShortLandscape ? 9 : 10}px system-ui, sans-serif`;
-        ctx.fillText(
-          `♟${s.tribeLeft}  ⛺${s.hutsLeft}`,
-          px + 10,
-          sbY + sbH - (isShortLandscape ? 9 : 12),
-          pillW - 16
-        );
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = s.tribeLeft > 0 ? "#e2e8f0" : "#64748b";
+        ctx.font = `800 ${isShortLandscape ? 9.5 : 10.5}px system-ui, sans-serif`;
+        ctx.fillText(String(s.tribeLeft), px + 22, row2Y + 0.5);
+
+        if (pv.config.enableHuts) {
+          const hutX = px + (isTightPill ? 40 : isShortLandscape ? 44 : 49);
+          ctx.save();
+          if (s.hutsLeft === 0) ctx.globalAlpha = 0.35;
+          drawHgPiece2D(ctx, hutX, row2Y, tokenS, s.color, "hut", "hut_spot", {
+            noShadow: true,
+          });
+          ctx.restore();
+
+          ctx.fillStyle = s.hutsLeft > 0 ? "#e2e8f0" : "#64748b";
+          ctx.fillText(String(s.hutsLeft), hutX + 9, row2Y + 0.5);
+        }
         if (isFlashing && flash) {
           const ft = flashAge / 1200;
           const badgeY = sbY + sbH + 8 - ft * 10;
@@ -1720,12 +1905,87 @@ export function CarcassonneHgCanvas({
         });
       }
 
-      // 8. DRAW PILE & ACTION DOCK (Responsive across Desktop / Portrait / Short Landscape h<=500)
+      // 8. TOP-RIGHT DRAW PILE & BOTTOM-RIGHT DRAWN TILE / MEEPLE DOCK
       if (pv.step !== "MatchOver") {
-        const isTileOnlyDock =
-          pv.step === "PlaceTileStep" && Boolean(pv.currentTile);
+        // 8a. Fixed Top-Right Draw Pile (always visible; immediate decrement on click)
+        const canDrawNow = isMyTurn && pv.step === "DrawTileStep" && !hasPendingOptDraw;
+        anchors.drawPile = {
+          x: pileBoxX,
+          y: pileBoxY,
+          width: pileBoxW,
+          height: pileBoxH,
+        };
 
-        if (isTileOnlyDock && pv.currentTile) {
+        ctx.save();
+        if (canDrawNow) {
+          ctx.shadowColor = pv.pendingMenhirTurn
+            ? `rgba(250, 204, 21, ${(0.45 + 0.4 * pulse).toFixed(2)})`
+            : `rgba(253, 224, 71, ${(0.4 + 0.4 * pulse).toFixed(2)})`;
+          ctx.shadowBlur = hoveredIdRef.current === "draw_pile" ? 26 : 12 + 12 * pulse;
+        }
+        drawRoundedRect(ctx, pileBoxX, pileBoxY, pileBoxW, pileBoxH, 13);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+        if (canDrawNow) {
+          drawRoundedRect(ctx, pileBoxX, pileBoxY, pileBoxW, pileBoxH, 13);
+          ctx.fillStyle = `rgba(250, 204, 21, ${(0.06 + 0.08 * pulse).toFixed(3)})`;
+          ctx.fill();
+          ctx.lineWidth = 2 + 1.2 * pulse;
+          ctx.strokeStyle = pv.pendingMenhirTurn ? "#fef08a" : "#fde047";
+        } else {
+          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
+        }
+        ctx.stroke();
+
+        drawHgDrawPile2D(
+          ctx,
+          pileBoxX + pilePad,
+          pileBoxY + pilePad,
+          pileTileS,
+          shownTilesRemaining,
+          shownMenhirRemaining,
+          pv.pendingMenhirTurn,
+          canDrawNow,
+          hoveredIdRef.current === "draw_pile",
+          pulse
+        );
+
+        if (pv.config.enableMenhirTiles && !pv.pendingMenhirTurn && shownMenhirRemaining > 0) {
+          const menBadgeTxt = `M:${shownMenhirRemaining}`;
+          ctx.font = "900 9.5px system-ui, sans-serif";
+          const mbW = Math.max(34, ctx.measureText(menBadgeTxt).width + 10);
+          const mbH = 16;
+          const mbX = Math.round(pileBoxX + (pileBoxW - mbW) / 2);
+          const mbY = pileBoxY + pileBoxH + 3;
+          drawRoundedRect(ctx, mbX, mbY, mbW, mbH, 7);
+          ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+          ctx.fill();
+          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = "rgba(253, 224, 71, 0.7)";
+          ctx.stroke();
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = "#fde047";
+          ctx.fillText(menBadgeTxt, mbX + mbW / 2, mbY + mbH / 2 + 0.5);
+        }
+
+        if (canDrawNow) {
+          regions.push({
+            id: "draw_pile",
+            shape: "rect",
+            x: pileBoxX,
+            y: pileBoxY,
+            width: pileBoxW,
+            height: pileBoxH,
+          });
+        }
+        ctx.restore();
+
+        // 8b. Bottom-Right Drawn Tile / PlaceMeeple Controls
+        if (pv.step === "PlaceTileStep" && pv.currentTile) {
           const tileCardS = isShortLandscape ? 64 : isPortrait ? 64 : 84;
           const cardPad = 8;
           const dockW = tileCardS + cardPad * 2;
@@ -1734,7 +1994,6 @@ export function CarcassonneHgCanvas({
           const dockY = h - dockH - (isShortLandscape || isPortrait ? 10 : 14);
 
           anchors.actionPanel = { x: dockX, y: dockY, width: dockW, height: dockH };
-          anchors.drawPile = { x: dockX, y: dockY, width: dockW, height: dockH };
 
           ctx.save();
           drawRoundedRect(ctx, dockX, dockY, dockW, dockH, 14);
@@ -1749,25 +2008,26 @@ export function CarcassonneHgCanvas({
           if (flight && flightElapsed < flight.durMs) {
             const ft = Math.max(0, Math.min(1, flightElapsed / flight.durMs));
             const easeOut = 1 - (1 - ft) ** 3;
-            const startX = dockX + cardPad - (isPortrait ? 32 : 54);
-            const startY = dockY + cardPad - 28;
-            const curX = startX + (dockX + cardPad - startX) * easeOut;
-            const curY =
-              startY +
-              (dockY + cardPad - startY) * easeOut -
-              Math.sin(ft * Math.PI) * 28;
+            const startCx = pileBoxX + pilePad + pileTileS / 2;
+            const startCy = pileBoxY + pilePad + pileTileS / 2;
+            const endCx = dockX + cardPad + tileCardS / 2;
+            const endCy = dockY + cardPad + tileCardS / 2;
+            const curCx =
+              startCx + (endCx - startCx) * easeOut - Math.sin(ft * Math.PI) * 36;
+            const curCy = startCy + (endCy - startCy) * easeOut;
+            const curS = pileTileS + (tileCardS - pileTileS) * easeOut;
             const flipScaleX = Math.max(0.06, Math.abs(Math.cos(ft * Math.PI)));
             const liftScale = 1 + Math.sin(ft * Math.PI) * 0.16;
 
             ctx.save();
-            ctx.translate(curX + tileCardS / 2, curY + tileCardS / 2);
+            ctx.translate(curCx, curCy);
             ctx.scale(flipScaleX * liftScale, liftScale);
             if (ft < 0.5) {
               drawHgTileBack2D(
                 ctx,
-                -tileCardS / 2,
-                -tileCardS / 2,
-                tileCardS,
+                -curS / 2,
+                -curS / 2,
+                curS,
                 flight.isMenhir
               );
             } else {
@@ -1775,9 +2035,9 @@ export function CarcassonneHgCanvas({
                 ctx,
                 pv.currentTile.templateCode,
                 activeDraft?.rotation ?? 0,
-                -tileCardS / 2,
-                -tileCardS / 2,
-                tileCardS,
+                -curS / 2,
+                -curS / 2,
+                curS,
                 {
                   outlineColor: pv.currentTile.isMenhir ? "#fde047" : "#38bdf8",
                   outlineWidth: 2,
@@ -1801,24 +2061,33 @@ export function CarcassonneHgCanvas({
             );
           }
           ctx.restore();
-        } else {
-          const pileSize = isShortLandscape ? 54 : isPortrait ? 52 : 68;
-          const dockW = isShortLandscape ? 148 : isPortrait ? Math.min(w - 16, 360) : 256;
-          const dockH = isShortLandscape
-            ? 144
+        } else if (isMyTurn && pv.step === "PlaceMeepleStep") {
+          const opts = pv.validPieceOptions;
+          const optLabels = formatHgOptionLabels(opts);
+          const myColor =
+            pv.seats.find((s) => s.seatNo === pv.activeSeatNo)?.color ?? "blue";
+          const cols = opts.length >= 3 && !isPortrait ? 2 : opts.length >= 4 ? 2 : 1;
+          const rowsCount = Math.ceil(opts.length / cols);
+          const btnH = isShortLandscape ? 26 : 30;
+          const btnGap = isShortLandscape ? 5 : 6;
+          const padIn = isShortLandscape ? 8 : 10;
+          const headerH = 22;
+          const shamanH = pv.shamanActive ? 16 : 0;
+          const skipH = isShortLandscape ? 28 : 32;
+          const gridH =
+            rowsCount > 0 ? rowsCount * btnH + (rowsCount - 1) * btnGap + 6 : 18;
+          const dockW = isShortLandscape
+            ? cols === 2
+              ? 248
+              : 186
             : isPortrait
-              ? 84
-              : 132;
-          const dockX = isShortLandscape
-            ? w - dockW - 8
-            : isPortrait
-              ? Math.round((w - dockW) / 2)
-              : w - dockW - 12;
-          const dockY = isShortLandscape
-            ? h - dockH - 8
-            : isPortrait
-              ? h - dockH - 48
-              : h - dockH - 12;
+              ? Math.min(w - 138, 232)
+              : cols === 2
+                ? 282
+                : 214;
+          const dockH = padIn * 2 + headerH + shamanH + gridH + skipH + 4;
+          const dockX = w - dockW - (isShortLandscape || isPortrait ? 8 : 12);
+          const dockY = h - dockH - (isShortLandscape || isPortrait ? 8 : 12);
 
           anchors.actionPanel = {
             x: dockX,
@@ -1829,152 +2098,144 @@ export function CarcassonneHgCanvas({
 
           ctx.save();
           drawRoundedRect(ctx, dockX, dockY, dockW, dockH, 14);
-          ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+          ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
           ctx.fill();
           ctx.lineWidth = 1.8;
-          ctx.strokeStyle = isMyTurn ? "#fde047" : "rgba(148, 163, 184, 0.45)";
+          ctx.strokeStyle = "#fde047";
           ctx.stroke();
 
-          // Draw Pile / Current Tile thumbnail inside dock
-          const thumbX = dockX + 10;
-          const thumbY = dockY + Math.round((dockH - pileSize) / 2);
-          anchors.drawPile = {
-            x: thumbX - 4,
-            y: thumbY - 4,
-            width: pileSize + 8,
-            height: pileSize + 8,
-          };
-
-          if (pv.currentTile) {
-            drawHgTileFace2D(
-              ctx,
-              pv.currentTile.templateCode,
-              activeDraft?.rotation ?? 0,
-              thumbX,
-              thumbY,
-              pileSize,
-              {
-                outlineColor: pv.currentTile.isMenhir ? "#fde047" : "#38bdf8",
-                outlineWidth: 2,
-              }
-            );
-          } else {
-            drawHgDrawPile2D(
-              ctx,
-              thumbX,
-              thumbY,
-              pileSize,
-              pv.tilesRemaining,
-              pv.menhirTilesRemaining,
-              pv.pendingMenhirTurn,
-              isMyTurn && pv.step === "DrawTileStep",
-              hoveredIdRef.current === "draw_pile",
-              pulse
-            );
-            if (isMyTurn && pv.step === "DrawTileStep") {
-              regions.push({
-                id: "draw_pile",
-                shape: "rect",
-                x: thumbX,
-                y: thumbY,
-                width: pileSize,
-                height: pileSize,
-              });
-            }
-          }
-
-          // Action Controls right side of thumb
-          const ctrlX = thumbX + pileSize + 10;
-          const ctrlW = dockX + dockW - ctrlX - 10;
+          const ctrlX = dockX + padIn;
+          const ctrlW = dockW - padIn * 2;
+          let curY = dockY + padIn;
 
           ctx.textAlign = "left";
           ctx.textBaseline = "middle";
-          ctx.fillStyle = isMyTurn ? "#fde047" : "#cbd5e1";
-          ctx.font = `900 ${isShortLandscape ? 10 : 11}px system-ui, sans-serif`;
-          const turnSeat = pv.seats.find((s) => s.seatNo === pv.activeSeatNo);
-          const statusTitle = isMyTurn
-            ? pv.step === "DrawTileStep"
-              ? pv.pendingMenhirTurn
-                ? "✨ Rút mảnh Menhir!"
-                : "Lượt bạn: Rút mảnh"
-              : pv.shamanActive
-                ? "🔮 Đặt quân / Thu hồi"
-                : "Đặt Quân / Bỏ qua"
-            : `Đợi ${turnSeat?.displayName ?? "..."}`;
-          ctx.fillText(statusTitle, ctrlX, dockY + 18, ctrlW);
+          ctx.fillStyle = "#fde047";
+          ctx.font = `900 ${isShortLandscape ? 9.5 : 10.5}px system-ui, sans-serif`;
+          ctx.fillText(
+            pv.shamanActive
+              ? "ĐẶT QUÂN / THU HỒI PHÁP SƯ"
+              : "CHỌN VỊ TRÍ ĐẶT QUÂN",
+            ctrlX,
+            curY + 9,
+            ctrlW
+          );
+          curY += headerH;
 
-          // Helper for dock button
-          const drawDockBtn = (
-            id: string,
-            bx: number,
-            by: number,
-            bw: number,
-            bh: number,
-            label: string,
-            bg: string,
-            fg: string,
-            data?: Record<string, unknown>
-          ) => {
-            const hov = hoveredIdRef.current === id;
-            drawRoundedRect(ctx, bx, by, bw, bh, 8);
-            ctx.fillStyle = bg;
-            ctx.fill();
-            if (hov) {
-              ctx.strokeStyle = "#ffffff";
-              ctx.lineWidth = 1.6;
-              ctx.stroke();
-            }
-            ctx.fillStyle = fg;
-            ctx.font = `900 ${isShortLandscape ? 10 : 11}px system-ui, sans-serif`;
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            ctx.fillText(label, bx + bw / 2, by + bh / 2 + 0.5, bw - 8);
-            regions.push({ id, shape: "rect", x: bx, y: by, width: bw, height: bh, data });
-          };
-
-          if (isMyTurn && pv.step === "DrawTileStep") {
-            drawDockBtn(
-              "btn_draw_tile",
-              ctrlX,
-              dockY + 34,
-              ctrlW,
-              isShortLandscape ? 36 : 38,
-              pv.pendingMenhirTurn ? "✨ Rút Menhir" : "Rút Mảnh Đất",
-              "#eab308",
-              "#0f172a"
-            );
-          } else if (isMyTurn && pv.step === "PlaceMeepleStep") {
-            ctx.fillStyle = "#a7f3d0";
-            ctx.font = "700 10px system-ui, sans-serif";
+          if (pv.shamanActive) {
+            ctx.fillStyle = "#d8b4fe";
+            ctx.font = "700 9.5px system-ui, sans-serif";
             ctx.fillText(
-              pv.validPieceOptions.length > 0
-                ? "Chạm vòng tròn trên mảnh"
-                : "Không còn quân đặt",
+              "Bấm vòng tím trên bàn để thu hồi 1 quân",
               ctrlX,
-              dockY + 35,
+              curY + 5,
               ctrlW
             );
-            drawDockBtn(
-              "btn_skip_piece",
-              ctrlX,
-              dockY + (isShortLandscape ? 50 : 48),
-              ctrlW,
-              34,
-              "Bỏ qua / Xong lượt ➔",
-              "#475569",
-              "#ffffff"
-            );
-          } else {
+            curY += shamanH;
+          }
+
+          if (opts.length === 0) {
             ctx.fillStyle = "#94a3b8";
             ctx.font = "700 10px system-ui, sans-serif";
-            ctx.fillText(
-              `Còn ${pv.tilesRemaining} mảnh • ${pv.menhirTilesRemaining} Menhir`,
-              ctrlX,
-              dockY + 42,
-              ctrlW
-            );
+            ctx.fillText("Không còn quân đặt", ctrlX, curY + 8, ctrlW);
+            curY += 18;
+          } else {
+            const cellW = Math.floor((ctrlW - btnGap * (cols - 1)) / cols);
+            for (let i = 0; i < opts.length; i++) {
+              const opt = opts[i];
+              const r = Math.floor(i / cols);
+              const c = i % cols;
+              const bx = ctrlX + c * (cellW + btnGap);
+              const by = curY + r * (btnH + btnGap);
+              const tileHitId = `piece:${opt.featureId}:${opt.pieceType}`;
+              const dockHitId = `dock_piece:${opt.featureId}:${opt.pieceType}`;
+              const isFocused =
+                hoveredIdRef.current === tileHitId ||
+                hoveredIdRef.current === dockHitId;
+              const accent =
+                opt.pieceType === "hut"
+                  ? "#38bdf8"
+                  : opt.featureKind === "meadow"
+                    ? "#4ade80"
+                    : opt.featureKind === "river"
+                      ? "#22d3ee"
+                      : "#fde047";
+
+              drawRoundedRect(ctx, bx, by, cellW, btnH, 8);
+              ctx.fillStyle = isFocused
+                ? "rgba(250, 204, 21, 0.22)"
+                : "rgba(30, 41, 59, 0.92)";
+              ctx.fill();
+              ctx.lineWidth = isFocused ? 1.8 : 1.1;
+              ctx.strokeStyle = isFocused ? "#fde047" : accent;
+              ctx.stroke();
+
+              drawHgPiece2D(
+                ctx,
+                bx + 14,
+                by + btnH / 2,
+                isShortLandscape ? 12 : 14,
+                myColor,
+                opt.pieceType,
+                opt.featureKind,
+                { noShadow: true }
+              );
+
+              ctx.textAlign = "left";
+              ctx.textBaseline = "middle";
+              ctx.fillStyle = isFocused ? "#fef08a" : "#f8fafc";
+              ctx.font = `800 ${isShortLandscape ? 9.5 : 10.5}px system-ui, sans-serif`;
+              ctx.fillText(
+                optLabels[i],
+                bx + 26,
+                by + btnH / 2 + 0.5,
+                cellW - 30
+              );
+
+              regions.push({
+                id: dockHitId,
+                shape: "rect",
+                x: bx,
+                y: by,
+                width: cellW,
+                height: btnH,
+                data: { featureId: opt.featureId, pieceType: opt.pieceType },
+              });
+            }
+            curY += rowsCount * btnH + (rowsCount - 1) * btnGap + 6;
           }
+
+          const skipY = dockY + dockH - skipH - padIn;
+          const hovSkip = hoveredIdRef.current === "btn_skip_piece";
+          drawRoundedRect(ctx, ctrlX, skipY, ctrlW, skipH, 8);
+          ctx.fillStyle = hovSkip ? "#64748b" : "#475569";
+          ctx.fill();
+          if (hovSkip) {
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+          }
+          ctx.fillStyle = "#ffffff";
+          ctx.font = `900 ${isShortLandscape ? 10 : 11}px system-ui, sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(
+            "Bỏ qua / Xong lượt →",
+            ctrlX + ctrlW / 2,
+            skipY + skipH / 2 + 0.5,
+            ctrlW - 8
+          );
+          regions.push({
+            id: "btn_skip_piece",
+            shape: "rect",
+            x: ctrlX,
+            y: skipY,
+            width: ctrlW,
+            height: skipH,
+          });
           ctx.restore();
+        } else {
+          anchors.actionPanel = anchors.drawPile;
         }
       } else {
         // End-Game HUD & Summary Overlay
