@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     if (!actor || (displayName && displayName !== actor.displayName)) {
       actor = await createOrUpdateGuestActor({
         actorId: actor?.id ?? null,
-        displayName: displayName || actor?.displayName || "Lữ Khách",
+        displayName: displayName || actor?.displayName || "",
       });
       await setActorCookie(actor.id);
     }

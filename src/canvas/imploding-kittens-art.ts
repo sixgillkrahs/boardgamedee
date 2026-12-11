@@ -27,6 +27,38 @@ export const IK_LOBBY_BG_URL = "/sprites/ik-lobby-bg.webp";
 let cachedIkLobbyBgImg: HTMLImageElement | null = null;
 let ikLobbyBgLoaded = false;
 
+export const IK_PLAYER_CATS_ATLAS_URL = "/sprites/ik-player-cats.webp";
+const IK_PLAYER_CATS_COLS = 4;
+const IK_PLAYER_CATS_TILE = 256;
+const IK_PLAYER_CATS_COUNT = 8;
+let cachedIkPlayerCatsImg: HTMLImageElement | null = null;
+let ikPlayerCatsLoaded = false;
+
+export function getIkPlayerCatsAtlasImage(): HTMLImageElement | null {
+  if (typeof window === "undefined") return null;
+  if (
+    ikPlayerCatsLoaded &&
+    cachedIkPlayerCatsImg &&
+    cachedIkPlayerCatsImg.naturalWidth > 0
+  ) {
+    return cachedIkPlayerCatsImg;
+  }
+  if (!cachedIkPlayerCatsImg) {
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => {
+      ikPlayerCatsLoaded = true;
+    };
+    img.src = IK_PLAYER_CATS_ATLAS_URL;
+    cachedIkPlayerCatsImg = img;
+  }
+  return null;
+}
+
+export function preloadIkPlayerCatsAtlas(): void {
+  getIkPlayerCatsAtlasImage();
+}
+
 export function getIkLobbyBgImage(): HTMLImageElement | null {
   if (typeof window === "undefined") return null;
   if (ikLobbyBgLoaded && cachedIkLobbyBgImg) return cachedIkLobbyBgImg;
@@ -1492,3 +1524,722 @@ export function drawIkCard2D(
 
   ctx.restore();
 }
+
+export interface IkCatPlayerDrawOptions {
+  seatNo: number;
+  avatarSeed?: string;
+  handCount: number;
+  markedColors?: string[];
+  alive: boolean;
+  eliminatedBy?: "exploding" | "imploding" | "barking" | "devilcat" | null;
+  isActing: boolean;
+  isNext: boolean;
+  isTarget: boolean;
+  isBlind: boolean;
+  hasGodcat?: boolean;
+  hasTower?: boolean;
+  barkingFaceUp?: boolean;
+  now: number;
+}
+
+interface IkCatPalette {
+  fur: string;
+  furShade: string;
+  belly: string;
+  earInner: string;
+  stripe: string;
+  pattern: "tabby" | "tuxedo" | "calico" | "siamese" | "solid" | "cow";
+}
+
+const IK_CAT_PALETTES: readonly IkCatPalette[] = [
+  {
+    // Orange Tabby
+    fur: "#f59e0b",
+    furShade: "#d97706",
+    belly: "#fef3c7",
+    earInner: "#fda4af",
+    stripe: "#b45309",
+    pattern: "tabby",
+  },
+  {
+    // Tuxedo Black
+    fur: "#334155",
+    furShade: "#1e293b",
+    belly: "#f8fafc",
+    earInner: "#f9a8d4",
+    stripe: "#0f172a",
+    pattern: "tuxedo",
+  },
+  {
+    // Calico Cream
+    fur: "#fef3c7",
+    furShade: "#fde68a",
+    belly: "#ffffff",
+    earInner: "#fda4af",
+    stripe: "#ea580c",
+    pattern: "calico",
+  },
+  {
+    // Russian Blue
+    fur: "#64748b",
+    furShade: "#475569",
+    belly: "#cbd5e1",
+    earInner: "#f472b6",
+    stripe: "#334155",
+    pattern: "solid",
+  },
+  {
+    // Siamese Seal Point
+    fur: "#f5e6c8",
+    furShade: "#e7d3ad",
+    belly: "#fffbeb",
+    earInner: "#fda4af",
+    stripe: "#573b26",
+    pattern: "siamese",
+  },
+  {
+    // Peach Cream
+    fur: "#fb7185",
+    furShade: "#e11d48",
+    belly: "#ffe4e6",
+    earInner: "#fecdd3",
+    stripe: "#be123c",
+    pattern: "tabby",
+  },
+  {
+    // Cow Cat
+    fur: "#f1f5f9",
+    furShade: "#cbd5e1",
+    belly: "#ffffff",
+    earInner: "#fda4af",
+    stripe: "#1e293b",
+    pattern: "cow",
+  },
+  {
+    // Cocoa Tabby
+    fur: "#a16207",
+    furShade: "#854d0e",
+    belly: "#fef08a",
+    earInner: "#fda4af",
+    stripe: "#713f12",
+    pattern: "tabby",
+  },
+];
+
+function getCatSpriteHash(seatNo: number, avatarSeed?: string): number {
+  let hash = Math.abs(seatNo) * 31;
+  if (avatarSeed) {
+    for (let i = 0; i < avatarSeed.length; i++) {
+      hash = (hash * 33 + avatarSeed.charCodeAt(i)) >>> 0;
+    }
+  }
+  return hash;
+}
+
+function getCatPalette(seatNo: number, avatarSeed?: string): IkCatPalette {
+  return IK_CAT_PALETTES[
+    getCatSpriteHash(seatNo, avatarSeed) % IK_CAT_PALETTES.length
+  ];
+}
+
+function drawIkCatStatusOverlays2D(
+  ctx: CanvasRenderingContext2D,
+  opts: IkCatPlayerDrawOptions
+) {
+  const { now, alive, isTarget, isBlind } = opts;
+
+  if (isBlind && alive) {
+    drawRoundedRect(ctx, -11, -11.5, 22, 6, 2.5);
+    ctx.fillStyle = "#fef3c7";
+    ctx.fill();
+    ctx.strokeStyle = "#090d16";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = "#090d16";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "900 5.5px sans-serif";
+    ctx.fillText("?", 0, -8.3);
+  }
+
+  if (alive && isTarget) {
+    const dropBob = Math.sin(now / 180) * 1.2;
+    ctx.fillStyle = "#38bdf8";
+    ctx.strokeStyle = "#090d16";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(13.5, -13 + dropBob);
+    ctx.quadraticCurveTo(16.5, -8 + dropBob, 13.5, -6.5 + dropBob);
+    ctx.quadraticCurveTo(10.5, -8 + dropBob, 13.5, -13 + dropBob);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  if (opts.hasGodcat && alive) {
+    ctx.strokeStyle = "#fde047";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, -21.5, 8.8, 2.4, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (opts.hasTower && alive) {
+    ctx.fillStyle = "#facc15";
+    ctx.strokeStyle = "#090d16";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-5, -17.5);
+    ctx.lineTo(-6, -23.5);
+    ctx.lineTo(-2, -20);
+    ctx.lineTo(0, -24.5);
+    ctx.lineTo(2, -20);
+    ctx.lineTo(6, -23.5);
+    ctx.lineTo(5, -17.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  if (opts.barkingFaceUp && alive) {
+    ctx.fillStyle = "#f97316";
+    ctx.strokeStyle = "#090d16";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(-16, -13.5, 4.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "900 6px sans-serif";
+    ctx.fillText("!", -16, -13.3);
+  }
+
+  if (!alive) {
+    if (opts.eliminatedBy === "devilcat") {
+      ctx.fillStyle = "#ef4444";
+      ctx.strokeStyle = "#090d16";
+      ctx.lineWidth = 1.2;
+      for (const sx of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(sx * 4, -15.5);
+        ctx.lineTo(sx * 7.5, -22);
+        ctx.lineTo(sx * 1.5, -16.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    } else if (opts.eliminatedBy === "exploding") {
+      ctx.fillStyle = "rgba(148, 163, 184, 0.78)";
+      ctx.beginPath();
+      ctx.arc(-4, -19, 3.2, 0, Math.PI * 2);
+      ctx.arc(2, -21, 4, 0, Math.PI * 2);
+      ctx.arc(6, -18, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Crisp crimson X badge across dead sprite
+    ctx.strokeStyle = "#ef4444";
+    ctx.lineWidth = 2.8;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-7, -7);
+    ctx.lineTo(7, 7);
+    ctx.moveTo(7, -7);
+    ctx.lineTo(-7, 7);
+    ctx.stroke();
+  }
+
+  if (alive && opts.markedColors && opts.markedColors.length > 0) {
+    const shown = opts.markedColors.slice(0, 4);
+    const totalW = shown.length * 6;
+    shown.forEach((hex, idx) => {
+      const mx = -totalW * 0.5 + idx * 6 + 3;
+      ctx.fillStyle = hex;
+      ctx.strokeStyle = "#090d16";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(mx, 14, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    });
+  }
+}
+
+/**
+ * Draws an expressive Oatmeal / Exploding Kittens-style sitting cat playing cards.
+ * Uses the sharp 2D illustrated WebP sprite atlas when decoded, falling back to procedural vector art.
+ */
+export function drawIkCatPlayer2D(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  scale: number,
+  opts: IkCatPlayerDrawOptions
+) {
+  const { now, alive, isActing, isNext, isTarget } = opts;
+  const spriteAtlas = getIkPlayerCatsAtlasImage();
+
+  if (spriteAtlas) {
+    const spriteIdx =
+      getCatSpriteHash(opts.seatNo, opts.avatarSeed) % IK_PLAYER_CATS_COUNT;
+    const col = spriteIdx % IK_PLAYER_CATS_COLS;
+    const row = Math.floor(spriteIdx / IK_PLAYER_CATS_COLS);
+
+    const bobY = !alive
+      ? 0
+      : isActing
+        ? Math.sin(now / 190 + opts.seatNo) * 1.6
+        : isNext
+          ? Math.sin(now / 320 + opts.seatNo) * 0.8
+          : Math.sin(now / 740 + opts.seatNo * 1.3) * 0.35;
+    const shiverX =
+      alive && isTarget ? Math.sin(now / 45 + opts.seatNo) * 0.85 : 0;
+    const tilt = !alive
+      ? 0
+      : isActing
+        ? Math.sin(now / 250 + opts.seatNo) * 0.045
+        : 0;
+    const breath = !alive
+      ? 1
+      : isActing
+        ? 1 + Math.sin(now / 210 + opts.seatNo) * 0.032
+        : 1;
+
+    ctx.save();
+    ctx.translate(cx + shiverX, cy + bobY);
+    ctx.scale(scale * breath, scale * (2 - breath));
+    ctx.rotate(tilt);
+
+    if (!alive) {
+      ctx.globalAlpha = 0.5;
+    }
+
+    const prevSmooth = ctx.imageSmoothingEnabled;
+    const prevQuality = ctx.imageSmoothingQuality;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+
+    const spriteSize = 46;
+    ctx.drawImage(
+      spriteAtlas,
+      col * IK_PLAYER_CATS_TILE,
+      row * IK_PLAYER_CATS_TILE,
+      IK_PLAYER_CATS_TILE,
+      IK_PLAYER_CATS_TILE,
+      -spriteSize * 0.5,
+      -spriteSize * 0.5 + 1,
+      spriteSize,
+      spriteSize
+    );
+
+    ctx.imageSmoothingEnabled = prevSmooth;
+    ctx.imageSmoothingQuality = prevQuality;
+
+    if (!alive) {
+      ctx.globalAlpha = 0.9;
+    }
+    drawIkCatStatusOverlays2D(ctx, opts);
+    ctx.restore();
+    return;
+  }
+
+  const pal = getCatPalette(opts.seatNo, opts.avatarSeed);
+  const { isBlind } = opts;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+
+  if (!alive) {
+    ctx.globalAlpha = 0.65;
+  }
+
+  const headBob = !alive
+    ? 0
+    : isActing
+      ? Math.sin(now / 220 + opts.seatNo) * 1.4
+      : isNext
+        ? Math.sin(now / 360 + opts.seatNo) * 0.7
+        : Math.sin(now / 700 + opts.seatNo * 1.3) * 0.35;
+
+  const tailWag = !alive
+    ? -0.25
+    : isActing
+      ? Math.sin(now / 150 + opts.seatNo) * 0.42
+      : isNext
+        ? Math.sin(now / 240 + opts.seatNo) * 0.25
+        : Math.sin(now / 620 + opts.seatNo) * 0.12;
+
+  // 1. Swishing Tail on the right side
+  ctx.save();
+  ctx.translate(10, 9);
+  ctx.rotate(tailWag);
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "#090d16";
+  ctx.lineWidth = 6.5;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(10, -1, 12, -13, 8, -18);
+  ctx.stroke();
+  ctx.strokeStyle = pal.pattern === "siamese" ? pal.stripe : pal.furShade;
+  ctx.lineWidth = 3.6;
+  ctx.stroke();
+  ctx.restore();
+
+  // 2. Seated Cat Torso
+  ctx.fillStyle = pal.fur;
+  ctx.strokeStyle = "#090d16";
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.ellipse(0, 6.5, 13.5, 11.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Soft Chest / Belly Patch
+  ctx.fillStyle = pal.belly;
+  ctx.beginPath();
+  ctx.ellipse(0, 7.5, 8.2, 8.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 3. Cat Head + Pointy Ears
+  ctx.save();
+  ctx.translate(0, -6.5 + headBob);
+
+  const earTilt = isTarget ? 0.16 : isActing || isNext ? -0.04 : 0;
+
+  // Left Ear
+  ctx.save();
+  ctx.rotate(-earTilt);
+  ctx.fillStyle = pal.pattern === "siamese" || pal.pattern === "cow" ? pal.stripe : pal.fur;
+  ctx.strokeStyle = "#090d16";
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(-11, -3);
+  ctx.lineTo(-14, -15.5);
+  ctx.lineTo(-3.5, -10.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = pal.earInner;
+  ctx.beginPath();
+  ctx.moveTo(-10, -5);
+  ctx.lineTo(-12.2, -12.6);
+  ctx.lineTo(-5.5, -9.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Right Ear
+  ctx.save();
+  ctx.rotate(earTilt);
+  ctx.fillStyle =
+    pal.pattern === "siamese" || pal.pattern === "calico" ? pal.stripe : pal.fur;
+  ctx.strokeStyle = "#090d16";
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(11, -3);
+  ctx.lineTo(14, -15.5);
+  ctx.lineTo(3.5, -10.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = pal.earInner;
+  ctx.beginPath();
+  ctx.moveTo(10, -5);
+  ctx.lineTo(12.2, -12.6);
+  ctx.lineTo(5.5, -9.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  // Main Head Circle/Oval
+  ctx.fillStyle = pal.fur;
+  ctx.strokeStyle = "#090d16";
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 13.5, 11.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Pattern Markings on Head
+  if (pal.pattern === "tabby") {
+    ctx.strokeStyle = pal.stripe;
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(-3.5, -9);
+    ctx.lineTo(-2.5, -5.5);
+    ctx.moveTo(0, -9.5);
+    ctx.lineTo(0, -5.2);
+    ctx.moveTo(3.5, -9);
+    ctx.lineTo(2.5, -5.5);
+    ctx.stroke();
+  } else if (pal.pattern === "tuxedo") {
+    ctx.fillStyle = pal.belly;
+    ctx.beginPath();
+    ctx.ellipse(0, 4.5, 8.5, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (pal.pattern === "calico") {
+    ctx.fillStyle = pal.stripe;
+    ctx.beginPath();
+    ctx.arc(-7.5, -4, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#334155";
+    ctx.beginPath();
+    ctx.arc(8, -3, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (pal.pattern === "siamese") {
+    ctx.fillStyle = pal.stripe;
+    ctx.beginPath();
+    ctx.ellipse(0, 1.5, 8.8, 6.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (pal.pattern === "cow") {
+    ctx.fillStyle = pal.stripe;
+    ctx.beginPath();
+    ctx.arc(7, -4.5, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Facial Expressions
+  const isBlinking = alive && !isTarget && (now + opts.seatNo * 1370) % 3800 < 120;
+
+  if (!alive) {
+    // Dizzy X eyes
+    ctx.strokeStyle = "#090d16";
+    ctx.lineWidth = 2;
+    ctx.lineCap = "round";
+    for (const ex of [-5, 5]) {
+      ctx.beginPath();
+      ctx.moveTo(ex - 2.4, -3.4);
+      ctx.lineTo(ex + 2.4, 1.2);
+      ctx.moveTo(ex + 2.4, -3.4);
+      ctx.lineTo(ex - 2.4, 1.2);
+      ctx.stroke();
+    }
+    // Wavy dizzy mouth
+    ctx.beginPath();
+    ctx.moveTo(-3.5, 5);
+    ctx.quadraticCurveTo(0, 3.2, 3.5, 5);
+    ctx.stroke();
+  } else if (isBlind) {
+    // Blindfold / Paper-bag band across eyes
+    drawRoundedRect(ctx, -11.5, -4.8, 23, 6.5, 2.5);
+    ctx.fillStyle = "#fef3c7";
+    ctx.fill();
+    ctx.strokeStyle = "#090d16";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.fillStyle = "#090d16";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "900 5.5px sans-serif";
+    ctx.fillText("?", 0, -1.4);
+  } else if (isBlinking) {
+    ctx.strokeStyle = "#090d16";
+    ctx.lineWidth = 2;
+    ctx.lineCap = "round";
+    for (const ex of [-5, 5]) {
+      ctx.beginPath();
+      ctx.moveTo(ex - 2.5, -1);
+      ctx.quadraticCurveTo(ex, -2.8, ex + 2.5, -1);
+      ctx.stroke();
+    }
+  } else {
+    // Crisp Oatmeal Cartoon White Sclera + Black Pupils
+    const eyeR = isTarget || isNext ? 3.9 : 3.4;
+    for (const ex of [-5, 5]) {
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "#090d16";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(ex, -1.2, eyeR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#090d16";
+      ctx.beginPath();
+      ctx.arc(ex + (isActing ? 0.5 : 0), -1.1, isTarget ? 1.3 : 1.75, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Catchlight sparkle
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(ex - 0.7, -2.0, 0.75, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Cute Nose & ":3" Whisker Mouth
+  ctx.fillStyle = pal.pattern === "tuxedo" ? "#f472b6" : "#fb7185";
+  ctx.beginPath();
+  ctx.moveTo(-2, 2.2);
+  ctx.lineTo(2, 2.2);
+  ctx.lineTo(0, 4.2);
+  ctx.closePath();
+  ctx.fill();
+
+  if (alive) {
+    ctx.strokeStyle = "#090d16";
+    ctx.lineWidth = 1.4;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(-1.8, 4.7, 1.8, 0, Math.PI * 0.9);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(1.8, 4.7, 1.8, Math.PI * 0.1, Math.PI);
+    ctx.stroke();
+  }
+
+  // Tiny Whiskers
+  ctx.strokeStyle = "rgba(15, 23, 42, 0.55)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(-10.5, 1.5);
+  ctx.lineTo(-16, 0.2);
+  ctx.moveTo(-10.5, 3.8);
+  ctx.lineTo(-15.5, 4.6);
+  ctx.moveTo(10.5, 1.5);
+  ctx.lineTo(16, 0.2);
+  ctx.moveTo(10.5, 3.8);
+  ctx.lineTo(15.5, 4.6);
+  ctx.stroke();
+
+  // Sweat drop if Targeted
+  if (alive && isTarget) {
+    const dropBob = Math.sin(now / 180) * 1.2;
+    ctx.fillStyle = "#38bdf8";
+    ctx.strokeStyle = "#090d16";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(13, -7 + dropBob);
+    ctx.quadraticCurveTo(16.2, -2 + dropBob, 13, -0.5 + dropBob);
+    ctx.quadraticCurveTo(9.8, -2 + dropBob, 13, -7 + dropBob);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Status Accessories (Godcat halo / Tower crown / Devil horns / Bark bubble)
+  if (opts.hasGodcat && alive) {
+    ctx.strokeStyle = "#fde047";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, -17.5, 8.5, 2.4, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (opts.hasTower && alive) {
+    ctx.fillStyle = "#facc15";
+    ctx.strokeStyle = "#090d16";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-5, -10.5);
+    ctx.lineTo(-6, -16.5);
+    ctx.lineTo(-2, -13);
+    ctx.lineTo(0, -17.5);
+    ctx.lineTo(2, -13);
+    ctx.lineTo(6, -16.5);
+    ctx.lineTo(5, -10.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  if (!alive && opts.eliminatedBy === "devilcat") {
+    ctx.fillStyle = "#ef4444";
+    ctx.strokeStyle = "#090d16";
+    ctx.lineWidth = 1.2;
+    for (const sx of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(sx * 4, -10.5);
+      ctx.lineTo(sx * 7.5, -17);
+      ctx.lineTo(sx * 1.5, -11.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (!alive && opts.eliminatedBy === "exploding") {
+    // Little smoke puff
+    ctx.fillStyle = "rgba(148, 163, 184, 0.7)";
+    ctx.beginPath();
+    ctx.arc(-4, -16, 3.2, 0, Math.PI * 2);
+    ctx.arc(2, -18, 4, 0, Math.PI * 2);
+    ctx.arc(6, -15, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  if (opts.barkingFaceUp && alive) {
+    ctx.fillStyle = "#f97316";
+    ctx.strokeStyle = "#090d16";
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.arc(-15.5, -11.5, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "900 6px sans-serif";
+    ctx.fillText("!", -15.5, -11.3);
+  }
+
+  ctx.restore(); // end head
+
+  // 4. Subtle Card-Table Rim right beneath the cat
+  ctx.strokeStyle = "rgba(250, 204, 21, 0.25)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 28, 22, Math.PI * 1.22, Math.PI * 1.78);
+  ctx.stroke();
+
+  // 5. Fanned Mini Playing Cards Held by the Sitting Cat
+  const fanCount = alive ? Math.min(5, Math.max(0, opts.handCount)) : 0;
+  if (fanCount > 0) {
+    const cardW = 8.4;
+    const cardH = 12.2;
+    const spread = fanCount === 1 ? 0 : Math.min(0.68, (fanCount - 1) * 0.2);
+    for (let i = 0; i < fanCount; i++) {
+      const frac = fanCount === 1 ? 0 : i / (fanCount - 1) - 0.5;
+      const wiggle = isActing ? Math.sin(now / 210 + i * 0.7) * 0.06 : 0;
+      const angle = frac * spread + wiggle;
+      const px = frac * (fanCount * 4.2);
+      const py = 12.5 + Math.abs(frac) * 2.4;
+      const markedColor = opts.markedColors?.[i];
+
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(angle);
+
+      drawRoundedRect(ctx, -cardW * 0.5, -cardH * 0.5, cardW, cardH, 1.8);
+      ctx.fillStyle = markedColor ?? "#dc2626";
+      ctx.fill();
+      ctx.strokeStyle = "#090d16";
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+
+      // Inner card back trim
+      drawRoundedRect(
+        ctx,
+        -cardW * 0.5 + 1.5,
+        -cardH * 0.5 + 1.5,
+        cardW - 3,
+        cardH - 3,
+        1
+      );
+      ctx.strokeStyle = markedColor ? "#fef08a" : "rgba(254, 240, 138, 0.75)";
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
+  // 6. Two Cute Paws Gripping the Cards (or Resting on Table Rim)
+  for (const side of [-1, 1]) {
+    ctx.fillStyle = pal.pattern === "tuxedo" ? pal.belly : pal.fur;
+    ctx.strokeStyle = "#090d16";
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.ellipse(side * 8.5, 13.8, 3.8, 2.7, side * -0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+

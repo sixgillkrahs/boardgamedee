@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   getIkCardSpriteBgStyle,
   preloadIkCardAtlases,
+  preloadIkPlayerCatsAtlas,
 } from "@/canvas/imploding-kittens-art";
 import {
   ImplodingKittensCanvas,
@@ -368,9 +369,10 @@ export function ImplodingKittensRoom({
     });
   };
 
-  // Preload Core + enabled expansion pack atlases immediately while waiting in Lobby
+  // Preload Core + enabled expansion pack atlases + player cat sprites immediately while waiting in Lobby
   useEffect(() => {
     preloadIkCardAtlases(expansionsConfig);
+    preloadIkPlayerCatsAtlas();
   }, [
     expansionsConfig.imploding,
     expansionsConfig.streaking,
@@ -408,11 +410,11 @@ export function ImplodingKittensRoom({
           <button
             type="button"
             onClick={() => setTourOpen(true)}
-            className="absolute left-2 top-[calc(var(--ik-opp-bottom,90px)+6px)] z-20 inline-flex items-center gap-1 rounded-full border border-amber-400/70 bg-slate-950/88 hover:bg-amber-500/20 px-2.5 py-1 text-[10.5px] sm:text-xs font-extrabold text-amber-200 shadow-lg backdrop-blur-sm transition cursor-pointer"
+            className="absolute left-2 top-[calc(var(--ik-opp-bottom,90px)+4px)] z-20 inline-flex items-center gap-1 rounded-full border border-amber-400/70 bg-slate-950/88 hover:bg-amber-500/20 px-2.5 py-1 [@media(max-height:480px)]:px-1.5 [@media(max-height:480px)]:py-0.5 text-[10.5px] sm:text-xs font-extrabold text-amber-200 shadow-lg backdrop-blur-sm transition cursor-pointer"
             title="Mở Tour Hướng Dẫn Chơi Mèo Nổ"
           >
             <span>🎓</span>
-            <span>Hướng dẫn</span>
+            <span className="[@media(max-height:480px)]:hidden">Hướng dẫn</span>
           </button>
         )}
 

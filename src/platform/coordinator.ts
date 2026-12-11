@@ -15,6 +15,10 @@ import type {
   SeatDescriptor,
 } from "@/cartridges/types";
 import { publishRoomUpdate } from "@/platform/event-bus";
+import {
+  generateRandomGuestName,
+  isDefaultGuestName,
+} from "@/platform/guest-names";
 
 const ROOM_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const LOBBY_IDLE_TTL_MS = 2 * 60 * 60 * 1000; // 2 giờ không hoạt động ở sảnh chờ
@@ -130,7 +134,8 @@ export async function createOrUpdateGuestActor(input: {
   actorId?: string | null;
   displayName: string;
 }) {
-  const cleanName = input.displayName.trim().slice(0, 28) || "Khách Chơi";
+  const cleanName =
+    input.displayName.trim().slice(0, 28) || generateRandomGuestName();
 
   if (input.actorId) {
     const existing = await getActorById(input.actorId);
@@ -165,8 +170,6 @@ export async function createOrUpdateGuestActor(input: {
   return created;
 }
 
-const DEFAULT_GUEST_NAMES = new Set(["Lữ Khách", "Khách Chơi", "Người Chơi"]);
-
 export async function upgradeOrSignInGoogleActor(input: {
   currentActorId?: string | null;
   googleSub: string;
@@ -188,7 +191,7 @@ export async function upgradeOrSignInGoogleActor(input: {
 
   if (existingGoogle[0]) {
     const target = existingGoogle[0];
-    const nextName = DEFAULT_GUEST_NAMES.has(target.displayName)
+    const nextName = isDefaultGuestName(target.displayName)
       ? googleName
       : target.displayName;
 
@@ -246,7 +249,7 @@ export async function upgradeOrSignInGoogleActor(input: {
     const current = await getActorById(input.currentActorId);
     if (current && current.isGuest) {
       // Preserve custom guest nickname if user already customized it; otherwise adopt Google name
-      const nextName = DEFAULT_GUEST_NAMES.has(current.displayName)
+      const nextName = isDefaultGuestName(current.displayName)
         ? googleName
         : current.displayName;
 

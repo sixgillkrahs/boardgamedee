@@ -80,7 +80,9 @@ export async function POST(
       } else {
         let actor = cookieActorId ? await getActorById(cookieActorId) : null;
         if (!actor) {
-          actor = await ensureCurrentActor(body.displayName || "Lữ Khách");
+          actor = await ensureCurrentActor(
+  typeof body.displayName === "string" ? body.displayName : undefined
+);
         }
         actorId = actor.id;
         displayName = actor.displayName;
@@ -147,7 +149,9 @@ export async function POST(
       }
 
       if (!actor) {
-        actor = await ensureCurrentActor(body.displayName || "Lữ Khách");
+        actor = await ensureCurrentActor(
+  typeof body.displayName === "string" ? body.displayName : undefined
+);
       }
 
       const snapshot = await submitMatchCommandAndGetSnapshot({
@@ -159,7 +163,9 @@ export async function POST(
       return NextResponse.json({ snapshot, actor });
     }
 
-    const actor = await ensureCurrentActor(body.displayName || "Lữ Khách");
+    const actor = await ensureCurrentActor(
+  typeof body.displayName === "string" ? body.displayName : undefined
+);
 
     switch (body.type) {
       case "JOIN": {

@@ -24,6 +24,7 @@ import { kingOfTokyoCartridge } from "@/cartridges/king-of-tokyo";
 import { citadelsDuelCartridge } from "@/cartridges/citadels-duel";
 import { catanCartridge } from "@/cartridges/catan";
 import { zucZacCartridge } from "@/cartridges/zuc-zac";
+import { phucDungCartridge } from "@/cartridges/phuc-dung";
 
 export type CatalogCategory =
   | "duel"
@@ -75,6 +76,7 @@ const CARTRIDGES = new Map<string, GameCartridge<any, any, any, any>>([
   [citadelsDuelCartridge.cartridgeId, citadelsDuelCartridge],
   [catanCartridge.cartridgeId, catanCartridge],
   [zucZacCartridge.cartridgeId, zucZacCartridge],
+  [phucDungCartridge.cartridgeId, phucDungCartridge],
 ]);
 
 export function getCartridge(
@@ -441,6 +443,20 @@ export function listCartridges(): CatalogEntry[] {
       badgeVi: "Mới • 95 Mảnh • 2nd Edition",
       accentColor: "#16a34a",
       coverImage: "/covers/carcassonne-hg-cover.webp?v=3",
+    },
+    {
+      cartridgeId: phucDungCartridge.cartridgeId,
+      title: phucDungCartridge.title,
+      genreVi: "Chiến thuật Euro Việt Nam • Điện Kiến Trung & Xưởng Gốm",
+      categories: ["strategy", "card"],
+      subtitle: phucDungCartridge.subtitle,
+      description: phucDungCartridge.description,
+      minSeats: phucDungCartridge.minSeats,
+      maxSeats: phucDungCartridge.maxSeats,
+      available: true,
+      badgeVi: "Mới • Việt Hóa 100% • 2–4P",
+      accentColor: "#b45309",
+      coverImage: "/covers/phuc-dung-cover.webp?v=2",
     },
   ];
   return entries.filter((entry) => !entry.hidden);

@@ -342,7 +342,7 @@ export default function HomePage() {
           body: JSON.stringify({
             action: "create",
             cartridgeId,
-            displayName: displayName.trim() || actor?.displayName || "Lữ Khách",
+            displayName: displayName.trim() || actor?.displayName || "",
           }),
         }),
         beatMs > 0
@@ -373,7 +373,7 @@ export default function HomePage() {
         body: JSON.stringify({
           action: "join",
           code: roomCode.trim().toUpperCase(),
-          displayName: displayName.trim() || actor?.displayName || "Lữ Khách",
+          displayName: displayName.trim() || actor?.displayName || "",
         }),
       });
       const data = await res.json();

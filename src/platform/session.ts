@@ -67,12 +67,12 @@ export async function getCurrentActor() {
   return getActorById(actorId);
 }
 
-export async function ensureCurrentActor(fallbackName = "Lữ Khách") {
+export async function ensureCurrentActor(fallbackName?: string) {
   const existing = await getCurrentActor();
   if (existing) return existing;
 
   const created = await createOrUpdateGuestActor({
-    displayName: fallbackName,
+    displayName: fallbackName ?? "",
   });
   await setActorCookie(created.id);
   return created;

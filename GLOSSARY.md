@@ -192,4 +192,59 @@ _Avoid_: Turn order, night script, call list
 A single `Werewolf` Seat on the table (when the second `Werewolf` card is among the **Center Cards**) who is permitted to peek at one Center Card during the Werewolf night phase.
 _Avoid_: Solo wolf, alpha wolf
 
+### Phục Dựng Cartridge
+
+**Xưởng Gốm (Ceramic Workshop)**:
+One of the five interconnected rondel boards (one Main Workshop `A` with 12 spaces and four rotatable Auxiliary Workshops `B`, `C`, `D`, `E` with 8 spaces each) whose adjoining edges form six worker-placement gates.
+_Avoid_: Lò gốm, bảng tròn, ô xoay, workshop tile
+
+**Token Sản Xuất (Production Token)**:
+The wooden block placed on each **Xưởng Gốm** that a player advances step-by-step clockwise to trigger ceramic types, **Đột Phá**, **Thẻ Quản Lý**, or **Khu Vực Phát Triển** actions.
+_Avoid_: Quân chạy, con trỏ, maker token, đĩa sản xuất
+
+**Hợp Tác Thi Công (Collaborated Construct)**:
+The secondary waiting area behind a **Xưởng Gốm** gate where displaced workers stand, granting their owners a choice between advancing a Production Token once or gaining 1 Reputation whenever another worker enters that gate.
+_Avoid_: Ô phụ, khu chờ, hỗ trợ xây dựng, queue
+
+**Nghệ Nhân (Artisan)**:
+A shared yellow master craftsman token earned via majority influence dots at a **Xưởng Gốm** during `ArtisanPhase`, granting 3 AP at end-game and usable as a worker (except for **Hợp Tác Thi Công**) while requiring 1 Reputation salary per round.
+_Avoid_: Thợ vàng, nhân công đặc biệt, master worker
+
+**Đột Phá (Breakthrough)**:
+An action icon (black square with yellow border and up-arrow) that starts or advances any **Thẻ Công Trình** by one slot regardless of ceramic color, including **Gốm Cổ** slots.
+_Avoid_: Wildcard, xây tắt, bỏ qua màu, gốm vạn năng
+
+**Gốm Cổ (Ancient Ceramic)**:
+The dark-grey diamond ceramic requirement found on ten slots across the **Thẻ Công Trình** deck that has no matching workshop space and can only be fulfilled via **Đột Phá**.
+_Avoid_: Gốm đen, gốm xám, ô kim cương, ô đặc biệt
+
+**Thẻ Công Trình (Construction Tile)**:
+One of the 24 restoration blueprints (`PD-01` through `PD-24`) depicting Điện Kiến Trung motifs with 3–6 sequential ceramic slots, slot bonuses, and a final red completion slot awarding 7–13 AP.
+_Avoid_: Thẻ xây dựng, bản vẽ, công trình card
+
+**Thẻ Quản Lý (Manager Card)**:
+A hidden hand card (30 cards across 10 roles, including 9 red endgame *Phóng viên Dự án* scoring cards) played after placing a worker to trigger either its unique role ability or the universal `+1 Di chuyển & Hành động` bonus.
+_Avoid_: Thẻ chức năng, thẻ nhân vật, action card
+
+**Ban Điều Hành (Executive Department)**:
+The 8-space circular action track on each Seat's personal board that serves as an alternative worker placement site to **Xưởng Gốm** gates.
+_Avoid_: Bảng cá nhân, phòng điều hành, khu quản lý
+
+**Khu Vực Phát Triển (Development Track)**:
+The 10-step shared vertical ladder on the Administration board where players climb left or right branches (`Mái Điện ↑`) to unlock two extra workers (rows 3 and 7) and claim 7/4/2/1 AP at the summit.
+_Avoid_: Thanh tiến độ, thang nâng cấp, track phát triển
+
+**Thanh Danh Tiếng (Reputation Track)**:
+The shared vertical track on the Administration board (`0, 0, 0, 1, 2, 3, 3, 4, 4`) spent to pay **Nghệ Nhân** salaries, retain workers across rounds, or retrieve workers from opponent-completed **Thẻ Công Trình**, and multiplied at end-game.
+_Avoid_: Thanh uy tín, điểm danh dự, reputation bar
+
+**Token Nâng Cấp (Upgrade Token)**:
+A multiplier marker earned upon completing a **Thẻ Công Trình** (or via Event 1) and assigned to one of the five Achievement columns (`A–E`) on the player board to multiply that category's end-game score.
+_Avoid_: Điểm nhân, huy hiệu thành tựu, multiplier cube
+
+**Điểm Thành Tựu (Achievement Points / AP)**:
+The victory score tallied across the six Scorepad lines—completed **Thẻ Công Trình**, **Nghệ Nhân**, First Player token, red **Thẻ Quản Lý**, **Khu Vực Phát Triển** summit, and multiplied Achievement columns (`A–E`).
+_Avoid_: VP, điểm thắng, điểm danh vọng
+
+
 

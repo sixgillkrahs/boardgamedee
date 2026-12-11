@@ -133,9 +133,19 @@ import {
   ZucZacRoom,
   ZucZacRulesContent,
 } from "@/components/rooms/zuc-zac-room";
+import {
+  PhucDungConfigContent,
+  PhucDungRoom,
+  PhucDungRulesContent,
+} from "@/components/rooms/phuc-dung-room";
 import type { GameRoomModuleProps } from "@/components/rooms/types";
 
 const RULES_MODAL_META: Record<string, { title: string; subtitle: string }> = {
+  "phuc-dung": {
+    title: "Luật Chơi Phục Dựng (Điện Kiến Trung • 2–4 Người)",
+    subtitle:
+      "5 Xưởng Gốm Rondel • 24 Thẻ Công Trình • 30 Thẻ Quản Lý • 6 Sự Kiện (2019–2024)",
+  },
   "zuc-zac": {
     title: "Luật Chơi Zuc Zac (Tiệc Tùng Xúc Xắc • 1–6 Người)",
     subtitle:
@@ -984,6 +994,8 @@ function RoomPageContent({
         <CarcassonneRoom {...roomProps} />
       ) : cartridgeId === "carcassonne-hg" ? (
         <CarcassonneHgRoom {...roomProps} />
+      ) : cartridgeId === "phuc-dung" ? (
+        <PhucDungRoom {...roomProps} />
       ) : cartridgeId === "sky-team" ? (
         <SkyTeamRoom {...roomProps} />
       ) : cartridgeId === "imploding-kittens" ? (
@@ -1177,6 +1189,13 @@ function RoomPageContent({
                   busy={busy}
                   sendRoomAction={sendRoomAction}
                 />
+              ) : cartridgeId === "phuc-dung" ? (
+                <PhucDungConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
               ) : cartridgeId === "sky-team" ? (
                 <SkyTeamConfigContent
                   snapshot={snapshot}
@@ -1310,6 +1329,8 @@ function RoomPageContent({
                 <CarcassonneRulesContent />
               ) : cartridgeId === "carcassonne-hg" ? (
                 <CarcassonneHgRulesContent />
+              ) : cartridgeId === "phuc-dung" ? (
+                <PhucDungRulesContent />
               ) : cartridgeId === "sky-team" ? (
                 <SkyTeamRulesContent />
               ) : cartridgeId === "imploding-kittens" ? (

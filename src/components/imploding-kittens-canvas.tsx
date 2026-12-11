@@ -11,9 +11,15 @@ import {
 import {
   drawIkBackground2D,
   drawIkCard2D,
+  drawIkCatPlayer2D,
   drawIkLobbyBackground2D,
   getIkCardSpriteBgStyle,
 } from "@/canvas/imploding-kittens-art";
+import {
+  computeIkTableSeatLayout,
+  computeIkTurnOrder,
+  getIkViewportMode,
+} from "@/canvas/imploding-kittens-layout";
 import {
   ImplodingKittensFxEngine,
   type IkTableAnchors,
@@ -577,7 +583,7 @@ export function ImplodingKittensCanvas({
       const parent = canvas.parentElement;
       if (!parent) return;
       const rect = parent.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const nextW = Math.max(320, Math.floor(rect.width * dpr));
       const nextH = Math.max(240, Math.floor(rect.height * dpr));
       if (canvas.width !== nextW || canvas.height !== nextH) {
@@ -602,7 +608,7 @@ export function ImplodingKittensCanvas({
       // Luôn tự đồng bộ kích thước Canvas theo khung cha mỗi frame (tránh lệch kích thước khi bật/tắt Fullscreen)
       resize();
 
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const width = canvas.width / dpr;
       const height = canvas.height / dpr;
       const fonts = getCanvasFontFamilies();
@@ -626,8 +632,9 @@ export function ImplodingKittensCanvas({
       }
 
       const newHitRegions: HitRegion[] = [];
-      const isShort = height < 520;
-      const isPortrait = height > width && width < 700;
+      const viewportMode = getIkViewportMode(width, height);
+      const isShort = viewportMode === "landscape" || height <= 500;
+      const isPortrait = viewportMode === "portrait";
       const isCompactW = width < 640;
 
       const syncCssLayoutVars = (dockFromBottomPx: number, oppBottomPx: number) => {
@@ -714,218 +721,25 @@ export function ImplodingKittensCanvas({
           estArenaCy
         );
         // --- ACTIVE MATCH TABLETOP ---
-        const mySeat =
-          pv.seats.find((s) => s.seatNo === curViewer) ?? pv.seats[0];
-        const opponents = pv.seats.filter((s) => s.seatNo !== mySeat.seatNo);
+        const turnOrder = computeIkTurnOrder(
+          pv.seats,
+          pv.activeSeatNo,
+          pv.direction,
+          curViewer ?? pv.seats[0].seatNo
+        );
+        const mySeat = turnOrder.viewerSeat;
+        const opponentsClockwise = turnOrder.opponentsClockwise;
+        const nextAliveSeatNo = turnOrder.nextAliveSeatNo;
+        const turnRankBySeatNo = turnOrder.turnRankBySeatNo;
+        const nextAliveSeat =
+          nextAliveSeatNo !== null
+            ? pv.seats.find((s) => s.seatNo === nextAliveSeatNo) ?? null
+            : null;
         const isMyTurn =
           pv.activeSeatNo === curViewer && pv.step === "TurnPlayStep";
+        const isNextMe = nextAliveSeatNo === mySeat.seatNo && mySeat.alive;
 
-        const seatPositions = new Map<number, { x: number; y: number }>();
-
-        // 1. TOP OPPONENTS GRID — Auto-wraps to 2 rows on narrow portrait phones with 4+ opponents!
-        const oppCount = Math.max(1, opponents.length);
-        const oppPadX = isShort || isPortrait ? 12 : 28;
-        const oppGap = isShort || isPortrait ? 6 : 10;
-        const singleRowW = Math.floor(
-          (width - oppPadX - oppGap * (oppCount - 1)) / oppCount
-        );
-        const useTwoOppRows =
-          !isShort &&
-          opponents.length >= 4 &&
-          (isPortrait || singleRowW < 108);
-        const oppRowGap = 5;
-        const oppTopY = isShort ? 5 : isPortrait ? 8 : 12;
-        const oppH = isShort
-          ? Math.max(42, Math.min(54, Math.round(height * 0.145)))
-          : useTwoOppRows
-            ? 50
-            : isPortrait
-              ? 64
-              : width < 820
-                ? 88
-                : 112;
-
-        const topRowCount = useTwoOppRows
-          ? Math.ceil(opponents.length / 2)
-          : opponents.length;
-
-        let maxOppBottom = oppTopY + oppH;
-
-        opponents.forEach((opp, idx) => {
-          const rowIdx = useTwoOppRows && idx >= topRowCount ? 1 : 0;
-          const colIdx = rowIdx === 0 ? idx : idx - topRowCount;
-          const colsInRow =
-            rowIdx === 0
-              ? Math.max(1, topRowCount)
-              : Math.max(1, opponents.length - topRowCount);
-          const oppW = Math.min(
-            isShort ? 210 : isPortrait ? 190 : 235,
-            Math.floor((width - oppPadX - oppGap * (colsInRow - 1)) / colsInRow)
-          );
-          const rowTotalW = oppW * colsInRow + oppGap * (colsInRow - 1);
-          const ox = Math.round(width * 0.5 - rowTotalW * 0.5 + colIdx * (oppW + oppGap));
-          const oy = oppTopY + rowIdx * (oppH + oppRowGap);
-          maxOppBottom = Math.max(maxOppBottom, oy + oppH);
-
-          const isTarget = curTargetSeatNo === opp.seatNo;
-          const isActing = pv.activeSeatNo === opp.seatNo;
-          const regId = `opp-seat-${opp.seatNo}`;
-
-          seatPositions.set(opp.seatNo, {
-            x: ox + oppW * 0.5,
-            y: oy + oppH * 0.65,
-          });
-
-          if (opp.alive) {
-            newHitRegions.push({
-              id: regId,
-              shape: "rect",
-              x: ox,
-              y: oy,
-              width: oppW,
-              height: oppH,
-              cursor: "pointer",
-              data: { type: "select_target", seatNo: opp.seatNo },
-            });
-          }
-
-          const cardRadius = oppH < 60 ? 10 : 12;
-
-          // Animated breathing spotlight halo on acting opponent or targeted opponent
-          if (opp.alive && (isActing || isTarget)) {
-            const pulse = 0.5 + 0.5 * Math.sin(now / 260);
-            ctx.save();
-            ctx.shadowColor = isTarget ? "#f43f5e" : "#facc15";
-            ctx.shadowBlur = 9 + pulse * 12;
-            drawRoundedRect(ctx, ox, oy, oppW, oppH, cardRadius);
-            ctx.strokeStyle = isTarget
-              ? "rgba(244, 63, 94, 0.85)"
-              : "rgba(250, 204, 21, 0.85)";
-            ctx.lineWidth = 2.4;
-            ctx.stroke();
-            ctx.restore();
-          }
-
-          drawRoundedRect(ctx, ox, oy, oppW, oppH, cardRadius);
-          ctx.fillStyle = !opp.alive
-            ? "rgba(15, 23, 42, 0.55)"
-            : isActing
-              ? "rgba(69, 26, 3, 0.88)"
-              : "rgba(15, 23, 42, 0.88)";
-          ctx.fill();
-          ctx.strokeStyle = isTarget
-            ? "#f43f5e"
-            : isActing
-              ? "#facc15"
-              : "rgba(148, 163, 184, 0.32)";
-          ctx.lineWidth = isTarget || isActing ? 2.2 : 1.2;
-          ctx.stroke();
-
-          const compactOpp = oppH < 72 || oppW < 130;
-          const padIn = compactOpp ? 7 : 10;
-          const headerY = oy + (oppH < 54 ? 15 : 18);
-          const statusRightReserve = compactOpp ? 48 : 66;
-          const nameMaxW = Math.max(24, oppW - padIn * 2 - statusRightReserve);
-
-          ctx.textAlign = "left";
-          ctx.textBaseline = "middle";
-          ctx.fillStyle = opp.alive ? "#f8fafc" : "#64748b";
-          ctx.font = `800 ${compactOpp ? 10.5 : 12}px ${fonts.sans}`;
-          ctx.fillText(
-            `${isTarget ? "▸ " : ""}${opp.displayName}`,
-            ox + padIn,
-            headerY,
-            nameMaxW
-          );
-
-          ctx.textAlign = "right";
-          ctx.fillStyle = !opp.alive
-            ? "#f87171"
-            : isActing
-              ? "#fde047"
-              : "#38bdf8";
-          ctx.font = `800 ${compactOpp ? 9.5 : 10.5}px ${fonts.mono}`;
-          ctx.fillText(
-            !opp.alive
-              ? opp.eliminatedBy === "imploding"
-                ? "SẬP HỐ"
-                : opp.eliminatedBy === "devilcat"
-                  ? "MÈO QUỶ"
-                  : "ĐÃ NỔ"
-              : isActing
-                ? `${pv.turnsRemaining} LƯỢT`
-                : `${opp.handCount} LÁ`,
-            ox + oppW - padIn,
-            headerY,
-            statusRightReserve + 6
-          );
-
-          const badges: string[] = [];
-          if (opp.hasGodcat) {
-            badges.push("Mèo Thần");
-          }
-          if (pv.towerHolderSeatNo === opp.seatNo && pv.towerStashCount > 0) {
-            badges.push(`Tháp(${pv.towerStashCount})`);
-          }
-          if (opp.isBlind) badges.push("Mù");
-          if (opp.barkingPlayedFaceUp) badges.push("Mèo Sủa");
-          if (opp.illTakeThatFromSeatNo !== null)
-            badges.push("Cướp Rút");
-          if (oppH < 82 && opp.markedCards.length > 0) {
-            badges.push(
-              `${opp.markedCards.map((mc) => IK_CARD_META[mc.type].shortVi).join(", ")}`
-            );
-          }
-          const subLineY = oy + (oppH < 54 ? 33 : 36);
-          if (badges.length > 0) {
-            ctx.textAlign = "left";
-            ctx.fillStyle = "#fda4af";
-            ctx.font = `700 ${compactOpp ? 8.5 : 9.5}px ${fonts.sans}`;
-            ctx.fillText(
-              badges.join(" • "),
-              ox + padIn,
-              subLineY,
-              Math.max(24, oppW - padIn * 2)
-            );
-          } else if (oppH < 82 && opp.alive) {
-            ctx.textAlign = "left";
-            ctx.fillStyle = isTarget ? "#fda4af" : "#94a3b8";
-            ctx.font = `600 ${compactOpp ? 8.5 : 9.5}px ${fonts.sans}`;
-            ctx.fillText(
-              isTarget ? "Đang chọn mục tiêu" : "Chạm chọn mục tiêu",
-              ox + padIn,
-              subLineY,
-              Math.max(24, oppW - padIn * 2)
-            );
-          }
-
-          if (opp.alive && oppH >= 82) {
-            const miniW = oppH < 96 ? 22 : 28;
-            const miniH = Math.round(miniW * 1.43);
-            const showCount = Math.min(7, opp.handCount);
-            const stepMini = Math.min(
-              miniW - 6,
-              Math.floor((oppW - padIn * 2 - miniW) / Math.max(1, showCount - 1))
-            );
-            for (let cIdx = 0; cIdx < showCount; cIdx++) {
-              const markedCard = opp.markedCards[cIdx] ?? null;
-              const idleBob = isActing
-                ? Math.sin(now / 260 + cIdx * 0.6) * 2.5
-                : 0;
-              drawIkCard2D(
-                ctx,
-                ox + padIn + cIdx * (showCount > 1 ? Math.max(8, stepMini) : 0),
-                oy + (oppH < 96 ? 48 : 52) + idleBob,
-                miniW,
-                miniH,
-                markedCard,
-                { now }
-              );
-            }
-          }
-        });
-
-        // 2. BOTTOM HAND DOCK DIMENSIONS (Computed before Arena so Arena gets exact free space!)
+        // 1. COMPUTE BOTTOM HAND DOCK FIRST SO TOP & SIDE FLANKS FIT PERFECTLY
         const handCards = syncHandOrder(pv.myHand, pv.myIsBlind);
         const useTwoHandRows = isPortrait && handCards.length >= 7;
         const dockMarginBottom = isShort ? 4 : 6;
@@ -938,14 +752,287 @@ export function ImplodingKittensCanvas({
             : Math.max(176, Math.min(220, Math.round(height * 0.28)));
         const dockY = height - dockH - dockMarginBottom;
 
-        const oppBottom = maxOppBottom + (isShort ? 4 : 8);
+        // 2. CLOCKWISE TURN-ORDER SEAT LAYOUT & PERIMETER TURN ARROWS
+        const tableLayout = computeIkTableSeatLayout(
+          opponentsClockwise,
+          width,
+          height,
+          dockY,
+          dockH,
+          viewportMode
+        );
+        const oppBottom = tableLayout.topOppBottom;
         syncCssLayoutVars(height - dockY, oppBottom);
 
-        // 3. CENTER ARENA — Separate clean layout for Portrait/Narrow vs Landscape/Desktop!
+        const seatPositions = new Map<number, { x: number; y: number }>();
+        const slotBySeatNo = new Map(
+          tableLayout.slots.map((slot) => [slot.seatNo, slot])
+        );
+        for (const slot of tableLayout.slots) {
+          seatPositions.set(slot.seatNo, { x: slot.anchorX, y: slot.anchorY });
+        }
+        seatPositions.set(mySeat.seatNo, {
+          x: width * 0.5,
+          y: dockY + dockH * 0.48,
+        });
+
         const actionBarReserve = isMyTurn ? (isShort ? 40 : 48) : isShort ? 12 : 16;
         const arenaTop = oppBottom;
         const arenaBottom = Math.max(arenaTop + 84, dockY - actionBarReserve);
         const arenaAvailH = arenaBottom - arenaTop;
+        const arenaAvailW = Math.max(
+          220,
+          tableLayout.arenaRight - tableLayout.arenaLeft
+        );
+        const arenaCenterX =
+          (tableLayout.arenaLeft + tableLayout.arenaRight) * 0.5;
+
+        // 3. RENDER EACH OPPONENT SEAT AS A SITTING CAT PLAYING CARDS IN TURN ORDER
+        opponentsClockwise.forEach((opp) => {
+          const slot = slotBySeatNo.get(opp.seatNo);
+          if (!slot) return;
+
+          const ox = slot.x;
+          const oyBase = slot.y;
+          const oppW = slot.w;
+          const oppH = slot.h;
+          const isTarget = curTargetSeatNo === opp.seatNo;
+          const isActing = pv.activeSeatNo === opp.seatNo;
+          const isNext = nextAliveSeatNo === opp.seatNo && opp.alive;
+          const turnRank = turnRankBySeatNo.get(opp.seatNo);
+          const regId = `opp-seat-${opp.seatNo}`;
+          const isHovered = hoveredIdRef.current === regId;
+          const hoverOffset = opp.alive && isHovered ? -2 : 0;
+          const oy = oyBase + hoverOffset;
+
+          if (opp.alive) {
+            newHitRegions.push({
+              id: regId,
+              shape: "rect",
+              x: ox,
+              y: oyBase,
+              width: oppW,
+              height: oppH,
+              cursor: "pointer",
+              data: { type: "select_target", seatNo: opp.seatNo },
+            });
+          }
+
+          const cardRadius = oppH < 64 ? 10 : 12;
+
+          // Animated breathing spotlight halo on targeted, active, or NEXT opponent
+          if (opp.alive && (isTarget || isActing || isNext)) {
+            const pulse = 0.5 + 0.5 * Math.sin(now / (isNext ? 320 : 250));
+            ctx.save();
+            ctx.shadowColor = isTarget
+              ? "#f43f5e"
+              : isActing
+                ? "#facc15"
+                : "#38bdf8";
+            ctx.shadowBlur = (isNext ? 7 : 9) + pulse * (isNext ? 9 : 12);
+            drawRoundedRect(ctx, ox, oy, oppW, oppH, cardRadius);
+            ctx.strokeStyle = isTarget
+              ? "rgba(244, 63, 94, 0.9)"
+              : isActing
+                ? "rgba(250, 204, 21, 0.9)"
+                : `rgba(56, 189, 248, ${0.55 + pulse * 0.35})`;
+            ctx.lineWidth = isNext && !isTarget ? 2.1 : 2.5;
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          drawRoundedRect(ctx, ox, oy, oppW, oppH, cardRadius);
+          ctx.fillStyle = !opp.alive
+            ? "rgba(15, 23, 42, 0.56)"
+            : isActing
+              ? "rgba(69, 26, 3, 0.9)"
+              : isNext
+                ? "rgba(8, 47, 73, 0.88)"
+                : "rgba(15, 23, 42, 0.88)";
+          ctx.fill();
+          ctx.strokeStyle = isTarget
+            ? "#f43f5e"
+            : isActing
+              ? "#facc15"
+              : isNext
+                ? "#38bdf8"
+                : isHovered && opp.alive
+                  ? "rgba(226, 232, 240, 0.65)"
+                  : "rgba(148, 163, 184, 0.34)";
+          ctx.lineWidth = isTarget || isActing || isNext ? 2.2 : 1.2;
+          ctx.stroke();
+
+          const compactOpp = slot.compact;
+          const padIn = compactOpp ? 5 : 7;
+          const topBarY = oy + (compactOpp ? 10 : 12);
+
+          // Top-left Turn-Order Rank Badge (#1 = Acting, #2 = Next, #3+...)
+          const rankW = compactOpp ? 19 : 22;
+          const rankH = compactOpp ? 13 : 15;
+          drawRoundedRect(
+            ctx,
+            ox + padIn,
+            topBarY - rankH * 0.5,
+            rankW,
+            rankH,
+            5
+          );
+          ctx.fillStyle = !opp.alive
+            ? "rgba(51, 65, 85, 0.75)"
+            : isActing
+              ? "#facc15"
+              : isNext
+                ? "#38bdf8"
+                : "rgba(30, 41, 59, 0.95)";
+          ctx.fill();
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle =
+            opp.alive && (isActing || isNext) ? "#090d16" : "#cbd5e1";
+          ctx.font = `900 ${compactOpp ? 8.5 : 9.5}px ${fonts.mono}`;
+          ctx.fillText(
+            opp.alive && turnRank !== undefined ? `#${turnRank}` : "✕",
+            ox + padIn + rankW * 0.5,
+            topBarY + 0.5
+          );
+
+          // Top-right Status Pill (ĐANG ĐI / KẾ TIẾP / N LÁ / ĐÃ NỔ)
+          const statusLabel = !opp.alive
+            ? opp.eliminatedBy === "imploding"
+              ? "SẬP HỐ"
+              : opp.eliminatedBy === "devilcat"
+                ? "MÈO QUỶ"
+                : "ĐÃ NỔ"
+            : isActing
+              ? compactOpp
+                ? `ĐI (${pv.turnsRemaining})`
+                : `ĐANG ĐI • ${pv.turnsRemaining}`
+              : isNext
+                ? "KẾ TIẾP"
+                : `${opp.handCount} LÁ`;
+
+          const statusRightMaxW = Math.max(28, oppW - padIn * 2 - rankW - 4);
+          ctx.textAlign = "right";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = !opp.alive
+            ? "#f87171"
+            : isActing
+              ? "#fde047"
+              : isNext
+                ? "#7dd3fc"
+                : "#93c5fd";
+          ctx.font = `900 ${compactOpp ? 8.5 : 9.5}px ${fonts.mono}`;
+          ctx.fillText(
+            statusLabel,
+            ox + oppW - padIn,
+            topBarY + 0.5,
+            statusRightMaxW
+          );
+
+          // Center Sitting Cat Playing Cards Illustration
+          const footerH = compactOpp ? 15 : 19;
+          const catTop = oy + (compactOpp ? 18 : 22);
+          const catBot = oy + oppH - footerH - 1;
+          const catAvailH = Math.max(18, catBot - catTop);
+          const catCenterX = ox + oppW * 0.5;
+          const catCenterY = catTop + catAvailH * 0.52;
+          const catScale = Math.max(
+            0.52,
+            Math.min(1.28, catAvailH / 38, (oppW - 10) / 44)
+          );
+
+          drawIkCatPlayer2D(ctx, catCenterX, catCenterY, catScale, {
+            seatNo: opp.seatNo,
+            avatarSeed: opp.avatarSeed,
+            handCount: opp.handCount,
+            markedColors: opp.markedCards.map(
+              (mc) => IK_CARD_META[mc.type].colorHex
+            ),
+            alive: opp.alive,
+            eliminatedBy: opp.eliminatedBy,
+            isActing,
+            isNext,
+            isTarget,
+            isBlind: opp.isBlind,
+            hasGodcat: opp.hasGodcat,
+            hasTower:
+              pv.towerHolderSeatNo === opp.seatNo && pv.towerStashCount > 0,
+            barkingFaceUp: opp.barkingPlayedFaceUp,
+            now,
+          });
+
+          // Subtle status flags chip if blind/godcat/tower/illTakeThat/marked
+          const badges: string[] = [];
+          if (opp.hasGodcat) badges.push("Thần");
+          if (pv.towerHolderSeatNo === opp.seatNo && pv.towerStashCount > 0) {
+            badges.push(`Tháp(${pv.towerStashCount})`);
+          }
+          if (opp.isBlind) badges.push("Mù");
+          if (opp.barkingPlayedFaceUp) badges.push("Sủa");
+          if (opp.illTakeThatFromSeatNo !== null) badges.push("Cướp");
+          if (badges.length > 0 && oppH >= 64) {
+            const badgeText = badges.join("•");
+            ctx.textAlign = "left";
+            ctx.textBaseline = "middle";
+            ctx.fillStyle = "#fda4af";
+            ctx.font = `800 8px ${fonts.sans}`;
+            ctx.fillText(
+              badgeText,
+              ox + padIn,
+              oy + (compactOpp ? 22 : 25),
+              oppW - padIn * 2
+            );
+          }
+
+          // Bottom Nameplate Footer Strip inside seat
+          const footerY = oy + oppH - footerH;
+          drawRoundedRect(
+            ctx,
+            ox + 1.5,
+            footerY,
+            oppW - 3,
+            footerH - 1.5,
+            Math.max(4, cardRadius - 2)
+          );
+          ctx.fillStyle = isTarget
+            ? "rgba(136, 19, 55, 0.85)"
+            : isNext
+              ? "rgba(12, 74, 110, 0.85)"
+              : "rgba(9, 13, 22, 0.84)";
+          ctx.fill();
+
+          const showRightHandInFooter =
+            opp.alive && (isActing || isNext) && oppW >= 82;
+          const footerRightW = showRightHandInFooter
+            ? compactOpp
+              ? 28
+              : 34
+            : 0;
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = opp.alive ? "#f8fafc" : "#64748b";
+          ctx.font = `800 ${compactOpp ? 9.5 : 11}px ${fonts.sans}`;
+          ctx.fillText(
+            `${isTarget ? "▸ " : ""}${opp.displayName}`,
+            ox + padIn,
+            footerY + footerH * 0.48,
+            Math.max(24, oppW - padIn * 2 - footerRightW)
+          );
+
+          if (showRightHandInFooter) {
+            ctx.textAlign = "right";
+            ctx.fillStyle = "#cbd5e1";
+            ctx.font = `800 ${compactOpp ? 8.5 : 9.5}px ${fonts.mono}`;
+            ctx.fillText(
+              `${opp.handCount} lá`,
+              ox + oppW - padIn,
+              footerY + footerH * 0.48,
+              footerRightW
+            );
+          }
+        });
+
+        // 4. CENTER ARENA — Separate clean layout for Portrait/Narrow vs Landscape/Desktop!
 
         let pileW = 92;
         let pileH = 132;
@@ -961,106 +1048,149 @@ export function ImplodingKittensCanvas({
           Boolean(pv.faceUpImplodingInDeck) ||
           Boolean(pv.config.expansions.good_vs_evil);
 
+        const nextTurnText = nextAliveSeat
+          ? isNextMe
+            ? "⚡ Kế tiếp: BẠN!"
+            : `Kế tiếp: ${nextAliveSeat.displayName}`
+          : null;
+
         if (isCompactW) {
           // PORTRAIT / NARROW LAYOUT: Status Pill on top, Draw & Discard Piles cleanly side-by-side below!
-          const statusBoxH = hasSecondaryStatus ? 44 : 28;
+          const statusRows = 1 + (nextTurnText ? 1 : 0) + (hasSecondaryStatus ? 1 : 0);
+          const statusBoxH = statusRows === 3 ? 52 : statusRows === 2 ? 38 : 26;
           const statusY = arenaTop + statusBoxH * 0.5 + 2;
-          const pilesTop = arenaTop + statusBoxH + 10;
-          const pilesAvailH = Math.max(76, arenaBottom - pilesTop - 22);
-          const pairGap = Math.max(18, Math.min(36, Math.round(width * 0.065)));
-          const maxPileWByW = Math.floor((width - 34 - pairGap) * 0.5);
-          const maxPileHByH = Math.max(74, Math.min(168, pilesAvailH));
+          const pilesTop = arenaTop + statusBoxH + 8;
+          const pilesAvailH = Math.max(72, arenaBottom - pilesTop - 22);
+          const pairGap = Math.max(16, Math.min(34, Math.round(arenaAvailW * 0.065)));
+          const maxPileWByW = Math.floor((arenaAvailW - 18 - pairGap) * 0.5);
+          const maxPileHByH = Math.max(70, Math.min(164, pilesAvailH));
           pileH = Math.round(Math.min(maxPileHByH, maxPileWByW * 1.44));
           pileW = Math.round(pileH / 1.44);
 
           arenaCenterY = pilesTop + pilesAvailH * 0.5;
-          drawX = Math.round(width * 0.5 - pileW - pairGap * 0.5);
-          discardX = Math.round(width * 0.5 + pairGap * 0.5);
+          drawX = Math.round(arenaCenterX - pileW - pairGap * 0.5);
+          discardX = Math.round(arenaCenterX + pairGap * 0.5);
           drawY = Math.round(arenaCenterY - pileH * 0.5);
           discardY = drawY;
           orbitRadius = Math.max(26, Math.min(44, pileW * 0.42));
 
           // Centered Status Pill above the 2 piles (Zero collision with cards!)
-          const pillW = Math.min(width - 20, 380);
+          const pillW = Math.min(arenaAvailW - 12, 380);
           drawRoundedRect(
             ctx,
-            width * 0.5 - pillW * 0.5,
+            arenaCenterX - pillW * 0.5,
             statusY - statusBoxH * 0.5,
             pillW,
             statusBoxH,
             10
           );
-          ctx.fillStyle = "rgba(9, 13, 22, 0.78)";
+          ctx.fillStyle = "rgba(9, 13, 22, 0.82)";
           ctx.fill();
           ctx.strokeStyle = pv.faceUpImplodingInDeck
             ? "rgba(216, 180, 254, 0.65)"
-            : "rgba(250, 204, 21, 0.35)";
+            : isNextMe
+              ? "rgba(56, 189, 248, 0.65)"
+              : "rgba(250, 204, 21, 0.35)";
           ctx.lineWidth = 1.2;
           ctx.stroke();
 
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillStyle = "#fde047";
-          ctx.font = `800 11px ${fonts.sans}`;
+          ctx.font = `800 10.5px ${fonts.sans}`;
           const dirSymbol = pv.direction === 1 ? "↻" : "↺";
+          const line1Y =
+            statusRows === 3
+              ? statusY - 15
+              : statusRows === 2
+                ? statusY - 8
+                : statusY;
           ctx.fillText(
             `${dirSymbol} Lượt: ${actSeat?.displayName ?? "..."} (${pv.turnsRemaining} lượt)`,
-            width * 0.5,
-            hasSecondaryStatus ? statusY - 8 : statusY,
-            pillW - 16
+            arenaCenterX,
+            line1Y,
+            pillW - 14
           );
-          if (pv.faceUpImplodingInDeck) {
-            ctx.fillStyle = "#e879f9";
+
+          if (nextTurnText) {
+            ctx.fillStyle = isNextMe ? "#67e8f9" : "#7dd3fc";
             ctx.font = `800 9.5px ${fonts.sans}`;
             ctx.fillText(
-              "Cảnh báo: Có Mèo Hố Đen LẬT NGỬA trong Bộ bài!",
-              width * 0.5,
-              statusY + 10,
-              pillW - 16
+              nextTurnText,
+              arenaCenterX,
+              statusRows === 3 ? statusY : statusY + 9,
+              pillW - 14
+            );
+          }
+
+          if (pv.faceUpImplodingInDeck) {
+            ctx.fillStyle = "#e879f9";
+            ctx.font = `800 9px ${fonts.sans}`;
+            ctx.fillText(
+              "Cảnh báo: Có Mèo Hố Đen LẬT NGỬA!",
+              arenaCenterX,
+              statusRows === 3 ? statusY + 15 : statusY + 9,
+              pillW - 14
             );
           } else if (pv.config.expansions.good_vs_evil) {
             const godcatHolder = pv.seats.find((s) => s.hasGodcat);
             ctx.fillStyle = pv.godcatOnPlaymat ? "#fde047" : "#fb923c";
-            ctx.font = `700 9.5px ${fonts.sans}`;
+            ctx.font = `700 9px ${fonts.sans}`;
             ctx.fillText(
               pv.godcatOnPlaymat
-                ? "Thảm Thiện & Ác: Mèo Thần + Mèo Quỷ (Sẵn sàng)"
-                : `Mèo Thần đang trong tay ${godcatHolder?.displayName ?? "..."}`,
-              width * 0.5,
-              statusY + 10,
-              pillW - 16
+                ? "Thảm: Mèo Thần + Mèo Quỷ (Sẵn sàng)"
+                : `Mèo Thần: ${godcatHolder?.displayName ?? "..."}`,
+              arenaCenterX,
+              statusRows === 3 ? statusY + 15 : statusY + 9,
+              pillW - 14
             );
           }
         } else {
           // LANDSCAPE / TABLET / DESKTOP 3-COLUMN ARENA: Draw Pile | Center Status | Discard Pile
           const labelReserve = isShort ? 18 : 30;
           const maxPileHBySpace = Math.max(
-            60,
+            58,
             Math.min(168, arenaAvailH - labelReserve)
           );
+          const maxCenterHalfGap = Math.max(
+            62,
+            Math.min(114, Math.round(arenaAvailW * 0.16))
+          );
+          const maxPileWByArena = Math.max(
+            42,
+            Math.floor((arenaAvailW - maxCenterHalfGap * 2 - 24) * 0.5)
+          );
           pileH = isShort
-            ? Math.round(maxPileHBySpace)
+            ? Math.round(Math.min(maxPileHBySpace, maxPileWByArena * 1.44))
             : Math.round(
                 Math.min(
                   maxPileHBySpace,
-                  Math.min(116, Math.max(88, width * 0.1)) * 1.44
+                  maxPileWByArena * 1.44,
+                  Math.min(116, Math.max(86, width * 0.1)) * 1.44
                 )
               );
           pileW = Math.round(pileH / 1.44);
-          const centerHalfGap = isShort
-            ? Math.max(66, Math.min(102, Math.round(width * 0.13)))
-            : Math.max(82, Math.min(112, Math.round(width * 0.11)));
+          const centerHalfGap = Math.min(
+            maxCenterHalfGap,
+            Math.max(
+              isShort ? 62 : 78,
+              Math.round((arenaAvailW - pileW * 2) * 0.42)
+            )
+          );
 
           arenaCenterY = arenaTop + (arenaAvailH - labelReserve * 0.45) * 0.5;
-          drawX = Math.round(width * 0.5 - pileW - centerHalfGap);
-          discardX = Math.round(width * 0.5 + centerHalfGap);
+          drawX = Math.round(arenaCenterX - pileW - centerHalfGap);
+          discardX = Math.round(arenaCenterX + centerHalfGap);
           drawY = Math.round(arenaCenterY - pileH * 0.5);
           discardY = drawY;
-          orbitRadius = Math.max(30, Math.min(58, centerHalfGap * 0.56, arenaAvailH * 0.36));
+          orbitRadius = Math.max(
+            28,
+            Math.min(58, centerHalfGap * 0.56, arenaAvailH * 0.36)
+          );
 
           // Animated rotating orbital direction ring in center arena
           ctx.save();
-          ctx.translate(width * 0.5, arenaCenterY);
+          ctx.translate(arenaCenterX, arenaCenterY);
           const orbitAngle = (now / 2600) * pv.direction;
           ctx.rotate(orbitAngle);
           ctx.strokeStyle = pv.faceUpImplodingInDeck
@@ -1092,62 +1222,61 @@ export function ImplodingKittensCanvas({
           }
           ctx.restore();
 
-          // Center Cone of Shame Direction & Active Turn Indicator (clamped cleanly between piles!)
-          const centerMaxTextW = Math.max(96, centerHalfGap * 1.88);
+          // Center Cone of Shame Direction & Active/Next Turn Indicator (clamped cleanly between piles!)
+          const centerMaxTextW = Math.max(92, centerHalfGap * 1.86);
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillStyle = "#f8fafc";
-          ctx.font = `900 ${isShort ? 11 : 13}px ${fonts.sans}`;
+          ctx.font = `900 ${isShort ? 10.5 : 12.5}px ${fonts.sans}`;
           ctx.fillText(
-            pv.direction === 1 ? "↻ Chiều Kim Đồng Hồ" : "↺ Ngược Kim Đồng Hồ",
-            width * 0.5,
-            arenaCenterY - (isShort ? 15 : 18),
+            pv.direction === 1 ? "↻ Thuận Kim Đồng Hồ" : "↺ Ngược Kim Đồng Hồ",
+            arenaCenterX,
+            arenaCenterY - (isShort ? 20 : 24),
             centerMaxTextW
           );
           ctx.fillStyle = "#fde047";
-          ctx.font = `800 ${isShort ? 10.5 : 11.5}px ${fonts.sans}`;
+          ctx.font = `800 ${isShort ? 10 : 11.5}px ${fonts.sans}`;
           ctx.fillText(
-            `Lượt: ${actSeat?.displayName ?? "..."} (${pv.turnsRemaining})`,
-            width * 0.5,
-            arenaCenterY + (isShort ? 2 : 4),
+            `Đang đi: ${actSeat?.displayName ?? "..."} (${pv.turnsRemaining})`,
+            arenaCenterX,
+            arenaCenterY - (isShort ? 5 : 6),
             centerMaxTextW
           );
-          if (pv.faceUpImplodingInDeck) {
-            ctx.fillStyle = "#e879f9";
-            ctx.font = `800 ${isShort ? 8.5 : 10}px ${fonts.sans}`;
+          if (nextTurnText) {
+            ctx.fillStyle = isNextMe ? "#67e8f9" : "#38bdf8";
+            ctx.font = `800 ${isShort ? 9.5 : 10.5}px ${fonts.sans}`;
             ctx.fillText(
-              "Có Mèo Hố Đen LẬT NGỬA!",
-              width * 0.5,
-              arenaCenterY + (isShort ? 18 : 24),
+              nextTurnText,
+              arenaCenterX,
+              arenaCenterY + (isShort ? 10 : 12),
               centerMaxTextW
             );
           }
-          if (pv.config.expansions.good_vs_evil) {
+          const extraStatusY =
+            arenaCenterY + (nextTurnText ? (isShort ? 23 : 29) : isShort ? 14 : 18);
+          if (pv.faceUpImplodingInDeck) {
+            ctx.fillStyle = "#e879f9";
+            ctx.font = `800 ${isShort ? 8 : 9.5}px ${fonts.sans}`;
+            ctx.fillText(
+              "Có Mèo Hố Đen LẬT NGỬA!",
+              arenaCenterX,
+              extraStatusY,
+              centerMaxTextW
+            );
+          } else if (pv.config.expansions.good_vs_evil) {
             const godcatHolder = pv.seats.find((s) => s.hasGodcat);
             ctx.fillStyle = pv.godcatOnPlaymat ? "#fde047" : "#fb923c";
-            ctx.font = `800 ${isShort ? 8.5 : 9.5}px ${fonts.sans}`;
+            ctx.font = `800 ${isShort ? 8 : 9}px ${fonts.sans}`;
             ctx.fillText(
               pv.godcatOnPlaymat
                 ? "Thảm: Mèo Thần + Mèo Quỷ"
                 : `Mèo Thần: ${godcatHolder?.displayName ?? "..."}`,
-              width * 0.5,
-              arenaCenterY +
-                (pv.faceUpImplodingInDeck
-                  ? isShort
-                    ? 30
-                    : 40
-                  : isShort
-                    ? 18
-                    : 24),
+              arenaCenterX,
+              extraStatusY,
               centerMaxTextW
             );
           }
         }
-
-        seatPositions.set(mySeat.seatNo, {
-          x: width * 0.5,
-          y: dockY + dockH * 0.48,
-        });
 
         // Update live anchors for FX engine (including exact dockTopY & oppBottomY!)
         anchorsRef.current = {
@@ -1155,7 +1284,7 @@ export function ImplodingKittensCanvas({
           height,
           drawPile: { x: drawX, y: drawY, w: pileW, h: pileH },
           discardPile: { x: discardX, y: discardY, w: pileW, h: pileH },
-          center: { x: width * 0.5, y: arenaCenterY },
+          center: { x: arenaCenterX, y: arenaCenterY },
           seatPositions,
           dockTopY: dockY,
           oppBottomY: oppBottom,
@@ -1216,7 +1345,7 @@ export function ImplodingKittensCanvas({
         );
 
         // Reverse spin vortex overlay if active
-        fx.drawReverseSwirl(ctx, width * 0.5, arenaCenterY, now);
+        fx.drawReverseSwirl(ctx, arenaCenterX, arenaCenterY, now);
 
         // Draw Pile (Clickable when isMyTurn to end 1 turn by drawing; hold 1s on face-up Imploding Kitten to inspect)
         if (isMyTurn && pv.drawPileCount > 0) {
@@ -1394,9 +1523,11 @@ export function ImplodingKittensCanvas({
         ctx.fillStyle = "rgba(9, 13, 22, 0.94)";
         ctx.fill();
         ctx.strokeStyle = isMyTurn
-          ? "rgba(250, 204, 21, 0.65)"
-          : "rgba(148, 163, 184, 0.28)";
-        ctx.lineWidth = isMyTurn ? 2.2 : 1.2;
+          ? "rgba(250, 204, 21, 0.72)"
+          : isNextMe
+            ? `rgba(56, 189, 248, ${0.48 + 0.35 * (0.5 + 0.5 * Math.sin(now / 280))})`
+            : "rgba(148, 163, 184, 0.28)";
+        ctx.lineWidth = isMyTurn || isNextMe ? 2.2 : 1.2;
         ctx.stroke();
 
         const dockHeaderY = dockY + (isShort ? 13 : 16);
@@ -1406,21 +1537,95 @@ export function ImplodingKittensCanvas({
         const sortBtnX = width - dockSidePad - 10 - sortBtnW;
         const sortBtnY = dockHeaderY - sortBtnH * 0.5;
         const showRightHint = width >= 620;
+
+        // Compact sitting cat avatar for viewer on left edge of dock header
+        const myCatScale = isShort ? 0.48 : 0.58;
+        const myCatX = dockSidePad + (isShort ? 17 : 20);
+        drawIkCatPlayer2D(ctx, myCatX, dockHeaderY + 1, myCatScale, {
+          seatNo: mySeat.seatNo,
+          avatarSeed: mySeat.avatarSeed,
+          handCount: pv.myHand.length,
+          alive: mySeat.alive,
+          eliminatedBy: mySeat.eliminatedBy,
+          isActing: isMyTurn,
+          isNext: isNextMe,
+          isTarget: false,
+          isBlind: pv.myIsBlind,
+          hasGodcat: mySeat.hasGodcat,
+          hasTower:
+            pv.towerHolderSeatNo === mySeat.seatNo && pv.towerStashCount > 0,
+          now,
+        });
+
+        const myTurnRank = turnRankBySeatNo.get(mySeat.seatNo);
+        const myBadgeText = !mySeat.alive
+          ? "ĐÃ LOẠI"
+          : isMyTurn
+            ? "ĐANG ĐI"
+            : isNextMe
+              ? "⚡ KẾ TIẾP: BẠN"
+              : myTurnRank !== undefined
+                ? `#${myTurnRank}`
+                : null;
+        const myBadgeW = myBadgeText
+          ? isNextMe
+            ? isShort
+              ? 88
+              : 102
+            : isMyTurn
+              ? 56
+              : 26
+          : 0;
+
+        const nameStartX = dockSidePad + (isShort ? 31 : 36);
         const leftHeaderMaxW = showRightHint
-          ? width - 295
+          ? width - 305 - myBadgeW
           : canSortHand
-            ? width - dockSidePad * 2 - sortBtnW - 26
-            : width - dockSidePad * 2 - 20;
+            ? width - dockSidePad * 2 - sortBtnW - 44 - myBadgeW
+            : width - dockSidePad * 2 - 36 - myBadgeW;
 
         ctx.textAlign = "left";
-        ctx.fillStyle = isMyTurn ? "#fde047" : "#f8fafc";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = isMyTurn ? "#fde047" : isNextMe ? "#7dd3fc" : "#f8fafc";
         ctx.font = `800 ${isShort || isPortrait ? 10.5 : 11.5}px ${fonts.sans}`;
+        const viewerHeaderText = `${mySeat.displayName} (${pv.myHand.length} lá)${mySeat.hasGodcat ? " • MÈO THẦN" : ""}${pv.towerHolderSeatNo === mySeat.seatNo && pv.towerStashCount > 0 ? ` • THÁP (${pv.towerStashCount})` : ""}${pv.myIsBlind ? " • MÙ BÀI!" : ""}`;
         ctx.fillText(
-          `${mySeat.displayName} (${pv.myHand.length} lá)${mySeat.hasGodcat ? " • MÈO THẦN" : ""}${pv.towerHolderSeatNo === mySeat.seatNo && pv.towerStashCount > 0 ? ` • THÁP (${pv.towerStashCount})` : ""}${pv.myIsBlind ? " • MÙ BÀI!" : ""}${!mySeat.alive ? " • ĐÃ LOẠI" : ""}`,
-          dockSidePad + 12,
+          viewerHeaderText,
+          nameStartX,
           dockHeaderY,
-          Math.max(80, leftHeaderMaxW)
+          Math.max(60, leftHeaderMaxW)
         );
+
+        if (myBadgeText) {
+          const measuredNameW = Math.min(
+            Math.max(60, leftHeaderMaxW),
+            ctx.measureText(viewerHeaderText).width
+          );
+          const badgeX = nameStartX + measuredNameW + 7;
+          const badgeH = isShort ? 14 : 16;
+          drawRoundedRect(
+            ctx,
+            badgeX,
+            dockHeaderY - badgeH * 0.5,
+            myBadgeW,
+            badgeH,
+            5
+          );
+          ctx.fillStyle = !mySeat.alive
+            ? "rgba(239, 68, 68, 0.28)"
+            : isMyTurn
+              ? "#facc15"
+              : isNextMe
+                ? "#38bdf8"
+                : "rgba(30, 41, 59, 0.95)";
+          ctx.fill();
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle =
+            mySeat.alive && (isMyTurn || isNextMe) ? "#090d16" : "#e2e8f0";
+          ctx.font = `900 ${isShort ? 8 : 9}px ${fonts.mono}`;
+          ctx.fillText(myBadgeText, badgeX + myBadgeW * 0.5, dockHeaderY + 0.5);
+        }
         if (canSortHand) {
           const sortHovered = hoveredIdRef.current === "sort-hand-btn";
           drawRoundedRect(ctx, sortBtnX, sortBtnY, sortBtnW, sortBtnH, 6);
