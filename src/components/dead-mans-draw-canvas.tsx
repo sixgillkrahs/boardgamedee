@@ -19,6 +19,7 @@ import { playDmdSfx } from "@/canvas/dead-mans-draw-sfx";
 import { getSakugaFX } from "@/components/sakuga-vfx";
 import {
   DMD_SUITS,
+  DMD_SUIT_META,
   DMD_TRAIT_META,
   type DmdCard,
   type DmdCommand,
@@ -68,6 +69,7 @@ export function DeadMansDrawCanvas({
   );
   const pointerPosRef = useRef<{ x: number; y: number } | null>(null);
   const pinnedVaultRef = useRef<"opp" | "my" | null>(null);
+  const savedVaultPulseUntilRef = useRef<number>(0);
   const oppSlideRef = useRef<number>(0);
   const mySlideRef = useRef<number>(0);
   const lastAnimIdRef = useRef<number>(0);
@@ -162,13 +164,36 @@ export function DeadMansDrawCanvas({
     }
     prevStepRef.current = playerView?.step ?? "";
 
-    // Trigger realistic 60fps 2D physics & Sakuga beat FX whenever a new match action arrives
-    const anim = playerView?.lastAnim;
-    if (mode === "match" && anim && anim.id !== lastAnimIdRef.current) {
-      lastAnimIdRef.current = anim.id;
-      const now = performance.now();
+    // Trigger realistic 60fps 2D physics & Sakuga beat FX for unseen match actions
+    const unseenAnims =
+      mode === "match" && playerView
+        ? playerView.recentAnims && playerView.recentAnims.length > 0
+          ? playerView.recentAnims.filter((a) => a.id > lastAnimIdRef.current)
+          : playerView.lastAnim && playerView.lastAnim.id > lastAnimIdRef.current
+            ? [playerView.lastAnim]
+            : []
+        : [];
+    if (unseenAnims.length > 0) {
+      lastAnimIdRef.current = unseenAnims[unseenAnims.length - 1].id;
+      const priorityBust = unseenAnims.find(
+        (a) =>
+          a.kind === "BUST" &&
+          (a.actorSeatNo === viewerSeatNo || (a.savedCount ?? 0) > 0)
+      );
+      const latestAnim = unseenAnims[unseenAnims.length - 1];
+      const toPlay =
+        priorityBust && priorityBust.id !== latestAnim.id
+          ? [priorityBust, latestAnim]
+          : [latestAnim];
+
+      const baseNow = performance.now();
       const anchors = layoutAnchorsRef.current;
       const fx = fxRef.current;
+
+      for (let playIdx = 0; playIdx < toPlay.length; playIdx++) {
+        const anim = toPlay[playIdx];
+        const delayMs = playIdx > 0 ? 520 : 0;
+        const now = baseNow + delayMs;
 
       const foundIdx =
         anim.card && playerView?.playArea
@@ -468,7 +493,26 @@ export function DeadMansDrawCanvas({
         if (hasLocker) {
           fx.spawnGoldCoins(bustX, landedY, targetPt.x, targetPt.y, 16);
         }
-        if ((anim.savedCount ?? 0) > 0) {
+        const savedList = anim.savedCards ?? [];
+        const savedCount = Math.max(anim.savedCount ?? 0, savedList.length);
+        if (savedCount > 0) {
+          if (anim.actorSeatNo === viewerSeatNo) {
+            savedVaultPulseUntilRef.current = now + 2600;
+          }
+          savedList.forEach((sc, idx) => {
+            fx.flyingCards.push({
+              card: sc,
+              fromX: anchors.playLeft + idx * anchors.stepX + anchors.cardW / 2,
+              fromY: landedY,
+              toX: actorPt.x,
+              toY: actorPt.y,
+              startMs: now + 80 + idx * 70,
+              durationMs: 540,
+              w: Math.max(46, Math.round(anchors.cardW * 0.86)),
+              h: Math.max(66, Math.round(anchors.cardH * 0.86)),
+              arcHeight: 44,
+            });
+          });
           fx.spawnWaterSplash(anchors.playLeftX + 20, landedY, 20, "#38bdf8");
           fx.spawnGoldCoins(
             anchors.playLeftX + 24,
@@ -488,7 +532,7 @@ export function DeadMansDrawCanvas({
             sfx.shards(bPt.x, bPt.y, { n: 9, speed: 220, size: 5.5, life: 0.58 });
             sfx.puff(bPt.x - 18, bPt.y + 12, { size: 12, n: 4, life: 0.5 });
           });
-          if ((anim.savedCount ?? 0) > 0) {
+          if (savedCount > 0) {
             scheduleSakuga(170, () => {
               const sPt = toPagePt(anchors.playLeftX + 20, landedY);
               sfx.splash(sPt.x, sPt.y + 14, { w: 42, h: 22, life: 0.42 });
@@ -496,17 +540,23 @@ export function DeadMansDrawCanvas({
             });
           }
         }
+        const savedLabel =
+          savedList.length > 0
+            ? savedList
+                .map((c) => `${DMD_SUIT_META[c.suit].shortVi} ${c.value}`)
+                .join(", ")
+            : `${savedCount} LÁ`;
         bannersRef.current.push({
           text: hasLocker
             ? `DAVY JONES! CƯỚP ${anim.count ?? 1} LÁ CHÁY!`
-            : (anim.savedCount ?? 0) > 0
-              ? `CHÁY BÀI! CỨU ${anim.savedCount} LÁ!`
+            : savedCount > 0
+              ? `CHÁY BÀI! MỎ NEO CỨU ${savedLabel} VÀO KHO!`
               : "CHÁY BÀI! MẤT TRẮNG!",
-          color: hasLocker ? "#fda4af" : (anim.savedCount ?? 0) > 0 ? "#7dd3fc" : "#fca5a5",
+          color: hasLocker ? "#fda4af" : savedCount > 0 ? "#7dd3fc" : "#fca5a5",
           x: bustX,
           y: landedY - 58,
           startMs: now,
-          durationMs: 1700,
+          durationMs: 2000,
         });
       } else if (anim.kind === "CANNON") {
         playDmdSfx("cannon_fire", soundEnabled);
@@ -754,6 +804,7 @@ export function DeadMansDrawCanvas({
           durationMs: 1250,
         });
       }
+      }
     }
   }, [mode, lobbySeats, viewerSeatNo, playerView, soundEnabled, busy, isExpanded, onDispatchCommand]);
 
@@ -899,7 +950,10 @@ export function DeadMansDrawCanvas({
             ? 1
             : 0;
         const targetMySlide =
-          isOwnVaultStep || pinnedVaultRef.current === "my" || hoveringMyZone
+          isOwnVaultStep ||
+          pinnedVaultRef.current === "my" ||
+          hoveringMyZone ||
+          now < savedVaultPulseUntilRef.current
             ? 1
             : 0;
         const slideRate = Math.min(1, dt * 11);
@@ -1306,9 +1360,14 @@ export function DeadMansDrawCanvas({
         } else {
           const protectedSet = new Set(pv.protectedPlayIndices ?? []);
           if (protectedSet.size > 0) {
-            const sortedIdx = Array.from(protectedSet).sort((a, b) => a - b);
-            const firstIdx = sortedIdx[0];
-            const lastIdx = sortedIdx[sortedIdx.length - 1];
+            const chainIndices = [...protectedSet];
+            const anchorIdx = pv.playArea.findIndex((c) => c.suit === "Anchor");
+            if (anchorIdx >= 0 && !protectedSet.has(anchorIdx)) {
+              chainIndices.push(anchorIdx);
+            }
+            chainIndices.sort((a, b) => a - b);
+            const firstIdx = chainIndices[0];
+            const lastIdx = chainIndices[chainIndices.length - 1];
             const chainLeft = playLeft + firstIdx * fixedStepX + fixedCardW * 0.5;
             const chainRight =
               playLeft + lastIdx * fixedStepX + fixedCardW * 0.5;

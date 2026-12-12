@@ -200,6 +200,7 @@ export function DeadMansDrawRoom({
   const [suitsRefOpen, setSuitsRefOpen] = useState(false);
   const [stonesRefOpen, setStonesRefOpen] = useState(false);
   const [oracleTrayDismissed, setOracleTrayDismissed] = useState(false);
+  const [logRecapVisible, setLogRecapVisible] = useState(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
   const dmdView: DmdPlayerView | null = snapshot?.playerView
@@ -230,12 +231,26 @@ export function DeadMansDrawRoom({
     return dmdView.oraclePeekedCard ? [dmdView.oraclePeekedCard] : [];
   }, [dmdView]);
   const peekKey = peekCards.map((c) => c.id).join(",");
+  const recentLogKey = (dmdView?.recentLogVi ?? []).join("|");
+  const visibleLogs = (dmdView?.recentLogVi ?? []).slice(-2);
 
   useEffect(() => {
     if (peekKey) {
       setOracleTrayDismissed(false);
     }
   }, [peekKey]);
+
+  useEffect(() => {
+    if (!recentLogKey) {
+      setLogRecapVisible(false);
+      return;
+    }
+    setLogRecapVisible(true);
+    const timer = window.setTimeout(() => {
+      setLogRecapVisible(false);
+    }, 6500);
+    return () => window.clearTimeout(timer);
+  }, [recentLogKey]);
 
   const dispatchCommand = (cmd: DmdCommand) => {
     if (busy) return;
@@ -1012,6 +1027,42 @@ export function DeadMansDrawRoom({
           </div>
         )}
       </div>
+
+      {/* Auto-Dismissing Concise Turn Event Recap (Anchor saves, Cannon/Sword steals) */}
+      {!isLobby && logRecapVisible && visibleLogs.length > 0 && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="shrink-0 w-full rounded-xl border-[2px] border-[#1a110b] bg-[#161c28]/95 px-2.5 py-1 shadow-[3px_3px_0_#0c0806] flex items-center justify-between gap-2 text-[10.5px] sm:text-[11px]"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center gap-0.5 sm:gap-2 min-w-0">
+            {visibleLogs.map((line, idx) => (
+              <span
+                key={`${idx}-${line}`}
+                className={`truncate font-bold ${
+                  line.includes("Mỏ Neo")
+                    ? "text-sky-200"
+                    : idx === visibleLogs.length - 1
+                      ? "text-[#fde68a]"
+                      : "text-slate-300"
+                }`}
+              >
+                {idx > 0 && (
+                  <span className="hidden sm:inline text-slate-500 mr-2">|</span>
+                )}
+                {line}
+              </span>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setLogRecapVisible(false)}
+            className="shrink-0 rounded-md border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-slate-300 hover:text-white cursor-pointer"
+          >
+            Ẩn
+          </button>
+        </div>
+      )}
 
       {/* Slim Bottom Match Control Bar (Replaces Right Sidebar in Active Match) */}
       {!isLobby && dmdView && (

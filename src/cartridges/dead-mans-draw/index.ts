@@ -202,7 +202,7 @@ export const DMD_TRAIT_META: Record<DmdTraitId, DmdTraitMeta> = {
     gemColor: "#0ea5e9",
     gemHighlight: "#bae6fd",
     gemShape: "shield",
-    abilityVi: "Mỏ Neo bảo vệ chính nó và 2 lá rút ngay SAU nó nếu bị Cháy bài.",
+    abilityVi: "Mỏ Neo bảo vệ chính nó và 2 lá rút ngay SAU nó khi Cháy bài (thay vì các lá trước nó).",
   },
   master_gunner: {
     id: "master_gunner",
@@ -422,6 +422,7 @@ export interface DmdLastAnim {
   traitId?: DmdTraitId;
   count?: number;
   savedCount?: number;
+  savedCards?: DmdCard[];
   bonusCount?: number;
   atMs: number;
 }
@@ -444,6 +445,8 @@ export interface DmdMatchState {
   mapChoices: DmdCard[];
   animSeq: number;
   lastAnim: DmdLastAnim | null;
+  recentAnims: DmdLastAnim[];
+  recentLogVi: string[];
   winnerSeatNos: number[];
   winReasonVi: string | null;
   phaseDeadlineMs: number | null;
@@ -495,6 +498,8 @@ export interface DmdPlayerView {
   mapChoices: DmdCard[];
   validSwordTargets: Array<{ seatNo: number; suit: DmdSuit }>;
   lastAnim: DmdLastAnim | null;
+  recentAnims: DmdLastAnim[];
+  recentLogVi: string[];
   winnerSeatNos: number[];
   winReasonVi: string | null;
   phaseDeadlineMs: number | null;
@@ -660,6 +665,8 @@ function cloneState(state: DmdMatchState): DmdMatchState {
     hookedPlayCardIds: [...state.hookedPlayCardIds],
     oraclePeekedCards: [...state.oraclePeekedCards],
     mapChoices: [...state.mapChoices],
+    recentAnims: [...(state.recentAnims ?? [])],
+    recentLogVi: [...(state.recentLogVi ?? [])],
     winnerSeatNos: [...state.winnerSeatNos],
   };
 }
@@ -695,11 +702,19 @@ function setAnim(
   nowMs: number
 ) {
   state.animSeq += 1;
-  state.lastAnim = {
+  const fullAnim: DmdLastAnim = {
     ...anim,
     id: state.animSeq,
     atMs: nowMs,
   };
+  state.lastAnim = fullAnim;
+  const prev = state.recentAnims ?? [];
+  state.recentAnims = [...prev.slice(-11), fullAnim];
+}
+
+function pushLog(state: DmdMatchState, text: string) {
+  const prev = state.recentLogVi ?? [];
+  state.recentLogVi = [...prev.slice(-3), text];
 }
 
 function finalizeMatchIfDeckEmpty(
@@ -860,6 +875,10 @@ function bankCardsIntoSeat(
             },
             nowMs
           );
+          pushLog(
+            state,
+            `${seat.displayName} dùng Kẻ Cướp Kho lấy ${bonusCount} lá từ kho ${targetOpp.displayName}!`
+          );
         }
       }
     } else if (state.discardPile.length > 0) {
@@ -955,10 +974,32 @@ function resolveCardPlayedIntoArea(
         card,
         count: lostCards.length,
         savedCount: protectedCards.length,
+        savedCards: protectedCards,
         bonusCount,
       },
       nowMs
     );
+
+    const bustLabel = `${DMD_SUIT_META[card.suit].shortVi} ${card.value}`;
+    if (protectedCards.length > 0) {
+      const savedText = protectedCards
+        .map((c) => `${DMD_SUIT_META[c.suit].shortVi} ${c.value}`)
+        .join(", ");
+      pushLog(
+        state,
+        `${actor.displayName} cháy bài (${bustLabel}) — Mỏ Neo cứu ${savedText} vào kho!`
+      );
+    } else if (lockerOwner) {
+      pushLog(
+        state,
+        `${actor.displayName} cháy bài (${bustLabel}) — ${lockerOwner.displayName} thu ${lostCards.length} lá nhờ Tủ Khóa Davy Jones!`
+      );
+    } else {
+      pushLog(
+        state,
+        `${actor.displayName} cháy bài (${bustLabel}) — mất ${lostCards.length} lá xuống Mộ bài.`
+      );
+    }
 
     advanceTurn(state, events, nowMs);
     return;
@@ -1089,6 +1130,10 @@ function resolveCardPlayedIntoArea(
               card,
             },
             nowMs
+          );
+          pushLog(
+            state,
+            `${actor.displayName} bị Đỡ Kiếm Phản Đòn vô hiệu hóa Kiếm!`
           );
         }
       }
@@ -1390,6 +1435,8 @@ export const deadMansDrawCartridge: GameCartridge<
       mapChoices: [],
       animSeq: 0,
       lastAnim: null,
+      recentAnims: [],
+      recentLogVi: [],
       winnerSeatNos: [],
       winReasonVi: null,
       phaseDeadlineMs: nowMs + (config?.timers?.turnSeconds ?? 45) * 1000,
@@ -1569,6 +1616,10 @@ export const deadMansDrawCartridge: GameCartridge<
             },
             nowMs
           );
+          pushLog(
+            state,
+            `${actor.displayName} bắn Pháo Thủ hủy ${removed.length} lá ${DMD_SUIT_META[command.suit].shortVi} của ${target.displayName}!`
+          );
         } else if (actor.trait === "scavenger") {
           const destroyed = stack.pop()!;
           addCardToBank(actor.bank, destroyed);
@@ -1583,6 +1634,10 @@ export const deadMansDrawCartridge: GameCartridge<
             },
             nowMs
           );
+          pushLog(
+            state,
+            `${actor.displayName} dùng Đại Bác + Nhặt Xác lấy ${DMD_SUIT_META[destroyed.suit].shortVi} ${destroyed.value} của ${target.displayName}!`
+          );
         } else {
           const destroyed = stack.pop()!;
           state.discardPile.push(destroyed);
@@ -1595,6 +1650,10 @@ export const deadMansDrawCartridge: GameCartridge<
               card: destroyed,
             },
             nowMs
+          );
+          pushLog(
+            state,
+            `${actor.displayName} bắn Đại Bác hủy ${DMD_SUIT_META[destroyed.suit].shortVi} ${destroyed.value} của ${target.displayName}!`
           );
         }
 
@@ -1622,6 +1681,10 @@ export const deadMansDrawCartridge: GameCartridge<
           },
           nowMs
         );
+        pushLog(
+          state,
+          `${actor.displayName} tự hủy ${DMD_SUIT_META[discarded.suit].shortVi} ${discarded.value} do Pháo Phản Chủ!`
+        );
         continuePendingOrDrawStep(state, events, nowMs);
         break;
       }
@@ -1647,6 +1710,10 @@ export const deadMansDrawCartridge: GameCartridge<
           throw new Error("Chồng kho báu đối thủ này đang trống.");
         }
         const stolen = stack.pop()!;
+        pushLog(
+          state,
+          `${actor.displayName} dùng Kiếm cướp ${DMD_SUIT_META[stolen.suit].shortVi} ${stolen.value} từ kho ${target.displayName}!`
+        );
 
         resolveCardPlayedIntoArea(
           state,
@@ -1844,6 +1911,8 @@ export const deadMansDrawCartridge: GameCartridge<
           ? getValidSwordTargets(state, activeSeat)
           : [],
       lastAnim: state.lastAnim,
+      recentAnims: state.recentAnims ?? [],
+      recentLogVi: state.recentLogVi ?? [],
       winnerSeatNos: state.winnerSeatNos,
       winReasonVi: state.winReasonVi,
       phaseDeadlineMs: state.phaseDeadlineMs,

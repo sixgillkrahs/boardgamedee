@@ -325,6 +325,17 @@ function RoomPageContent({
   const [copied, setCopied] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [expandedBarOpen, setExpandedBarOpen] = useState(true);
+
+  useEffect(() => {
+    if (!isExpanded) {
+      setExpandedBarOpen(true);
+      return;
+    }
+    const isMobileViewport =
+      window.innerWidth < 640 || window.innerHeight <= 500;
+    setExpandedBarOpen(!isMobileViewport);
+  }, [isExpanded]);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [unreadChatCount, setUnreadChatCount] = useState(0);
@@ -509,11 +520,19 @@ function RoomPageContent({
     setUnreadChatCount(unread);
   }, [snapshot?.messages, snapshot?.viewerSeatNo, drawerOpen]);
 
+  const wasNativeFsRef = useRef(false);
+
   // Sync native fullscreen exits (e.g. pressing ESC on desktop/Android)
   useEffect(() => {
     const onFsChange = () => {
       const doc = document as Document & { webkitFullscreenElement?: Element };
-      if (!document.fullscreenElement && !doc.webkitFullscreenElement) {
+      const activeFs = Boolean(
+        document.fullscreenElement || doc.webkitFullscreenElement
+      );
+      if (activeFs) {
+        wasNativeFsRef.current = true;
+      } else if (wasNativeFsRef.current) {
+        wasNativeFsRef.current = false;
         setIsExpanded(false);
       }
     };
@@ -540,49 +559,53 @@ function RoomPageContent({
       document.fullscreenElement || doc.webkitFullscreenElement
     );
 
-    if (inNativeFs) {
-      try {
-        if (document.exitFullscreen) {
-          await document.exitFullscreen();
-        } else if (doc.webkitExitFullscreen) {
-          await doc.webkitExitFullscreen();
-        }
-      } catch {
-        // ignore
-      }
-      setIsExpanded(false);
-      return;
-    }
-
-    if (isExpanded) {
+    if (inNativeFs || isExpanded) {
+      wasNativeFsRef.current = false;
       setIsExpanded(false);
       setIosPwaHintOpen(false);
+      if (inNativeFs) {
+        try {
+          if (document.exitFullscreen) {
+            await document.exitFullscreen();
+          } else if (doc.webkitExitFullscreen) {
+            await doc.webkitExitFullscreen();
+          }
+        } catch {
+          // ignore
+        }
+      }
       return;
     }
 
-    // Try native Fullscreen API first (Desktop Chrome/Safari/Firefox, Android Chrome, iPadOS)
+    // Activate immersive fullscreen immediately so webviews/iOS never stall
+    setIsExpanded(true);
+
     const canNativeFs = Boolean(
       document.fullscreenEnabled || doc.webkitFullscreenEnabled
     );
     if (canNativeFs) {
       try {
-        if (docEl.requestFullscreen) {
-          await docEl.requestFullscreen();
-          setIsExpanded(true);
-          return;
-        }
-        if (docEl.webkitRequestFullscreen) {
-          await docEl.webkitRequestFullscreen();
-          setIsExpanded(true);
-          return;
+        const req = docEl.requestFullscreen
+          ? docEl.requestFullscreen()
+          : docEl.webkitRequestFullscreen
+            ? docEl.webkitRequestFullscreen()
+            : null;
+        if (req && typeof (req as Promise<void>).then === "function") {
+          void (req as Promise<void>)
+            .then(() => {
+              if (document.fullscreenElement || doc.webkitFullscreenElement) {
+                wasNativeFsRef.current = true;
+              }
+            })
+            .catch(() => {
+              // Zen fullscreen remains active
+            });
         }
       } catch {
-        // Fall through to iPhone/iOS Zen Fullscreen mode
+        // Zen fullscreen remains active
       }
     }
 
-    // iPhone Safari/Chrome fallback: collapse header bar & maximize game viewport to 100dvh
-    setIsExpanded(true);
     window.scrollTo(0, 1);
 
     // If opened inside iPhone browser tab (not yet launched as Home Screen PWA), show a quick 1-tap hint
@@ -686,11 +709,33 @@ function RoomPageContent({
       }
     >
       {/* Compact Floating Controls when Expanded / iPhone Zen Fullscreen is active */}
-      {isExpanded && (
+      {isExpanded && !expandedBarOpen && (
+        <button
+          type="button"
+          onClick={() => setExpandedBarOpen(true)}
+          className="fixed right-0 top-[max(0.375rem,env(safe-area-inset-top))] z-40 h-7 w-5 rounded-l-lg border-y-[2px] border-l-[2px] border-[#1d1a4a]/80 bg-white/75 hover:bg-white/95 backdrop-blur-sm shadow-[-2px_2px_0_rgba(29,26,74,0.65)] flex items-center justify-center text-[#1d1a4a] cursor-pointer transition"
+          title="Hiện thanh điều khiển toàn màn hình"
+          aria-label="Hiện thanh điều khiển toàn màn hình"
+        >
+          <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+          {unreadChatCount > 0 && (
+            <span className="absolute -top-1 left-0.5 h-2.5 w-2.5 rounded-full bg-[#ef4444] ring-1 ring-white" />
+          )}
+        </button>
+      )}
+
+      {isExpanded && expandedBarOpen && (
         <div className="fixed top-[max(0.375rem,env(safe-area-inset-top))] right-[max(0.375rem,env(safe-area-inset-right))] z-40 flex items-center gap-1.5 rounded-xl border-[2.4px] border-[#1d1a4a] bg-white/95 backdrop-blur-md p-1 shadow-[3px_3px_0_#1d1a4a]">
           <button
             type="button"
-            onClick={() => openDrawer()}
+            onClick={() => {
+              openDrawer();
+              if (window.innerWidth < 640 || window.innerHeight <= 500) {
+                setExpandedBarOpen(false);
+              }
+            }}
             className="relative h-7 rounded-lg border-[2px] border-[#1d1a4a] bg-[#ff5fa8] hover:bg-[#ff4799] px-2 text-[11px] font-black text-white shadow-[1.5px_1.5px_0_#1d1a4a] cursor-pointer inline-flex items-center justify-center"
             title={
               unreadChatCount > 0
@@ -712,7 +757,12 @@ function RoomPageContent({
           </button>
           <button
             type="button"
-            onClick={() => setRulesModalOpen(true)}
+            onClick={() => {
+              setRulesModalOpen(true);
+              if (window.innerWidth < 640 || window.innerHeight <= 500) {
+                setExpandedBarOpen(false);
+              }
+            }}
             className="w-7 h-7 rounded-lg border-[2px] border-[#1d1a4a] bg-[#e0f2fe] hover:bg-[#bae6fd] inline-flex items-center justify-center font-serif italic font-black text-xs text-[#1d1a4a] shadow-[1.5px_1.5px_0_#1d1a4a] cursor-pointer"
             title="Xem luật chơi"
           >
@@ -725,6 +775,17 @@ function RoomPageContent({
             title="Thu nhỏ / Thoát toàn màn hình"
           >
             Thu nhỏ
+          </button>
+          <button
+            type="button"
+            onClick={() => setExpandedBarOpen(false)}
+            className="w-6 h-7 rounded-lg border-[2px] border-[#1d1a4a] bg-[#f4f1ff] hover:bg-[#e8e2ff] inline-flex items-center justify-center text-[#1d1a4a] shadow-[1.5px_1.5px_0_#1d1a4a] cursor-pointer"
+            title="Ẩn thanh điều khiển"
+            aria-label="Ẩn thanh điều khiển"
+          >
+            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m9 18 6-6-6-6" />
+            </svg>
           </button>
         </div>
       )}

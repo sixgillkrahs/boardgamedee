@@ -479,6 +479,68 @@ describe("Dead Man's Draw Cartridge", () => {
     expect(rDj.state.seats[1].bank.Chest.map((c) => c.value)).toEqual([4, 5]);
   });
 
+  it("saves first Oracle card on Oracle -> Anchor -> Oracle bust and preserves recentAnims across bot turn", () => {
+    const init = createTestMatch("off");
+    const rigged: DmdMatchState = {
+      ...init.state,
+      activeSeatNo: 1,
+      drawPile: [
+        { id: "key-4", suit: "Key", value: 4 },
+        { id: "mermaid-6", suit: "Mermaid", value: 6 },
+        { id: "chest-5", suit: "Chest", value: 5 },
+        { id: "oracle-6", suit: "Oracle", value: 6 },
+        { id: "anchor-3", suit: "Anchor", value: 3 },
+        { id: "oracle-4", suit: "Oracle", value: 4 },
+      ],
+      discardPile: [],
+    };
+
+    const r1 = deadMansDrawCartridge.reduce({
+      state: rigged,
+      command: { type: "DRAW" },
+      actorSeatNo: 1,
+      nowMs: 2000,
+    });
+    const r2 = deadMansDrawCartridge.reduce({
+      state: r1.state,
+      command: { type: "DRAW" },
+      actorSeatNo: 1,
+      nowMs: 3000,
+    });
+    const r3 = deadMansDrawCartridge.reduce({
+      state: r2.state,
+      command: { type: "DRAW" },
+      actorSeatNo: 1,
+      nowMs: 4000,
+    });
+
+    // Oracle 4 must be safely banked into Seat 1 while Anchor 3 & Oracle 6 go to discard
+    expect(r3.state.seats[0].bank.Oracle.map((c) => c.value)).toEqual([4]);
+    expect(r3.state.seats[0].bank.Anchor).toHaveLength(0);
+    expect(r3.state.playArea).toHaveLength(0);
+    expect(r3.state.discardPile.map((c) => c.id).sort()).toEqual([
+      "anchor-3",
+      "oracle-6",
+    ]);
+
+    // Simulate immediate Bot turn right after Bust (same flow as coordinator.ts)
+    const afterBot = deadMansDrawCartridge.autoActBots!({
+      current: r3,
+      botSeatNos: [2],
+      nowMs: 4000,
+    });
+    const view = deadMansDrawCartridge.projectView({
+      state: afterBot.state,
+      viewerSeatNo: 1,
+    });
+    const bustAnim = view.recentAnims.find((a) => a.kind === "BUST");
+    expect(bustAnim?.actorSeatNo).toBe(1);
+    expect(bustAnim?.savedCards?.map((c) => c.id)).toEqual(["oracle-4"]);
+    expect(
+      view.recentLogVi.some((msg) => msg.includes("Mỏ Neo cứu Tiên Tri 4"))
+    ).toBe(true);
+  });
+
   it("plays a complete 4-bot match with draft Trait stones enabled to Finished", () => {
     expect(DMD_TRAIT_IDS).toHaveLength(17);
     const fourSeats = [
