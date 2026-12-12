@@ -220,6 +220,19 @@ export const UNO_SAKUGA_PALETTE: SakugaPalette = {
   sfx: ["#f8e334", "#14141a"],
 };
 
+/**
+ * Dead Man's Draw Pirate Parchment & Brass Palette:
+ * Two flat tones + crisp comic ink outline (no gradients/blur) for high-seas action.
+ */
+export const DMD_SAKUGA_PALETTE: SakugaPalette = {
+  fill: "#fff8e1",
+  shade: "#f59e0b",
+  line: "#1a110b",
+  accent: "#ff3366",
+  ink: "#1a110b",
+  sfx: ["#fde047", "#1a110b"],
+};
+
 export function getSakugaFX(): SakugaFXApi | null {
   if (typeof window === "undefined") return null;
   return window.SakugaFX ?? null;
@@ -327,7 +340,11 @@ export type SakugaButtonTone =
   | "uno-yellow"
   | "uno-blue"
   | "uno-green"
-  | "uno-dark";
+  | "uno-dark"
+  | "pirate-gold"
+  | "pirate-emerald"
+  | "pirate-crimson"
+  | "pirate-ink";
 
 export interface SakugaButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -364,6 +381,14 @@ const TONE_CLASSES: Record<SakugaButtonTone, string> = {
     "bg-[#379711] text-white border-[#14141A] shadow-[4px_5px_0_#14141A] hover:bg-[#46B31B] active:shadow-[1px_2px_0_#14141A]",
   "uno-dark":
     "bg-[#1D1B2A] text-[#FFF8DC] border-[#ECD407] shadow-[3px_4px_0_#0B0A12] hover:bg-[#2A273D] active:shadow-[1px_2px_0_#0B0A12]",
+  "pirate-gold":
+    "bg-[#f59e0b] text-[#1a110b] border-[#1a110b] shadow-[4px_5px_0_#1a110b] hover:bg-[#fbbf24] active:shadow-[1px_2px_0_#1a110b]",
+  "pirate-emerald":
+    "bg-[#10b981] text-[#052e16] border-[#1a110b] shadow-[4px_5px_0_#1a110b] hover:bg-[#34d399] active:shadow-[1px_2px_0_#1a110b]",
+  "pirate-crimson":
+    "bg-[#ef4444] text-[#fff8e1] border-[#1a110b] shadow-[4px_5px_0_#1a110b] hover:bg-[#f87171] active:shadow-[1px_2px_0_#1a110b]",
+  "pirate-ink":
+    "bg-[#1f1610] text-[#fde68a] border-[#d97706] shadow-[3px_4px_0_#0c0806] hover:bg-[#2c2017] active:shadow-[1px_2px_0_#0c0806]",
 };
 
 export function SakugaButton({
@@ -379,7 +404,10 @@ export function SakugaButton({
 }: SakugaButtonProps) {
   const btnRef = useRef<HTMLButtonElement | null>(null);
   const sqRef = useSakugaSquash(btnRef, { low: 0.84, wide: 0.42 });
-  const isThemedDarkTone = tone.startsWith("kaiju-") || tone.startsWith("uno-");
+  const isThemedDarkTone =
+    tone.startsWith("kaiju-") ||
+    tone.startsWith("uno-") ||
+    tone.startsWith("pirate-");
 
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     const el = btnRef.current;

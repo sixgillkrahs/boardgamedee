@@ -1,11 +1,15 @@
 import { drawRoundedRect, getCanvasFontFamilies } from "@/canvas/engine";
 import {
   DMD_SUIT_META,
+  DMD_TRAIT_META,
   type DmdCard,
   type DmdSuit,
+  type DmdTraitId,
 } from "@/cartridges/dead-mans-draw";
 
 export const DMD_CARD_ATLAS_URL = "/sprites/dead-mans-draw-cards-pixel.png";
+export const DMD_CARD_ATLAS_W = 1320;
+export const DMD_CARD_ATLAS_H = 170;
 export const DMD_CARD_TILE_W = 120;
 export const DMD_CARD_TILE_H = 170;
 
@@ -30,6 +34,20 @@ export const DMD_CARD_ATLAS_RECTS: Record<DmdSpriteKey, DmdAtlasRect> = {
   Sword: { sx: 960, sy: 0, sw: 120, sh: 170 },
   Kraken: { sx: 1080, sy: 0, sw: 120, sh: 170 },
   Back: { sx: 1200, sy: 0, sw: 120, sh: 170 },
+};
+
+/** Top-left mini suit emblem crops from the printed Dead Man's Draw card atlas */
+export const DMD_SUIT_ICON_RECTS: Record<DmdSuit, DmdAtlasRect> = {
+  Anchor: { sx: 2, sy: 32, sw: 26, sh: 26 },
+  Cannon: { sx: 122, sy: 33, sw: 26, sh: 26 },
+  Chest: { sx: 242, sy: 32, sw: 26, sh: 26 },
+  Hook: { sx: 362, sy: 33, sw: 26, sh: 26 },
+  Key: { sx: 481, sy: 30, sw: 28, sh: 28 },
+  Map: { sx: 601, sy: 30, sw: 28, sh: 28 },
+  Mermaid: { sx: 722, sy: 32, sw: 26, sh: 26 },
+  Oracle: { sx: 842, sy: 33, sw: 26, sh: 26 },
+  Sword: { sx: 962, sy: 32, sw: 26, sh: 26 },
+  Kraken: { sx: 1081, sy: 30, sw: 28, sh: 28 },
 };
 
 /** Official woodcut corner-digit ink colors matching the printed Dead Man's Draw deck */
@@ -180,6 +198,131 @@ export interface DmdCardDrawOpts {
 }
 
 /**
+ * Draws a crisp two-tone faceted gemstone icon for one of the 17 Power Stone traits (zero emojis).
+ */
+export function drawDmdTraitGem2D(
+  ctx: CanvasRenderingContext2D,
+  traitId: DmdTraitId,
+  cx: number,
+  cy: number,
+  size: number
+) {
+  const meta = DMD_TRAIT_META[traitId];
+  const r = size * 0.46;
+  ctx.save();
+  ctx.translate(cx, cy);
+
+  const traceShape = () => {
+    ctx.beginPath();
+    if (meta.gemShape === "diamond") {
+      ctx.moveTo(0, -r);
+      ctx.lineTo(r * 0.85, 0);
+      ctx.lineTo(0, r);
+      ctx.lineTo(-r * 0.85, 0);
+    } else if (meta.gemShape === "hex") {
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3 - Math.PI / 2;
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+    } else if (meta.gemShape === "octagon") {
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4 + Math.PI / 8;
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+    } else if (meta.gemShape === "teardrop") {
+      ctx.moveTo(0, -r);
+      ctx.quadraticCurveTo(r * 1.05, r * 0.15, 0, r);
+      ctx.quadraticCurveTo(-r * 1.05, r * 0.15, 0, -r);
+    } else {
+      // shield
+      ctx.moveTo(-r * 0.85, -r * 0.72);
+      ctx.lineTo(r * 0.85, -r * 0.72);
+      ctx.lineTo(r * 0.85, r * 0.08);
+      ctx.quadraticCurveTo(0, r * 1.08, 0, r);
+      ctx.quadraticCurveTo(0, r * 1.08, -r * 0.85, r * 0.08);
+    }
+    ctx.closePath();
+  };
+
+  traceShape();
+  ctx.fillStyle = meta.gemColor;
+  ctx.fill();
+
+  // Flat top-left highlight facet
+  ctx.save();
+  traceShape();
+  ctx.clip();
+  ctx.fillStyle = meta.gemHighlight;
+  ctx.beginPath();
+  ctx.moveTo(-r, -r);
+  ctx.lineTo(r * 0.45, -r);
+  ctx.lineTo(-r * 0.15, r * 0.2);
+  ctx.lineTo(-r, r * 0.2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  traceShape();
+  ctx.strokeStyle = "#1a110b";
+  ctx.lineWidth = Math.max(1.3, size * 0.1);
+  ctx.lineJoin = "round";
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * Draws a crisp card-art suit emblem cropped directly from the Dead Man's Draw card atlas.
+ */
+export function drawDmdSuitIcon2D(
+  ctx: CanvasRenderingContext2D,
+  suit: DmdSuit,
+  cx: number,
+  cy: number,
+  size: number
+) {
+  const half = size / 2;
+  const r = Math.max(3, size * 0.22);
+  ctx.save();
+  drawRoundedRect(ctx, cx - half, cy - half, size, size, r);
+  ctx.clip();
+  const atlas = getDmdCardPixelAtlas();
+  if (atlas) {
+    const rect = DMD_SUIT_ICON_RECTS[suit];
+    ctx.imageSmoothingEnabled = size < 24;
+    if (ctx.imageSmoothingEnabled) {
+      ctx.imageSmoothingQuality = "high";
+    }
+    ctx.drawImage(
+      atlas,
+      rect.sx,
+      rect.sy,
+      rect.sw,
+      rect.sh,
+      cx - half,
+      cy - half,
+      size,
+      size
+    );
+  } else {
+    ctx.fillStyle = DMD_SUIT_META[suit].color;
+    ctx.fillRect(cx - half, cy - half, size, size);
+    ctx.fillStyle = "#1a110b";
+    ctx.font = `900 ${Math.max(8, Math.round(size * 0.55))}px ${getCanvasFontFamilies().sans}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(suit[0], cx, cy + 0.5);
+  }
+  ctx.restore();
+}
+
+/**
  * Draws a crisp 16-bit pixel-art Dead Man's Draw loot card (or Pirate Card Back if `card === null`).
  */
 export function drawDmdCard2D(
@@ -231,10 +374,10 @@ export function drawDmdCard2D(
     ctx.fillRect(x, y, w, h);
     if (card) {
       ctx.fillStyle = DMD_SUIT_META[card.suit].color;
-      ctx.font = `bold ${Math.round(w * 0.36)}px ${getCanvasFontFamilies().sans}`;
+      ctx.font = `bold ${Math.max(10, Math.round(w * 0.17))}px ${getCanvasFontFamilies().sans}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(DMD_SUIT_META[card.suit].emoji, x + w * 0.5, y + h * 0.45);
+      ctx.fillText(DMD_SUIT_META[card.suit].shortVi, x + w * 0.5, y + h * 0.5);
     }
   }
 
@@ -287,7 +430,7 @@ export function drawDmdCard2D(
   ctx.lineWidth = opts.highlighted ? 2.8 : opts.protectedByAnchor ? 2.4 : 1.7;
   ctx.stroke();
 
-  // Anchor protection mini shield pill at top-right
+  // Anchor protection mini shield pill at top-right using the Anchor card emblem
   if (opts.protectedByAnchor && w >= 46) {
     const px = x + w - 11;
     const py = y + 11;
@@ -295,14 +438,17 @@ export function drawDmdCard2D(
     ctx.beginPath();
     ctx.arc(px, py, 9, 0, Math.PI * 2);
     ctx.fill();
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(px, py, 7.2, 0, Math.PI * 2);
+    ctx.clip();
+    drawDmdSuitIcon2D(ctx, "Anchor", px, py, 14);
+    ctx.restore();
     ctx.strokeStyle = "#7dd3fc";
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(px, py, 9, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = "#e0f2fe";
-    ctx.font = `bold 9px ${getCanvasFontFamilies().sans}`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("⚓", px, py + 0.5);
   }
 
   // Stack count badge (e.g. x2, x3) for banked suit piles

@@ -80,7 +80,19 @@ export class DmdFxEngine {
   specials: SuitSpecialFx[] = [];
   shake: ScreenShakeState = { endMs: 0, durationMs: 1, intensity: 0 };
 
+  reducedMotion = false;
+
+  setReducedMotion(val: boolean) {
+    this.reducedMotion = val;
+    if (val) {
+      this.particles = [];
+      this.specials = [];
+      this.shake = { endMs: 0, durationMs: 1, intensity: 0 };
+    }
+  }
+
   triggerShake(nowMs: number, intensity: number, durationMs: number) {
+    if (this.reducedMotion) return;
     if (intensity >= this.shake.intensity || nowMs >= this.shake.endMs) {
       this.shake = {
         endMs: nowMs + durationMs,
@@ -439,19 +451,23 @@ export class DmdFxEngine {
         const endA = lerp(startA + 0.1, Math.PI * 0.58, 1 - Math.pow(1 - slashP, 3));
         const rOuter = 68;
 
-        // Outer glowing cyan-steel blade trail
-        ctx.strokeStyle = "#38bdf8";
-        ctx.lineWidth = 14 * fade;
+        // Outer crisp cyan-steel blade trail (two flat tones, thinning exit, zero blur)
+        ctx.strokeStyle = "#1a110b";
+        ctx.lineWidth = 18 * fade;
         ctx.lineCap = "round";
-        ctx.shadowColor = "#38bdf8";
-        ctx.shadowBlur = 18;
         ctx.beginPath();
         ctx.arc(0, 0, rOuter, startA, endA);
         ctx.stroke();
 
-        // Razor white-hot blade core
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 5 * fade;
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 12 * fade;
+        ctx.beginPath();
+        ctx.arc(0, 0, rOuter, startA, endA);
+        ctx.stroke();
+
+        // Razor cream-white blade highlight
+        ctx.strokeStyle = "#fff8e1";
+        ctx.lineWidth = 4.5 * fade;
         ctx.beginPath();
         ctx.arc(0, 0, rOuter, Math.max(startA, endA - 0.9), endA);
         ctx.stroke();
@@ -707,25 +723,17 @@ export class DmdFxEngine {
         }
         ctx.restore();
       } else if (fx.kind === "bust_vignette") {
-        // Dramatic crimson edge flash + skull shockwave when player Busts!
-        const fade = Math.max(0, 1 - p);
+        // Crisp comic-ink crimson shockwave ring thinning cleanly on exit (no heavy blur)
+        const thin = Math.max(0, 1 - p);
         ctx.save();
-        const vg = ctx.createRadialGradient(
-          width * 0.5,
-          height * 0.5,
-          Math.min(width, height) * 0.25,
-          width * 0.5,
-          height * 0.5,
-          Math.max(width, height) * 0.65
-        );
-        vg.addColorStop(0, "rgba(220, 38, 38, 0)");
-        vg.addColorStop(1, `rgba(185, 28, 28, ${fade * 0.58})`);
-        ctx.fillStyle = vg;
-        ctx.fillRect(0, 0, width, height);
+        ctx.strokeStyle = "#1a110b";
+        ctx.lineWidth = Math.max(1.5, 11 * thin);
+        ctx.beginPath();
+        ctx.arc(fx.toX, fx.toY, 20 + p * 140, 0, Math.PI * 2);
+        ctx.stroke();
 
-        // Expanding fiery red shatter ring at bust card
-        ctx.strokeStyle = `rgba(248, 113, 113, ${fade * 0.9})`;
-        ctx.lineWidth = Math.max(2, 7 * fade);
+        ctx.strokeStyle = "#ff3366";
+        ctx.lineWidth = Math.max(1, 6.5 * thin);
         ctx.beginPath();
         ctx.arc(fx.toX, fx.toY, 20 + p * 140, 0, Math.PI * 2);
         ctx.stroke();
@@ -804,87 +812,101 @@ export class DmdFxEngine {
       pt.radius = Math.max(0.5, pt.radius + pt.growRate * dt);
       pt.rot += pt.vrot * dt;
 
-      const alpha = Math.max(0, Math.min(1, pt.life / pt.maxLife));
+      if (this.reducedMotion && pt.kind !== "coin") return false;
+      const lifeRatio = Math.max(0, Math.min(1, pt.life / pt.maxLife));
+      const shrink = Math.min(1, lifeRatio * 1.35);
       ctx.save();
-      ctx.globalAlpha = pt.kind === "smoke" ? alpha * 0.45 : alpha;
 
       if (pt.kind === "smoke") {
-        const sg = ctx.createRadialGradient(pt.x, pt.y, 1, pt.x, pt.y, pt.radius);
-        sg.addColorStop(0, pt.color);
-        sg.addColorStop(1, "rgba(15, 23, 42, 0)");
-        ctx.fillStyle = sg;
+        // Two flat tones + crisp ink outline, shrinking out instead of fading blur
+        const r = Math.max(0.6, pt.radius * shrink);
+        ctx.fillStyle = pt.color;
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
         ctx.fill();
+        ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
+        ctx.beginPath();
+        ctx.arc(pt.x + r * 0.2, pt.y + r * 0.22, r * 0.72, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#1a110b";
+        ctx.lineWidth = Math.max(0.8, 1.8 * shrink);
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx.stroke();
       } else if (pt.kind === "fire") {
-        const fg = ctx.createRadialGradient(pt.x, pt.y, 0.5, pt.x, pt.y, pt.radius);
-        fg.addColorStop(0, "#ffffff");
-        fg.addColorStop(0.45, pt.color);
-        fg.addColorStop(1, "rgba(220, 38, 38, 0)");
-        ctx.fillStyle = fg;
+        // Flat two-tone anime flame puff + dark ink outline
+        const r = Math.max(0.6, pt.radius * shrink);
+        ctx.fillStyle = pt.color;
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
         ctx.fill();
+        ctx.fillStyle = "#fff8e1";
+        ctx.beginPath();
+        ctx.arc(pt.x - r * 0.18, pt.y - r * 0.18, r * 0.48, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#1a110b";
+        ctx.lineWidth = Math.max(0.8, 1.6 * shrink);
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx.stroke();
       } else if (pt.kind === "spark") {
-        // Velocity-aligned metallic spark streak
         ctx.strokeStyle = pt.color;
-        ctx.lineWidth = pt.radius;
+        ctx.lineWidth = Math.max(0.6, pt.radius * shrink);
         ctx.lineCap = "round";
         ctx.beginPath();
         ctx.moveTo(pt.x, pt.y);
-        ctx.lineTo(pt.x - pt.vx * 0.045, pt.y - pt.vy * 0.045);
+        ctx.lineTo(pt.x - pt.vx * 0.042 * shrink, pt.y - pt.vy * 0.042 * shrink);
         ctx.stroke();
       } else if (pt.kind === "water") {
-        // Teardrop water droplet
         const a = Math.atan2(pt.vy, pt.vx);
         ctx.translate(pt.x, pt.y);
         ctx.rotate(a);
         ctx.fillStyle = pt.color;
+        ctx.strokeStyle = "#082f49";
+        ctx.lineWidth = 1.1;
         ctx.beginPath();
-        ctx.ellipse(0, 0, pt.radius * 1.45, pt.radius * 0.8, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, pt.radius * 1.4 * shrink, pt.radius * 0.78 * shrink, 0, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
       } else if (pt.kind === "coin") {
         // 3D spinning gold pirate doubloon!
         ctx.translate(pt.x, pt.y);
-        const spinW = Math.max(0.2, Math.abs(Math.cos(pt.rot)));
-        ctx.scale(spinW, 1);
+        const spinW = Math.max(0.22, Math.abs(Math.cos(pt.rot)));
+        ctx.scale(spinW * shrink, shrink);
         ctx.fillStyle = pt.color;
         ctx.beginPath();
         ctx.arc(0, 0, pt.radius, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = pt.secondaryColor ?? "#92400e";
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = pt.secondaryColor ?? "#1a110b";
+        ctx.lineWidth = 1.6;
         ctx.stroke();
-        // Specular gold glint
         ctx.fillStyle = "#ffffff";
         ctx.beginPath();
-        ctx.arc(-pt.radius * 0.3, -pt.radius * 0.3, pt.radius * 0.25, 0, Math.PI * 2);
+        ctx.arc(-pt.radius * 0.3, -pt.radius * 0.3, pt.radius * 0.26, 0, Math.PI * 2);
         ctx.fill();
       } else if (pt.kind === "bubble") {
+        const r = Math.max(0.6, pt.radius * shrink);
         ctx.strokeStyle = pt.color;
-        ctx.lineWidth = 1.3;
+        ctx.lineWidth = Math.max(0.8, 1.5 * shrink);
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
+        ctx.fillStyle = "#ffffff";
         ctx.beginPath();
-        ctx.arc(
-          pt.x - pt.radius * 0.32,
-          pt.y - pt.radius * 0.32,
-          pt.radius * 0.28,
-          0,
-          Math.PI * 2
-        );
+        ctx.arc(pt.x - r * 0.32, pt.y - r * 0.32, r * 0.28, 0, Math.PI * 2);
         ctx.fill();
       } else if (pt.kind === "splinter") {
         ctx.translate(pt.x, pt.y);
         ctx.rotate(pt.rot);
         ctx.fillStyle = pt.color;
-        ctx.fillRect(-pt.radius, -1.6, pt.radius * 2, 3.2);
+        ctx.strokeStyle = "#1a110b";
+        ctx.lineWidth = 1;
+        ctx.fillRect(-pt.radius * shrink, -1.6 * shrink, pt.radius * 2 * shrink, 3.2 * shrink);
+        ctx.strokeRect(-pt.radius * shrink, -1.6 * shrink, pt.radius * 2 * shrink, 3.2 * shrink);
       } else {
         ctx.fillStyle = pt.color;
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, Math.max(0.6, pt.radius * shrink), 0, Math.PI * 2);
         ctx.fill();
       }
 

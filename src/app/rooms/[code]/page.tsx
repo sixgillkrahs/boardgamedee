@@ -672,7 +672,8 @@ function RoomPageContent({
     cartridgeId === "king-of-tokyo-duel" ||
     cartridgeId === "zuc-zac" ||
     cartridgeId === "carcassonne-hg" ||
-    cartridgeId === "sky-team";
+    cartridgeId === "sky-team" ||
+    cartridgeId === "dead-mans-draw";
 
   return (
     <div
@@ -770,7 +771,7 @@ function RoomPageContent({
               <path d="M19 12H5" />
               <path d="m12 19-7-7 7-7" />
             </svg>
-            <span className="hidden sm:inline">Rời Phòng</span>
+            <span className="hidden sm:inline [@media(max-height:500px)]:hidden">Rời Phòng</span>
           </button>
 
           <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
@@ -791,7 +792,7 @@ function RoomPageContent({
                   <svg className="h-3.5 w-3.5 text-[#15803d]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M20 6 9 17l-5-5" />
                   </svg>
-                  <span className="hidden sm:inline text-[#15803d]">Đã chép</span>
+                  <span className="hidden sm:inline [@media(max-height:500px)]:hidden text-[#15803d]">Đã chép</span>
                 </>
               ) : (
                 <>
@@ -799,7 +800,7 @@ function RoomPageContent({
                     <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
                     <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
                   </svg>
-                  <span className="hidden sm:inline">Sao chép link</span>
+                  <span className="hidden sm:inline [@media(max-height:500px)]:hidden">Sao chép link</span>
                 </>
               )}
             </button>
@@ -937,7 +938,7 @@ function RoomPageContent({
       {/* Error Toast */}
       {errorMsg && (
         <div className="shrink-0 mx-2 sm:mx-3 mt-1.5 rounded-xl border border-rose-500/40 bg-rose-950/70 px-3 py-1.5 text-xs font-medium text-rose-200 flex items-center justify-between">
-          <span>⚠️ {errorMsg}</span>
+          <span>{errorMsg}</span>
           <button
             type="button"
             onClick={() => setErrorMsg(null)}
