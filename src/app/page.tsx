@@ -16,7 +16,7 @@ import {
 import { AdminLiveRoomsPanel } from "@/components/admin-live-rooms-panel";
 
 type CategoryFilterId = "all" | CatalogCategory;
-type PlayersFilterId = "all" | "2_only" | "2" | "3_4" | "5_plus";
+type PlayersFilterId = "all" | "solo" | "2_only" | "2" | "3_4" | "5_plus";
 
 const CATEGORY_FILTERS: { id: CategoryFilterId; label: string }[] = [
   { id: "all", label: "Tất cả" },
@@ -29,6 +29,7 @@ const CATEGORY_FILTERS: { id: CategoryFilterId; label: string }[] = [
 
 const PLAYER_FILTERS: { id: PlayersFilterId; label: string }[] = [
   { id: "all", label: "Mọi số người" },
+  { id: "solo", label: "1 người (Solo)" },
   { id: "2_only", label: "Chuyên 2 người" },
   { id: "2", label: "Chơi được 2 người" },
   { id: "3_4", label: "3–4 người" },
@@ -57,6 +58,7 @@ function matchesPlayersFilter(
   filter: PlayersFilterId
 ): boolean {
   if (filter === "all") return true;
+  if (filter === "solo") return entry.minSeats === 1;
   if (filter === "2_only") return entry.minSeats === 2 && entry.maxSeats === 2;
   if (filter === "2") return entry.minSeats <= 2 && entry.maxSeats >= 2;
   if (filter === "3_4") return entry.minSeats <= 4 && entry.maxSeats >= 3;

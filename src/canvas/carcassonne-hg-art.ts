@@ -147,6 +147,24 @@ export function drawHgTableBackdrop2D(
   ctx.restore();
 }
 
+export function drawHgTileShadow2D(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number
+): void {
+  const dx = Math.round(x);
+  const dy = Math.round(y);
+  const ds = Math.round(size);
+  const radius = Math.max(3, Math.round(ds * 0.065));
+
+  ctx.save();
+  ctx.fillStyle = "rgba(8, 5, 2, 0.42)";
+  drawRoundedRect(ctx, dx + 2, dy + 3.5, ds, ds, radius);
+  ctx.fill();
+  ctx.restore();
+}
+
 export function drawHgTileFace2D(
   ctx: CanvasRenderingContext2D,
   templateCode: string,
@@ -232,7 +250,7 @@ export function drawHgTileFace2D(
   // Crisp frame outline + top-left sunlight bevel
   ctx.save();
   ctx.globalAlpha = alpha;
-  drawRoundedRect(ctx, dx, dy, ds, ds, radius);
+  drawRoundedRect(ctx, dx + 0.5, dy + 0.5, ds - 1, ds - 1, radius);
   ctx.lineWidth = outlineWidth;
   ctx.strokeStyle = outlineColor;
   ctx.stroke();

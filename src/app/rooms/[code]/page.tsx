@@ -138,9 +138,19 @@ import {
   PhucDungRoom,
   PhucDungRulesContent,
 } from "@/components/rooms/phuc-dung-room";
+import {
+  FridayConfigContent,
+  FridayRoom,
+  FridayRulesContent,
+} from "@/components/rooms/friday-room";
 import type { GameRoomModuleProps } from "@/components/rooms/types";
 
 const RULES_MODAL_META: Record<string, { title: string; subtitle: string }> = {
+  friday: {
+    title: "Luật Chơi Friday (Đảo Hoang Robinson • Solo 1 Người)",
+    subtitle:
+      "3 Giai Đoạn Hiểm Họa (Xanh → Vàng → Đỏ) • Thanh Lọc Bài Yếu • Lão Hóa & 2 Hải Tặc",
+  },
   "phuc-dung": {
     title: "Luật Chơi Phục Dựng (Điện Kiến Trung • 2–4 Người)",
     subtitle:
@@ -696,7 +706,8 @@ function RoomPageContent({
     cartridgeId === "zuc-zac" ||
     cartridgeId === "carcassonne-hg" ||
     cartridgeId === "sky-team" ||
-    cartridgeId === "dead-mans-draw";
+    cartridgeId === "dead-mans-draw" ||
+    cartridgeId === "friday";
 
   return (
     <div
@@ -1058,6 +1069,8 @@ function RoomPageContent({
         <CarcassonneHgRoom {...roomProps} />
       ) : cartridgeId === "phuc-dung" ? (
         <PhucDungRoom {...roomProps} />
+      ) : cartridgeId === "friday" ? (
+        <FridayRoom {...roomProps} />
       ) : cartridgeId === "sky-team" ? (
         <SkyTeamRoom {...roomProps} />
       ) : cartridgeId === "imploding-kittens" ? (
@@ -1258,6 +1271,13 @@ function RoomPageContent({
                   busy={busy}
                   sendRoomAction={sendRoomAction}
                 />
+              ) : cartridgeId === "friday" ? (
+                <FridayConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
               ) : cartridgeId === "sky-team" ? (
                 <SkyTeamConfigContent
                   snapshot={snapshot}
@@ -1393,6 +1413,8 @@ function RoomPageContent({
                 <CarcassonneHgRulesContent />
               ) : cartridgeId === "phuc-dung" ? (
                 <PhucDungRulesContent />
+              ) : cartridgeId === "friday" ? (
+                <FridayRulesContent />
               ) : cartridgeId === "sky-team" ? (
                 <SkyTeamRulesContent />
               ) : cartridgeId === "imploding-kittens" ? (

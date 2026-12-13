@@ -25,6 +25,7 @@ import { citadelsDuelCartridge } from "@/cartridges/citadels-duel";
 import { catanCartridge } from "@/cartridges/catan";
 import { zucZacCartridge } from "@/cartridges/zuc-zac";
 import { phucDungCartridge } from "@/cartridges/phuc-dung";
+import { fridayCartridge } from "@/cartridges/friday";
 
 export type CatalogCategory =
   | "duel"
@@ -77,6 +78,7 @@ const CARTRIDGES = new Map<string, GameCartridge<any, any, any, any>>([
   [catanCartridge.cartridgeId, catanCartridge],
   [zucZacCartridge.cartridgeId, zucZacCartridge],
   [phucDungCartridge.cartridgeId, phucDungCartridge],
+  [fridayCartridge.cartridgeId, fridayCartridge],
 ]);
 
 export function getCartridge(
@@ -457,6 +459,21 @@ export function listCartridges(): CatalogEntry[] {
       badgeVi: "Mới • Việt Hóa 100% • 2–4P",
       accentColor: "#b45309",
       coverImage: "/covers/phuc-dung-cover.webp?v=2",
+    },
+    {
+      cartridgeId: fridayCartridge.cartridgeId,
+      title: fridayCartridge.title,
+      genreVi: "Xây bộ bài Solo • Sinh tồn đảo hoang",
+      categories: ["strategy", "card"],
+      subtitle: fridayCartridge.subtitle,
+      description: fridayCartridge.description,
+      minSeats: fridayCartridge.minSeats,
+      maxSeats: fridayCartridge.maxSeats,
+      seatsLabelVi: "1 người (Solo)",
+      available: true,
+      badgeVi: "Đang mở • Solo Sakuga 2D",
+      accentColor: "#16a34a",
+      coverImage: "/covers/friday-cover.png",
     },
   ];
   return entries.filter((entry) => !entry.hidden);

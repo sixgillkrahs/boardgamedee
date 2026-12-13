@@ -233,6 +233,19 @@ export const DMD_SAKUGA_PALETTE: SakugaPalette = {
   sfx: ["#fde047", "#1a110b"],
 };
 
+/**
+ * Friday Desert Island Survival Palette:
+ * Two flat tones + crisp ink outline (emerald foliage, warm sun gold, crimson danger).
+ */
+export const FRIDAY_SAKUGA_PALETTE: SakugaPalette = {
+  fill: "#fff9e6",
+  shade: "#22c55e",
+  line: "#1a140d",
+  accent: "#ff3b5c",
+  ink: "#1a140d",
+  sfx: ["#fde047", "#1a140d"],
+};
+
 export function getSakugaFX(): SakugaFXApi | null {
   if (typeof window === "undefined") return null;
   return window.SakugaFX ?? null;
@@ -344,7 +357,11 @@ export type SakugaButtonTone =
   | "pirate-gold"
   | "pirate-emerald"
   | "pirate-crimson"
-  | "pirate-ink";
+  | "pirate-ink"
+  | "friday-leaf"
+  | "friday-sun"
+  | "friday-ember"
+  | "friday-ink";
 
 export interface SakugaButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -389,6 +406,14 @@ const TONE_CLASSES: Record<SakugaButtonTone, string> = {
     "bg-[#ef4444] text-[#fff8e1] border-[#1a110b] shadow-[4px_5px_0_#1a110b] hover:bg-[#f87171] active:shadow-[1px_2px_0_#1a110b]",
   "pirate-ink":
     "bg-[#1f1610] text-[#fde68a] border-[#d97706] shadow-[3px_4px_0_#0c0806] hover:bg-[#2c2017] active:shadow-[1px_2px_0_#0c0806]",
+  "friday-leaf":
+    "bg-[#22c55e] text-[#052e16] border-[#1a140d] shadow-[4px_5px_0_#1a140d] hover:bg-[#4ade80] active:shadow-[1px_2px_0_#1a140d]",
+  "friday-sun":
+    "bg-[#facc15] text-[#1a140d] border-[#1a140d] shadow-[4px_5px_0_#1a140d] hover:bg-[#fde047] active:shadow-[1px_2px_0_#1a140d]",
+  "friday-ember":
+    "bg-[#ff3b5c] text-[#fff9e6] border-[#1a140d] shadow-[4px_5px_0_#1a140d] hover:bg-[#fb5672] active:shadow-[1px_2px_0_#1a140d]",
+  "friday-ink":
+    "bg-[#1c1610] text-[#fef3c7] border-[#eab308] shadow-[3px_4px_0_#0d0a07] hover:bg-[#2a2118] active:shadow-[1px_2px_0_#0d0a07]",
 };
 
 export function SakugaButton({
@@ -407,7 +432,8 @@ export function SakugaButton({
   const isThemedDarkTone =
     tone.startsWith("kaiju-") ||
     tone.startsWith("uno-") ||
-    tone.startsWith("pirate-");
+    tone.startsWith("pirate-") ||
+    tone.startsWith("friday-");
 
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     const el = btnRef.current;

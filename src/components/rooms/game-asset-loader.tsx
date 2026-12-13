@@ -426,6 +426,18 @@ const CARTRIDGE_ASSETS: Record<string, CartridgeAssetPack> = {
       { url: "/sprites/phuc-dung/manager-back.webp", labelVi: "Mặt Lưng Thẻ Quản Lý" },
     ],
   },
+  friday: {
+    titleVi: "Friday: Đảo Hoang Robinson",
+    assets: [
+      { url: "/covers/friday-cover.png", labelVi: "Ảnh bìa đảo hoang Friday" },
+      { url: "/sprites/friday-hazards.webp?v=2", labelVi: "Bộ tranh 5 Hiểm Họa & Tàu Hải Tặc" },
+      { url: "/sprites/friday-skills.webp?v=2", labelVi: "Bộ tranh 12 Kỹ Năng Robinson" },
+      { url: "/sprites/friday-states.webp?v=2", labelVi: "Bộ tranh Lão Hóa & Mặt Lưng Bài" },
+      { url: "/sprites/friday-phases.webp", labelVi: "3 Thẻ Giai Đoạn (Xanh, Vàng, Đỏ)" },
+      { url: "/sprites/friday-pirates.webp", labelVi: "Bộ 10 Thẻ Tàu Hải Tặc" },
+      { url: "/sprites/friday-robinson.webp", labelVi: "Bộ 5 Thẻ Robinson Khởi Đầu" },
+    ],
+  },
 };
 
 /** Session-level cache so re-entering or re-rendering an already loaded game is instant */

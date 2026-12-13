@@ -14,6 +14,7 @@ import {
   drawHgTableBackdrop2D,
   drawHgTileBack2D,
   drawHgTileFace2D,
+  drawHgTileShadow2D,
   getHgLobbyBgImage,
 } from "@/canvas/carcassonne-hg-art";
 import {
@@ -1162,7 +1163,17 @@ export function CarcassonneHgCanvas({
         }
       }
 
-      // 2. Draw Placed Board Tiles & Pieces
+      // 2. Draw Placed Board Tiles & Pieces in layered passes so shadows never bleed across neighbors
+      const visibleTiles: Array<{
+        tile: CarcassonneHgPlayerView["board"][string];
+        key: string;
+        drawX: number;
+        drawY: number;
+        drawS: number;
+        isPopping: boolean;
+        isRecent: boolean;
+      }> = [];
+
       for (const tile of Object.values(pv.board)) {
         const { sx, sy } = worldToScreen(tile.x, tile.y);
         if (sx + ts < -20 || sy + ts < -20 || sx > w + 20 || sy > h + 20) {
@@ -1172,10 +1183,12 @@ export function CarcassonneHgCanvas({
         let drawX = sx;
         let drawY = sy;
         let drawS = ts;
+        let isPopping = false;
 
         if (lastTilePopRef.current?.key === k) {
           const elapsed = now - lastTilePopRef.current.startMs;
           if (elapsed < 340) {
+            isPopping = true;
             const t = elapsed / 340;
             const scale = 1 + Math.sin(t * Math.PI) * 0.14;
             const diff = ts * (scale - 1);
@@ -1187,12 +1200,74 @@ export function CarcassonneHgCanvas({
 
         const isRecent =
           pv.recentPlacedTile?.x === tile.x && pv.recentPlacedTile?.y === tile.y;
-        drawHgTileFace2D(ctx, tile.templateCode, tile.rotation, drawX, drawY, drawS, {
-          outlineColor: isRecent ? "#fde047" : "#29180d",
-          outlineWidth: isRecent ? 2.4 : 1.4,
+        visibleTiles.push({
+          tile,
+          key: k,
+          drawX,
+          drawY,
+          drawS,
+          isPopping,
+          isRecent,
         });
+      }
 
-        // Draw subtle Hunting Trap bronze tag on covered meadow tiles
+      // 2a. Unified tabletop cast shadow underneath all settled tiles
+      for (const item of visibleTiles) {
+        if (item.isPopping) continue;
+        drawHgTileShadow2D(ctx, item.drawX, item.drawY, item.drawS);
+      }
+
+      // 2b. All settled tile faces (no inter-tile drop shadows)
+      for (const item of visibleTiles) {
+        if (item.isPopping) continue;
+        drawHgTileFace2D(
+          ctx,
+          item.tile.templateCode,
+          item.tile.rotation,
+          item.drawX,
+          item.drawY,
+          item.drawS,
+          {
+            shadow: false,
+            outlineColor: "#29180d",
+            outlineWidth: 1.4,
+          }
+        );
+      }
+
+      // 2c. Popping tile & crisp inset highlight border for recent placed tile
+      for (const item of visibleTiles) {
+        if (item.isPopping) {
+          drawHgTileFace2D(
+            ctx,
+            item.tile.templateCode,
+            item.tile.rotation,
+            item.drawX,
+            item.drawY,
+            item.drawS,
+            {
+              shadow: true,
+              outlineColor: item.isRecent ? "#fde047" : "#29180d",
+              outlineWidth: item.isRecent ? 2.4 : 1.4,
+            }
+          );
+        } else if (item.isRecent) {
+          const dx = Math.round(item.drawX);
+          const dy = Math.round(item.drawY);
+          const ds = Math.round(item.drawS);
+          const radius = Math.max(3, Math.round(ds * 0.065));
+          ctx.save();
+          drawRoundedRect(ctx, dx + 1, dy + 1, ds - 2, ds - 2, radius);
+          ctx.strokeStyle = "#fde047";
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // 2d. Hunting Trap tags & Placed Pieces above all tiles
+      for (const item of visibleTiles) {
+        const { tile, key: k, drawX, drawY, drawS } = item;
         const tpl = HG_TILE_MAP[tile.templateCode];
         if (tpl && tpl.meadows.some((m) => coveredSet.has(`${k}:${m.id}`))) {
           ctx.save();
@@ -1320,6 +1395,7 @@ export function CarcassonneHgCanvas({
           ts,
           {
             alpha: 0.96,
+            shadow: false,
             outlineColor: "#38bdf8",
             outlineWidth: 2.6,
           }
@@ -1430,7 +1506,7 @@ export function CarcassonneHgCanvas({
           sx,
           sy,
           ts,
-          { alpha: 0.9, outlineColor: actColor, outlineWidth: 2.2 }
+          { alpha: 0.9, shadow: false, outlineColor: actColor, outlineWidth: 2.2 }
         );
         ctx.restore();
 
