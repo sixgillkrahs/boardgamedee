@@ -9,12 +9,8 @@ import {
   subscribeToRoom,
   subscribeToRoomPings,
 } from "@/platform/event-bus";
-import {
-  getVoiceParticipants,
-  registerVoiceStream,
-  subscribeToRoomVoice,
-  unregisterVoiceStream,
-} from "@/platform/voice-bus";
+import { subscribeToRoomVoice } from "@/platform/voice-bus";
+import { getVoiceParticipantsDb } from "@/platform/voice-store";
 import { ensureCurrentActor } from "@/platform/session";
 
 const HEARTBEAT_INTERVAL_MS = 10_000;
@@ -51,7 +47,6 @@ export async function GET(
       let unsubscribe: (() => void) | null = null;
       let unsubscribePings: (() => void) | null = null;
       let unsubscribeVoice: (() => void) | null = null;
-      let voiceRegistered = false;
 
       const closeStream = (closeController = true) => {
         if (closed) return;
@@ -81,10 +76,6 @@ export async function GET(
           unsubscribeVoice();
           unsubscribeVoice = null;
         }
-        if (voiceRegistered) {
-          voiceRegistered = false;
-          unregisterVoiceStream(normalizedCode, actor.id);
-        }
         if (closeController) {
           try {
             controller.close();
@@ -95,8 +86,6 @@ export async function GET(
       };
 
       cleanup = () => closeStream(false);
-      registerVoiceStream(normalizedCode, actor.id);
-      voiceRegistered = true;
 
       const safeEnqueue = (chunk: string) => {
         if (closed) return false;
@@ -210,17 +199,21 @@ export async function GET(
         safeEnqueue(`data: ${JSON.stringify({ ping: recentPing })}\n\n`);
       }
 
-      const initialVoice = getVoiceParticipants(normalizedCode);
-      if (initialVoice.length > 0) {
-        safeEnqueue(
-          `data: ${JSON.stringify({
-            voice: {
-              type: "roster",
-              code: normalizedCode,
-              participants: initialVoice,
-            },
-          })}\n\n`
-        );
+      try {
+        const initialVoice = await getVoiceParticipantsDb(normalizedCode);
+        if (!closed && initialVoice.length > 0) {
+          safeEnqueue(
+            `data: ${JSON.stringify({
+              voice: {
+                type: "roster",
+                code: normalizedCode,
+                participants: initialVoice,
+              },
+            })}\n\n`
+          );
+        }
+      } catch {
+        // ignore transient DB error on initial voice snapshot; polling handles sync
       }
 
       let lastMetaKey = "";

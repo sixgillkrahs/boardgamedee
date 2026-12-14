@@ -1,15 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type {
-  VoiceBusEvent,
-  VoiceParticipant,
-  VoiceSignalPayload,
+import {
+  computeVoicePollIntervalMs,
+  type VoiceBusEvent,
+  type VoiceParticipant,
+  type VoiceSignalPayload,
 } from "@/platform/voice-bus";
+
+export type VoicePeerConnectionStatus = "connecting" | "connected" | "failed";
 
 const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun1.l.google.com:19302" },
+  { urls: "stun:stun2.l.google.com:19302" },
+  { urls: "stun:stun.cloudflare.com:3478" },
 ];
 
 function getIceServers(): RTCIceServer[] {
@@ -36,9 +41,12 @@ export interface RoomVoiceController {
   pttMode: boolean;
   pttActive: boolean;
   participants: VoiceParticipant[];
+  peerStates: Record<string, VoicePeerConnectionStatus>;
+  audioBlocked: boolean;
   localMutedPeers: ReadonlySet<string>;
   noticeVi: string | null;
   clearNotice: () => void;
+  unlockAudio: () => void;
   joinVoice: () => Promise<void>;
   leaveVoice: () => Promise<void>;
   toggleMute: () => void;
@@ -70,18 +78,33 @@ export function useRoomVoice(opts: {
   const [pttMode, setPttModeState] = useState(false);
   const [pttActive, setPttActive] = useState(false);
   const [participants, setParticipants] = useState<VoiceParticipant[]>([]);
+  const [peerStates, setPeerStates] = useState<
+    Record<string, VoicePeerConnectionStatus>
+  >({});
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const [localMutedPeers, setLocalMutedPeers] = useState<Set<string>>(
     () => new Set()
   );
   const [noticeVi, setNoticeVi] = useState<string | null>(null);
 
   const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const peerJoinedAtRef = useRef<Map<string, number>>(new Map());
+  const iceRestartedPeersRef = useRef<Set<string>>(new Set());
   const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const audioElsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const localStreamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const vadTimerRef = useRef<number | null>(null);
+  const quickPollTimerRef = useRef<number | null>(null);
+  const pollNowRef = useRef<(() => Promise<void>) | null>(null);
   const lastSpeakSentRef = useRef(false);
+  const lastSignalIdRef = useRef(0);
+  const seenSignalIdsRef = useRef<Set<number>>(new Set());
+  const myActorIdRef = useRef<string | null>(actor?.id ?? null);
+
+  if (actor?.id) {
+    myActorIdRef.current = actor.id;
+  }
 
   const joinedRef = useRef(joined);
   joinedRef.current = joined;
@@ -93,6 +116,8 @@ export function useRoomVoice(opts: {
   deafenedRef.current = deafened;
   const localMutedRef = useRef(localMutedPeers);
   localMutedRef.current = localMutedPeers;
+  const peerStatesRef = useRef(peerStates);
+  peerStatesRef.current = peerStates;
   const actorRef = useRef(actor);
   actorRef.current = actor;
   const seatNoRef = useRef(viewerSeatNo);
@@ -103,6 +128,50 @@ export function useRoomVoice(opts: {
   pttModeRef.current = pttMode;
   const pttActiveRef = useRef(pttActive);
   pttActiveRef.current = pttActive;
+
+  const ensureAudioContext = useCallback((): AudioContext | null => {
+    if (typeof window === "undefined") return null;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
+      try {
+        audioCtxRef.current = new AudioCtx();
+      } catch {
+        return null;
+      }
+    }
+    if (audioCtxRef.current.state === "suspended") {
+      void audioCtxRef.current.resume().catch(() => {});
+    }
+    return audioCtxRef.current;
+  }, []);
+
+  const unlockAudio = useCallback(() => {
+    ensureAudioContext();
+    let anyFailed = false;
+    for (const el of audioElsRef.current.values()) {
+      el.play().catch(() => {
+        anyFailed = true;
+      });
+    }
+    if (!anyFailed) {
+      setAudioBlocked(false);
+    }
+  }, [ensureAudioContext]);
+
+  const scheduleQuickPoll = useCallback((delayMs = 450) => {
+    if (!joinedRef.current) return;
+    if (quickPollTimerRef.current !== null) return;
+    quickPollTimerRef.current = window.setTimeout(() => {
+      quickPollTimerRef.current = null;
+      if (joinedRef.current && pollNowRef.current) {
+        void pollNowRef.current();
+      }
+    }, delayMs);
+  }, []);
 
   const postVoice = useCallback(async (payload: Record<string, unknown>) => {
     const curActor = actorRef.current;
@@ -148,37 +217,65 @@ export function useRoomVoice(opts: {
     []
   );
 
-  const closePeer = useCallback((peerId: string) => {
-    const pc = peersRef.current.get(peerId);
-    if (pc) {
-      try {
-        pc.onicecandidate = null;
-        pc.ontrack = null;
-        pc.onconnectionstatechange = null;
-        pc.close();
-      } catch {
-        // ignore
+  const setSinglePeerState = useCallback(
+    (peerId: string, status: VoicePeerConnectionStatus | null) => {
+      setPeerStates((prev) => {
+        if (status === null) {
+          if (!(peerId in prev)) return prev;
+          const copy = { ...prev };
+          delete copy[peerId];
+          return copy;
+        }
+        if (prev[peerId] === status) return prev;
+        return { ...prev, [peerId]: status };
+      });
+    },
+    []
+  );
+
+  const closePeer = useCallback(
+    (peerId: string) => {
+      const pc = peersRef.current.get(peerId);
+      if (pc) {
+        try {
+          pc.onicecandidate = null;
+          pc.ontrack = null;
+          pc.onconnectionstatechange = null;
+          pc.oniceconnectionstatechange = null;
+          pc.close();
+        } catch {
+          // ignore
+        }
+        peersRef.current.delete(peerId);
       }
-      peersRef.current.delete(peerId);
-    }
-    pendingIceRef.current.delete(peerId);
-    const el = audioElsRef.current.get(peerId);
-    if (el) {
-      try {
-        el.pause();
-        el.srcObject = null;
-        el.remove();
-      } catch {
-        // ignore
+      peerJoinedAtRef.current.delete(peerId);
+      iceRestartedPeersRef.current.delete(peerId);
+      pendingIceRef.current.delete(peerId);
+      setSinglePeerState(peerId, null);
+
+      const el = audioElsRef.current.get(peerId);
+      if (el) {
+        try {
+          el.pause();
+          el.srcObject = null;
+          el.remove();
+        } catch {
+          // ignore
+        }
+        audioElsRef.current.delete(peerId);
       }
-      audioElsRef.current.delete(peerId);
-    }
-  }, []);
+    },
+    [setSinglePeerState]
+  );
 
   const teardownMediaAndPeers = useCallback(() => {
     if (vadTimerRef.current !== null) {
       window.clearInterval(vadTimerRef.current);
       vadTimerRef.current = null;
+    }
+    if (quickPollTimerRef.current !== null) {
+      window.clearTimeout(quickPollTimerRef.current);
+      quickPollTimerRef.current = null;
     }
     if (audioCtxRef.current) {
       audioCtxRef.current.close().catch(() => {});
@@ -193,10 +290,13 @@ export function useRoomVoice(opts: {
     for (const peerId of Array.from(peersRef.current.keys())) {
       closePeer(peerId);
     }
+    seenSignalIdsRef.current.clear();
+    lastSignalIdRef.current = 0;
     lastSpeakSentRef.current = false;
     setIsSpeaking(false);
     setHasMic(false);
     setPttActive(false);
+    setAudioBlocked(false);
   }, [closePeer]);
 
   const flushPendingIce = useCallback(
@@ -215,6 +315,33 @@ export function useRoomVoice(opts: {
     []
   );
 
+  const sendOfferToPeer = useCallback(
+    async (
+      peerId: string,
+      pc: RTCPeerConnection,
+      options?: { iceRestart?: boolean }
+    ) => {
+      try {
+        const offer = await pc.createOffer(options);
+        await pc.setLocalDescription(offer);
+        if (pc.localDescription?.sdp) {
+          await postVoice({
+            type: "SIGNAL",
+            toActorId: peerId,
+            payload: {
+              kind: "offer",
+              sdp: pc.localDescription.sdp,
+            },
+          });
+          scheduleQuickPoll(450);
+        }
+      } catch {
+        // ignore transient negotiation failure
+      }
+    },
+    [postVoice, scheduleQuickPoll]
+  );
+
   const ensurePeerConnection = useCallback(
     (peerId: string): RTCPeerConnection => {
       const existing = peersRef.current.get(peerId);
@@ -222,6 +349,7 @@ export function useRoomVoice(opts: {
 
       const pc = new RTCPeerConnection({ iceServers: getIceServers() });
       peersRef.current.set(peerId, pc);
+      setSinglePeerState(peerId, "connecting");
 
       const stream = localStreamRef.current;
       if (stream && stream.getAudioTracks().length > 0) {
@@ -259,71 +387,120 @@ export function useRoomVoice(opts: {
         audio.srcObject = remoteStream;
         audio.muted =
           deafenedRef.current || localMutedRef.current.has(peerId);
-        audio.play().catch(() => {});
+        audio
+          .play()
+          .then(() => {
+            setAudioBlocked(false);
+          })
+          .catch(() => {
+            setAudioBlocked(true);
+          });
       };
 
-      pc.onconnectionstatechange = () => {
+      const handleConnState = () => {
+        const st = pc.connectionState;
+        const iceSt = pc.iceConnectionState;
         if (
-          pc.connectionState === "failed" ||
-          pc.connectionState === "closed"
+          st === "connected" ||
+          iceSt === "connected" ||
+          iceSt === "completed"
         ) {
-          // Keep entry until roster removes peer or retry via ICE restart if needed
+          setSinglePeerState(peerId, "connected");
+          return;
+        }
+        if (st === "failed" || iceSt === "failed") {
+          const myId = myActorIdRef.current;
+          if (
+            myId &&
+            myId < peerId &&
+            !iceRestartedPeersRef.current.has(peerId)
+          ) {
+            iceRestartedPeersRef.current.add(peerId);
+            setSinglePeerState(peerId, "connecting");
+            void sendOfferToPeer(peerId, pc, { iceRestart: true });
+            return;
+          }
+          setSinglePeerState(peerId, "failed");
+          return;
+        }
+        if (st !== "closed") {
+          setSinglePeerState(peerId, "connecting");
         }
       };
 
+      pc.onconnectionstatechange = handleConnState;
+      pc.oniceconnectionstatechange = handleConnState;
+
       return pc;
     },
-    [postVoice]
+    [postVoice, sendOfferToPeer, setSinglePeerState]
   );
 
   const reconcileMesh = useCallback(
     async (roster: VoiceParticipant[]) => {
       if (!joinedRef.current) return;
-      const myId = actorRef.current?.id;
+      const myId = myActorIdRef.current;
       if (!myId) return;
 
-      const remoteIds = new Set(
-        roster.filter((p) => p.actorId !== myId).map((p) => p.actorId)
+      const remoteMap = new Map(
+        roster
+          .filter((p) => p.actorId !== myId)
+          .map((p) => [p.actorId, p] as const)
       );
 
       for (const existingId of Array.from(peersRef.current.keys())) {
-        if (!remoteIds.has(existingId)) {
+        const remote = remoteMap.get(existingId);
+        if (!remote) {
+          closePeer(existingId);
+          continue;
+        }
+        // If remote actor left and rejoined, reset our peer connection cleanly
+        const prevJoinedAt = peerJoinedAtRef.current.get(existingId);
+        if (
+          prevJoinedAt !== undefined &&
+          remote.joinedAtMs > 0 &&
+          prevJoinedAt !== remote.joinedAtMs
+        ) {
           closePeer(existingId);
         }
       }
 
-      for (const peerId of remoteIds) {
+      for (const [peerId, remote] of remoteMap.entries()) {
         if (peersRef.current.has(peerId)) continue;
+        peerJoinedAtRef.current.set(peerId, remote.joinedAtMs);
         const pc = ensurePeerConnection(peerId);
         // Deterministic offer initiator avoids offer collision glare
         if (myId < peerId) {
-          try {
-            const offer = await pc.createOffer();
-            await pc.setLocalDescription(offer);
-            if (pc.localDescription?.sdp) {
-              await postVoice({
-                type: "SIGNAL",
-                toActorId: peerId,
-                payload: {
-                  kind: "offer",
-                  sdp: pc.localDescription.sdp,
-                },
-              });
-            }
-          } catch {
-            // ignore transient negotiation failure
-          }
+          await sendOfferToPeer(peerId, pc);
         }
       }
     },
-    [closePeer, ensurePeerConnection, postVoice]
+    [closePeer, ensurePeerConnection, sendOfferToPeer]
   );
 
   const handleIncomingSignal = useCallback(
-    async (fromActorId: string, payload: VoiceSignalPayload) => {
+    async (
+      fromActorId: string,
+      payload: VoiceSignalPayload,
+      signalId?: number
+    ) => {
       if (!joinedRef.current) return;
-      const myId = actorRef.current?.id;
+      const myId = myActorIdRef.current;
       if (!myId || fromActorId === myId) return;
+
+      if (typeof signalId === "number" && signalId > 0) {
+        if (seenSignalIdsRef.current.has(signalId)) return;
+        seenSignalIdsRef.current.add(signalId);
+        if (seenSignalIdsRef.current.size > 500) {
+          const first = seenSignalIdsRef.current.values().next().value;
+          if (typeof first === "number") {
+            seenSignalIdsRef.current.delete(first);
+          }
+        }
+        if (signalId > lastSignalIdRef.current) {
+          lastSignalIdRef.current = signalId;
+        }
+      }
 
       const pc = ensurePeerConnection(fromActorId);
 
@@ -351,6 +528,7 @@ export function useRoomVoice(opts: {
                 sdp: pc.localDescription.sdp,
               },
             });
+            scheduleQuickPoll(450);
           }
         } catch {
           // ignore
@@ -383,7 +561,7 @@ export function useRoomVoice(opts: {
         }
       }
     },
-    [ensurePeerConnection, flushPendingIce, postVoice]
+    [ensurePeerConnection, flushPendingIce, postVoice, scheduleQuickPoll]
   );
 
   const handleVoiceBusEvent = useCallback(
@@ -397,7 +575,11 @@ export function useRoomVoice(opts: {
         return;
       }
       if (event.type === "signal") {
-        void handleIncomingSignal(event.fromActorId, event.payload);
+        void handleIncomingSignal(
+          event.fromActorId,
+          event.payload,
+          event.signalId
+        );
       }
     },
     [handleIncomingSignal, reconcileMesh]
@@ -405,15 +587,10 @@ export function useRoomVoice(opts: {
 
   const startVadLoop = useCallback(
     (stream: MediaStream) => {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext })
-          .webkitAudioContext;
-      if (!AudioCtx) return;
+      const ctx = ensureAudioContext();
+      if (!ctx) return;
 
       try {
-        const ctx = new AudioCtx();
-        audioCtxRef.current = ctx;
         const source = ctx.createMediaStreamSource(stream);
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
@@ -457,13 +634,16 @@ export function useRoomVoice(opts: {
         // VAD optional if AudioContext blocked
       }
     },
-    [postVoice]
+    [ensureAudioContext, postVoice]
   );
 
   const joinVoice = useCallback(async () => {
     if (joinedRef.current || connecting) return;
     setConnecting(true);
     setNoticeVi(null);
+
+    // Unlock audio output immediately inside the user click gesture (critical for Safari/iOS)
+    ensureAudioContext();
 
     try {
       let acquiredMic = false;
@@ -515,6 +695,13 @@ export function useRoomVoice(opts: {
         muted: initialMuted,
       });
 
+      if (typeof data?.actorId === "string" && data.actorId) {
+        myActorIdRef.current = data.actorId;
+      }
+      if (typeof data?.latestSignalId === "number") {
+        lastSignalIdRef.current = data.latestSignalId;
+      }
+
       joinedRef.current = true;
       setJoined(true);
       if (Array.isArray(data?.participants)) {
@@ -525,6 +712,7 @@ export function useRoomVoice(opts: {
       if (acquiredMic && stream) {
         startVadLoop(stream);
       }
+      scheduleQuickPoll(400);
     } catch (err: unknown) {
       teardownMediaAndPeers();
       setNoticeVi(
@@ -537,8 +725,10 @@ export function useRoomVoice(opts: {
     }
   }, [
     connecting,
+    ensureAudioContext,
     postVoice,
     reconcileMesh,
+    scheduleQuickPoll,
     startVadLoop,
     syncTrackEnabled,
     teardownMediaAndPeers,
@@ -565,8 +755,8 @@ export function useRoomVoice(opts: {
 
   const toggleMute = useCallback(() => {
     if (!joinedRef.current || !hasMicRef.current) return;
+    unlockAudio();
     if (pttModeRef.current) {
-      // Switching out of PTT mode back to open mic when tapping quick mute
       setPttModeState(false);
       setPttActive(false);
     }
@@ -582,7 +772,7 @@ export function useRoomVoice(opts: {
       muted: nextMuted,
       ...(nextMuted ? { speaking: false } : {}),
     }).catch(() => {});
-  }, [postVoice, syncTrackEnabled]);
+  }, [postVoice, syncTrackEnabled, unlockAudio]);
 
   const setPttMode = useCallback(
     (enabled: boolean) => {
@@ -609,6 +799,7 @@ export function useRoomVoice(opts: {
     (pressed: boolean) => {
       if (!joinedRef.current || !hasMicRef.current || !pttModeRef.current) return;
       if (pressed === pttActiveRef.current) return;
+      if (pressed) unlockAudio();
       setPttActive(pressed);
       const nextMuted = !pressed;
       setMuted(nextMuted);
@@ -623,14 +814,15 @@ export function useRoomVoice(opts: {
         ...(nextMuted ? { speaking: false } : {}),
       }).catch(() => {});
     },
-    [postVoice, syncTrackEnabled]
+    [postVoice, syncTrackEnabled, unlockAudio]
   );
 
   const toggleDeafen = useCallback(() => {
+    unlockAudio();
     const next = !deafenedRef.current;
     setDeafened(next);
     syncAudioElementsMute(next, localMutedRef.current);
-  }, [syncAudioElementsMute]);
+  }, [syncAudioElementsMute, unlockAudio]);
 
   const toggleLocalMutePeer = useCallback(
     (peerActorId: string) => {
@@ -644,6 +836,83 @@ export function useRoomVoice(opts: {
     },
     [syncAudioElementsMute]
   );
+
+  // Adaptive Postgres polling loop (cross-container signaling on Vercel Serverless)
+  useEffect(() => {
+    let cancelled = false;
+    let timer: number | null = null;
+
+    const runPoll = async () => {
+      if (cancelled) return;
+      try {
+        const afterId = joinedRef.current ? lastSignalIdRef.current : 0;
+        const res = await fetch(
+          `/api/rooms/${roomCodeRef.current}/voice?afterId=${afterId}`,
+          { cache: "no-store" }
+        );
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          participants?: VoiceParticipant[];
+          signals?: Array<{
+            id: number;
+            fromActorId: string;
+            toActorId: string;
+            payload: VoiceSignalPayload;
+          }>;
+          latestSignalId?: number;
+        };
+
+        if (Array.isArray(data.participants)) {
+          setParticipants(data.participants);
+          if (joinedRef.current) {
+            await reconcileMesh(data.participants);
+          }
+        }
+        if (joinedRef.current && Array.isArray(data.signals)) {
+          for (const sig of data.signals) {
+            await handleIncomingSignal(sig.fromActorId, sig.payload, sig.id);
+          }
+        }
+        if (
+          typeof data.latestSignalId === "number" &&
+          data.latestSignalId > lastSignalIdRef.current
+        ) {
+          lastSignalIdRef.current = data.latestSignalId;
+        }
+      } catch {
+        // ignore transient poll error
+      }
+    };
+
+    pollNowRef.current = runPoll;
+
+    const loop = async () => {
+      if (cancelled) return;
+      await runPoll();
+      if (cancelled) return;
+
+      const myId = myActorIdRef.current;
+      const hasPendingPeers =
+        joinedRef.current &&
+        Array.from(peersRef.current.entries()).some(
+          ([pid]) => pid !== myId && peerStatesRef.current[pid] !== "connected"
+        );
+      const delay = computeVoicePollIntervalMs({
+        joined: joinedRef.current,
+        hasPendingPeers,
+      });
+      timer = window.setTimeout(loop, delay);
+    };
+
+    const initialDelay = joined ? 500 : 1_200;
+    timer = window.setTimeout(loop, initialDelay);
+
+    return () => {
+      cancelled = true;
+      pollNowRef.current = null;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [roomCode, joined, handleIncomingSignal, reconcileMesh]);
 
   // Space-to-talk shortcut in PTT mode (ignored when typing in inputs/chat)
   useEffect(() => {
@@ -689,12 +958,9 @@ export function useRoomVoice(opts: {
     };
   }, [hasMic, joined, pttDisabled, pttMode, setPttPressed]);
 
-  // Keepalive heartbeat + unload beacon cleanup while joined
+  // Unload beacon cleanup while joined (DB polling already refreshes lastSeenMs)
   useEffect(() => {
     if (!joined) return;
-    const hbTimer = window.setInterval(() => {
-      void postVoice({ type: "HEARTBEAT" }).catch(() => {});
-    }, 20_000);
 
     const onUnload = () => {
       if (!joinedRef.current) return;
@@ -718,11 +984,10 @@ export function useRoomVoice(opts: {
     window.addEventListener("pagehide", onUnload);
     window.addEventListener("beforeunload", onUnload);
     return () => {
-      window.clearInterval(hbTimer);
       window.removeEventListener("pagehide", onUnload);
       window.removeEventListener("beforeunload", onUnload);
     };
-  }, [joined, postVoice]);
+  }, [joined]);
 
   // Cleanup all streams and peers when leaving room page
   useEffect(() => {
@@ -741,9 +1006,12 @@ export function useRoomVoice(opts: {
     pttMode,
     pttActive,
     participants,
+    peerStates,
+    audioBlocked,
     localMutedPeers,
     noticeVi,
     clearNotice: useCallback(() => setNoticeVi(null), []),
+    unlockAudio,
     joinVoice,
     leaveVoice,
     toggleMute,

@@ -1,6 +1,15 @@
 export const VOICE_STALE_TTL_MS = 45_000;
+export const VOICE_SIGNAL_TTL_MS = 30_000;
 const MAX_SDP_LENGTH = 32_768;
 const MAX_ICE_LENGTH = 2_048;
+
+export function computeVoicePollIntervalMs(opts: {
+  joined: boolean;
+  hasPendingPeers: boolean;
+}): number {
+  if (!opts.joined) return 8_000;
+  return opts.hasPendingPeers ? 750 : 3_500;
+}
 
 export interface VoiceParticipant {
   actorId: string;
@@ -30,6 +39,7 @@ export type VoiceBusEvent =
       fromActorId: string;
       toActorId: string;
       payload: VoiceSignalPayload;
+      signalId?: number;
     };
 
 type VoiceListener = (event: VoiceBusEvent) => void;
@@ -207,7 +217,9 @@ export function updateVoiceState(input: {
   return { ok: true, changed, participants: list };
 }
 
-function validateSignalPayload(payload: VoiceSignalPayload): string | null {
+export function validateVoiceSignalPayload(
+  payload: VoiceSignalPayload
+): string | null {
   if (!payload || typeof payload !== "object") {
     return "Dữ liệu tín hiệu thoại không hợp lệ.";
   }
@@ -234,6 +246,43 @@ function validateSignalPayload(payload: VoiceSignalPayload): string | null {
   return "Loại tín hiệu WebRTC không được hỗ trợ.";
 }
 
+export function broadcastVoiceRosterSnapshot(
+  code: string,
+  participants: VoiceParticipant[]
+): void {
+  broadcastRoster(code, participants);
+}
+
+export function emitLocalVoiceSignal(input: {
+  code: string;
+  fromActorId: string;
+  toActorId: string;
+  payload: VoiceSignalPayload;
+  signalId?: number;
+}): void {
+  const normalized = normalizeCode(input.code);
+  const targetListeners = getListenersRoot()
+    .get(normalized)
+    ?.get(input.toActorId);
+  if (!targetListeners) return;
+
+  const event: VoiceBusEvent = {
+    type: "signal",
+    code: normalized,
+    fromActorId: input.fromActorId,
+    toActorId: input.toActorId,
+    payload: input.payload,
+    ...(typeof input.signalId === "number" ? { signalId: input.signalId } : {}),
+  };
+  for (const listener of targetListeners) {
+    try {
+      listener(event);
+    } catch {
+      // ignore isolated listener error
+    }
+  }
+}
+
 export function relayVoiceSignal(input: {
   code: string;
   fromActorId: string;
@@ -247,7 +296,7 @@ export function relayVoiceSignal(input: {
     return { ok: false, error: "Người nhận tín hiệu thoại không hợp lệ." };
   }
 
-  const validationError = validateSignalPayload(input.payload);
+  const validationError = validateVoiceSignalPayload(input.payload);
   if (validationError) {
     return { ok: false, error: validationError };
   }
@@ -261,25 +310,12 @@ export function relayVoiceSignal(input: {
     };
   }
 
-  const targetListeners = getListenersRoot()
-    .get(normalized)
-    ?.get(input.toActorId);
-  if (targetListeners) {
-    const event: VoiceBusEvent = {
-      type: "signal",
-      code: normalized,
-      fromActorId: input.fromActorId,
-      toActorId: input.toActorId,
-      payload: input.payload,
-    };
-    for (const listener of targetListeners) {
-      try {
-        listener(event);
-      } catch {
-        // ignore isolated listener error
-      }
-    }
-  }
+  emitLocalVoiceSignal({
+    code: normalized,
+    fromActorId: input.fromActorId,
+    toActorId: input.toActorId,
+    payload: input.payload,
+  });
 
   return { ok: true };
 }

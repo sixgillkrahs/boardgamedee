@@ -119,6 +119,8 @@ export function RoomVoiceHeaderControl({
   const activeCount = voice.participants.length;
   const anySpeaking = voice.participants.some((p) => p.speaking);
   const micLive = voice.joined && voice.hasMic && !voice.muted;
+  const hasFailedPeer =
+    voice.joined && Object.values(voice.peerStates).includes("failed");
 
   const handleJoinClick = async () => {
     await voice.joinVoice();
@@ -264,6 +266,22 @@ export function RoomVoiceHeaderControl({
               </div>
             )}
 
+            {voice.joined && voice.audioBlocked && (
+              <button
+                type="button"
+                onClick={voice.unlockAudio}
+                className="w-full min-h-[38px] rounded-xl border-[2px] border-[#1d1a4a] bg-[#fde047] hover:bg-[#facc15] px-3 py-1.5 text-[11px] font-black text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] cursor-pointer"
+              >
+                Bấm để bật phát loa thoại trên trình duyệt
+              </button>
+            )}
+
+            {hasFailedPeer && (
+              <div className="rounded-xl border-[2px] border-[#991b1b] bg-[#fee2e2] px-2.5 py-2 text-[11px] font-bold text-[#991b1b] leading-snug">
+                Mạng di động/Wi-Fi đang chặn kết nối P2P trực tiếp. Hãy thử cùng Wi-Fi hoặc cấu hình TURN qua biến môi trường NEXT_PUBLIC_ICE_SERVERS_JSON trên Vercel.
+              </div>
+            )}
+
             {voice.joined && (
               <>
                 {/* Mode switch: Thoai tu do vs Giu de noi (PTT) */}
@@ -365,6 +383,7 @@ export function RoomVoiceHeaderControl({
                   {voice.participants.map((p) => {
                     const isSelf = p.actorId === myActorId;
                     const peerMutedLocally = voice.localMutedPeers.has(p.actorId);
+                    const peerStatus = voice.peerStates[p.actorId];
                     return (
                       <div
                         key={p.actorId}
@@ -395,6 +414,23 @@ export function RoomVoiceHeaderControl({
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {!isSelf && voice.joined && peerStatus && (
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-black ${
+                                peerStatus === "connected"
+                                  ? "bg-[#dcfce7] text-[#166534]"
+                                  : peerStatus === "failed"
+                                    ? "bg-[#fee2e2] text-[#991b1b]"
+                                    : "bg-[#fef3c7] text-[#92400e]"
+                              }`}
+                            >
+                              {peerStatus === "connected"
+                                ? "Đã nối"
+                                : peerStatus === "failed"
+                                  ? "Chặn P2P"
+                                  : "Đang nối…"}
+                            </span>
+                          )}
                           {p.muted ? (
                             <span className="rounded-md bg-[#fee2e2] px-1.5 py-0.5 text-[9.5px] font-black text-[#991b1b]">
                               Tắt mic
@@ -499,10 +535,21 @@ export function RoomVoiceFloatingHud({
   );
 
   const showPtt = voice.joined && voice.pttMode && voice.hasMic;
-  if (!showPtt && speakingPeers.length === 0) return null;
+  const showUnlock = voice.joined && voice.audioBlocked;
+  if (!showPtt && !showUnlock && speakingPeers.length === 0) return null;
 
   return (
     <div className="pointer-events-none fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] left-[max(0.625rem,env(safe-area-inset-left))] z-30 flex flex-col items-start gap-1.5">
+      {showUnlock && (
+        <button
+          type="button"
+          onClick={voice.unlockAudio}
+          className="pointer-events-auto min-h-[38px] px-3 rounded-xl border-[2px] border-[#1d1a4a] bg-[#fde047] hover:bg-[#facc15] text-[#1d1a4a] shadow-[3px_3px_0_#1d1a4a] text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer"
+        >
+          <VolumeOnSmallIcon className="h-3.5 w-3.5 shrink-0" />
+          <span>Bấm để bật phát loa thoại</span>
+        </button>
+      )}
       {speakingPeers.length > 0 && (
         <div className="rounded-xl border-[2px] border-[#1d1a4a] bg-[#052e16]/90 text-[#bbf7d0] px-2.5 py-1 shadow-[3px_3px_0_#1d1a4a] inline-flex items-center gap-1.5 text-[11px] font-black max-w-[calc(100vw-1.5rem)]">
           <VolumeOnSmallIcon className="h-3.5 w-3.5 text-[#4ade80] shrink-0" />

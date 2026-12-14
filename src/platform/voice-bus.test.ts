@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   VOICE_STALE_TTL_MS,
+  computeVoicePollIntervalMs,
   getVoiceParticipants,
   joinVoiceRoom,
   leaveVoiceRoom,
@@ -10,6 +11,7 @@ import {
   subscribeToRoomVoice,
   unregisterVoiceStream,
   updateVoiceState,
+  validateVoiceSignalPayload,
   type VoiceBusEvent,
 } from "./voice-bus";
 
@@ -200,5 +202,20 @@ describe("voice-bus module", () => {
       participants: [],
     });
     unsub();
+  });
+
+  it("validates signal payloads and computes adaptive Serverless poll intervals", () => {
+    expect(validateVoiceSignalPayload({ kind: "offer", sdp: "v=0..." })).toBeNull();
+    expect(validateVoiceSignalPayload({ kind: "offer", sdp: "" })).not.toBeNull();
+    expect(
+      validateVoiceSignalPayload({
+        kind: "ice",
+        candidate: { candidate: "a".repeat(2_050) },
+      })
+    ).not.toBeNull();
+
+    expect(computeVoicePollIntervalMs({ joined: false, hasPendingPeers: true })).toBe(8_000);
+    expect(computeVoicePollIntervalMs({ joined: true, hasPendingPeers: true })).toBe(750);
+    expect(computeVoicePollIntervalMs({ joined: true, hasPendingPeers: false })).toBe(3_500);
   });
 });

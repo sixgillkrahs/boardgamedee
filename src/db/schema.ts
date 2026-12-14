@@ -1,9 +1,11 @@
 import {
+  bigint,
   boolean,
   index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   serial,
   text,
   timestamp,
@@ -113,5 +115,42 @@ export const channelMessages = pgTable(
   },
   (table) => [
     index("channel_messages_match_id_id_idx").on(table.matchId, table.id),
+  ]
+);
+
+export const voiceParticipants = pgTable(
+  "voice_participants",
+  {
+    roomCode: text("room_code").notNull(),
+    actorId: text("actor_id").notNull(),
+    displayName: text("display_name").notNull(),
+    seatNo: integer("seat_no"),
+    avatarUrl: text("avatar_url"),
+    muted: boolean("muted").default(false).notNull(),
+    speaking: boolean("speaking").default(false).notNull(),
+    joinedAtMs: bigint("joined_at_ms", { mode: "number" }).notNull(),
+    lastSeenMs: bigint("last_seen_ms", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.roomCode, table.actorId] }),
+  ]
+);
+
+export const voiceSignals = pgTable(
+  "voice_signals",
+  {
+    id: serial("id").primaryKey(),
+    roomCode: text("room_code").notNull(),
+    fromActorId: text("from_actor_id").notNull(),
+    toActorId: text("to_actor_id").notNull(),
+    payload: jsonb("payload").notNull(),
+    createdAtMs: bigint("created_at_ms", { mode: "number" }).notNull(),
+  },
+  (table) => [
+    index("voice_signals_room_target_idx").on(
+      table.roomCode,
+      table.toActorId,
+      table.id
+    ),
   ]
 );

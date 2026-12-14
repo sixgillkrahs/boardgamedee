@@ -5,23 +5,49 @@ import {
   getVerifiedActorIdFromCookie,
 } from "@/platform/session";
 import {
-  getVoiceParticipants,
-  joinVoiceRoom,
-  leaveVoiceRoom,
-  relayVoiceSignal,
-  updateVoiceState,
-  type VoiceSignalPayload,
-} from "@/platform/voice-bus";
+  joinVoiceRoomDb,
+  leaveVoiceRoomDb,
+  pollVoiceRoomDb,
+  relayVoiceSignalDb,
+  updateVoiceStateDb,
+} from "@/platform/voice-store";
+import type { VoiceSignalPayload } from "@/platform/voice-bus";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ code: string }> }
 ) {
-  const { code } = await context.params;
-  const normalizedCode = code.trim().toUpperCase();
-  return NextResponse.json({
-    participants: getVoiceParticipants(normalizedCode),
-  });
+  try {
+    const { code } = await context.params;
+    const normalizedCode = code.trim().toUpperCase();
+    const url = new URL(request.url);
+    const afterRaw = Number(url.searchParams.get("afterId") ?? "0");
+    const afterSignalId =
+      Number.isFinite(afterRaw) && afterRaw > 0 ? Math.floor(afterRaw) : 0;
+
+    const actorId = await getVerifiedActorIdFromCookie();
+    const data = await pollVoiceRoomDb({
+      code: normalizedCode,
+      actorId,
+      afterSignalId,
+    });
+
+    return NextResponse.json(data, {
+      headers: {
+        "Cache-Control": "no-store, no-cache, must-revalidate",
+      },
+    });
+  } catch (err: unknown) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : "Không thể đồng bộ kênh thoại.",
+      },
+      { status: 500 }
+    );
+  }
 }
 
 export async function POST(
@@ -66,7 +92,7 @@ export async function POST(
           typeof body.seatNo === "number" && Number.isFinite(body.seatNo)
             ? body.seatNo
             : null;
-        const participants = joinVoiceRoom({
+        const result = await joinVoiceRoomDb({
           code: normalizedCode,
           actorId,
           displayName,
@@ -74,16 +100,21 @@ export async function POST(
           avatarUrl,
           muted: typeof body.muted === "boolean" ? body.muted : false,
         });
-        return NextResponse.json({ ok: true, actorId, participants });
+        return NextResponse.json({
+          ok: true,
+          actorId,
+          participants: result.participants,
+          latestSignalId: result.latestSignalId,
+        });
       }
 
       case "LEAVE": {
-        const participants = leaveVoiceRoom(normalizedCode, actorId);
+        const participants = await leaveVoiceRoomDb(normalizedCode, actorId);
         return NextResponse.json({ ok: true, participants });
       }
 
       case "STATE": {
-        const result = updateVoiceState({
+        const result = await updateVoiceStateDb({
           code: normalizedCode,
           actorId,
           muted: typeof body.muted === "boolean" ? body.muted : undefined,
@@ -97,7 +128,7 @@ export async function POST(
       }
 
       case "HEARTBEAT": {
-        const result = updateVoiceState({
+        const result = await updateVoiceStateDb({
           code: normalizedCode,
           actorId,
         });
@@ -111,7 +142,7 @@ export async function POST(
         const toActorId =
           typeof body.toActorId === "string" ? body.toActorId.trim() : "";
         const payload = body.payload as VoiceSignalPayload;
-        const relayed = relayVoiceSignal({
+        const relayed = await relayVoiceSignalDb({
           code: normalizedCode,
           fromActorId: actorId,
           toActorId,
@@ -123,7 +154,7 @@ export async function POST(
             { status: 400 }
           );
         }
-        return NextResponse.json({ ok: true });
+        return NextResponse.json({ ok: true, signalId: relayed.signalId });
       }
 
       default:
