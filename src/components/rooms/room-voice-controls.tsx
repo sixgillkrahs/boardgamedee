@@ -366,6 +366,57 @@ export function RoomVoiceHeaderControl({
                     <strong>Giữ để nói</strong> ở góc dưới trái trên điện thoại.
                   </p>
                 )}
+
+                {/* Local Mic Level Meter + Device Selector + Speaker Test */}
+                <div className="rounded-xl border-[2px] border-[#1d1a4a]/20 bg-white p-2 space-y-2">
+                  {voice.hasMic && (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[10px] font-extrabold text-[#475569]">
+                        <span>Mức thu micro</span>
+                        <span className="font-mono text-[#1d1a4a]">
+                          {voice.muted ? "Đã tắt" : `${voice.localMicLevel}%`}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-[#e2e8f0] overflow-hidden border border-[#1d1a4a]/25">
+                        <div
+                          className="h-full bg-[#22c55e] transition-all duration-100"
+                          style={{
+                            width: `${voice.muted ? 0 : voice.localMicLevel}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-1.5">
+                    {voice.hasMic && voice.audioInputDevices.length > 0 && (
+                      <select
+                        value={voice.selectedDeviceId}
+                        onChange={(e) =>
+                          void voice.selectAudioInput(e.target.value)
+                        }
+                        aria-label="Chọn micro"
+                        className="min-w-0 flex-1 h-8 rounded-lg border-[1.8px] border-[#1d1a4a] bg-[#fbfaff] px-2 text-[11px] font-bold text-[#1d1a4a] truncate cursor-pointer"
+                      >
+                        {voice.audioInputDevices.map((dev) => (
+                          <option key={dev.deviceId} value={dev.deviceId}>
+                            {dev.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={voice.playTestTone}
+                      className="shrink-0 h-8 rounded-lg border-[1.8px] border-[#1d1a4a] bg-[#fef08a] hover:bg-[#fde047] px-2.5 text-[11px] font-black text-[#1d1a4a] inline-flex items-center gap-1 cursor-pointer"
+                      title="Phát âm thanh kiểm tra loa"
+                    >
+                      <VolumeOnSmallIcon className="h-3.5 w-3.5 shrink-0" />
+                      <span>Thử loa</span>
+                    </button>
+                  </div>
+                </div>
               </>
             )}
 
@@ -384,6 +435,10 @@ export function RoomVoiceHeaderControl({
                     const isSelf = p.actorId === myActorId;
                     const peerMutedLocally = voice.localMutedPeers.has(p.actorId);
                     const peerStatus = voice.peerStates[p.actorId];
+                    const peerStat = voice.peerAudioStats[p.actorId];
+                    const rxKb = peerStat
+                      ? Math.round(peerStat.bytesReceived / 1024)
+                      : 0;
                     return (
                       <div
                         key={p.actorId}
@@ -413,7 +468,7 @@ export function RoomVoiceHeaderControl({
                           )}
                         </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center gap-1 shrink-0">
                           {!isSelf && voice.joined && peerStatus && (
                             <span
                               className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-black ${
@@ -423,9 +478,16 @@ export function RoomVoiceHeaderControl({
                                     ? "bg-[#fee2e2] text-[#991b1b]"
                                     : "bg-[#fef3c7] text-[#92400e]"
                               }`}
+                              title={
+                                peerStat
+                                  ? `Gửi ${Math.round(peerStat.bytesSent / 1024)}KB / Nhận ${rxKb}KB`
+                                  : undefined
+                              }
                             >
                               {peerStatus === "connected"
-                                ? "Đã nối"
+                                ? peerStat && peerStat.bytesReceived > 0
+                                  ? `Đã nối (${rxKb}KB)`
+                                  : "Đã nối"
                                 : peerStatus === "failed"
                                   ? "Chặn P2P"
                                   : "Đang nối…"}
