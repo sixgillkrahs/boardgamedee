@@ -5,6 +5,13 @@ import type { RoomSnapshotForActor } from "@/platform/coordinator";
 import type { RoomPingEvent, RoomPingKind } from "@/platform/event-bus";
 import { RoomChatDrawer } from "@/components/rooms/room-chat-drawer";
 import {
+  RoomVoiceExpandedButton,
+  RoomVoiceFloatingHud,
+  RoomVoiceHeaderControl,
+} from "@/components/rooms/room-voice-controls";
+import { useRoomVoice } from "@/platform/use-room-voice";
+import type { VoiceBusEvent } from "@/platform/voice-bus";
+import {
   GameLoadingOverlay,
   useGameAssetPreloader,
 } from "@/components/rooms/game-asset-loader";
@@ -358,6 +365,15 @@ function RoomPageContent({
   const [incomingPing, setIncomingPing] = useState<RoomPingEvent | null>(null);
   const [incomingPings, setIncomingPings] = useState<RoomPingEvent[]>([]);
 
+  const voice = useRoomVoice({
+    roomCode: normalizedCode,
+    actor,
+    viewerSeatNo: snapshot?.viewerSeatNo ?? null,
+    pttDisabled: drawerOpen || configModalOpen || rulesModalOpen,
+  });
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
+
   const pushIncomingPing = (ping: RoomPingEvent) => {
     setIncomingPing(ping);
     setIncomingPings((prev) => {
@@ -432,6 +448,9 @@ function RoomPageContent({
         }
         if (data.ping) {
           pushIncomingPing(data.ping as RoomPingEvent);
+        }
+        if (data.voice) {
+          voiceRef.current.handleVoiceBusEvent(data.voice as VoiceBusEvent);
         }
       } catch {
         // ignore malformed frame
@@ -787,6 +806,7 @@ function RoomPageContent({
           >
             Thu nhỏ
           </button>
+          <RoomVoiceExpandedButton voice={voice} />
           <button
             type="button"
             onClick={() => setExpandedBarOpen(false)}
@@ -830,13 +850,14 @@ function RoomPageContent({
             type="button"
             onClick={async () => {
               leavingRef.current = true;
+              void voice.leaveVoice();
               eventSourceRef.current?.close();
               eventSourceRef.current = null;
               setErrorMsg(null);
               await sendRoomAction({ type: "LEAVE" });
               window.location.href = "/";
             }}
-            className="shrink-0 h-8 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] bg-[#fbfaff] hover:bg-[#f1eeff] px-2 sm:px-2.5 text-xs font-black text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1"
+            className="shrink-0 h-7 sm:h-8 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] bg-[#fbfaff] hover:bg-[#f1eeff] px-1.5 sm:px-2.5 text-xs font-black text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1"
             title="Rời Phòng"
           >
             <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -850,13 +871,13 @@ function RoomPageContent({
             <span className="hidden xl:inline text-[11px] font-extrabold uppercase tracking-wider text-[#5a4fd8]">
               Mã phòng:
             </span>
-            <span className="shrink-0 h-8 [@media(max-height:500px)]:h-7 inline-flex items-center rounded-xl bg-[#fef08a] border-[2px] border-[#1d1a4a] px-2 sm:px-2.5 font-mono text-xs sm:text-sm font-black tracking-wider text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a]">
+            <span className="shrink-0 h-7 sm:h-8 [@media(max-height:500px)]:h-7 inline-flex items-center rounded-xl bg-[#fef08a] border-[2px] border-[#1d1a4a] px-1.5 sm:px-2.5 font-mono text-[11px] sm:text-sm font-black tracking-wider text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a]">
               {normalizedCode}
             </span>
             <button
               type="button"
               onClick={handleCopyCode}
-              className="shrink-0 h-8 [@media(max-height:500px)]:h-7 rounded-xl bg-[#f4f1ff] hover:bg-[#e8e2ff] px-2 sm:px-2.5 text-xs font-extrabold text-[#1d1a4a] border-[2px] border-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
+              className="shrink-0 h-7 sm:h-8 [@media(max-height:500px)]:h-7 rounded-xl bg-[#f4f1ff] hover:bg-[#e8e2ff] px-1.5 sm:px-2.5 text-xs font-extrabold text-[#1d1a4a] border-[2px] border-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5"
               title="Sao chép link mời"
             >
               {copied ? (
@@ -879,12 +900,12 @@ function RoomPageContent({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 text-xs shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2 text-xs shrink-0">
           {/* Quick Button to Open Chat Drawer */}
           <button
             type="button"
             onClick={() => openDrawer()}
-            className="relative h-8 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] bg-[#ff5fa8] hover:bg-[#ff4799] px-2 sm:px-2.5 text-xs font-black text-white shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer inline-flex items-center gap-1.5"
+            className="relative h-7 sm:h-8 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] bg-[#ff5fa8] hover:bg-[#ff4799] px-1.5 sm:px-2.5 text-xs font-black text-white shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer inline-flex items-center gap-1.5"
             title={
               unreadChatCount > 0
                 ? `Mở Kênh Chat (${unreadChatCount} tin nhắn mới)`
@@ -909,7 +930,7 @@ function RoomPageContent({
           <button
             type="button"
             onClick={() => setRulesModalOpen(true)}
-            className="w-8 h-8 [@media(max-height:500px)]:w-7 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] bg-[#e0f2fe] hover:bg-[#bae6fd] inline-flex items-center justify-center font-serif italic font-black text-sm text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer"
+            className="w-7 h-7 sm:w-8 sm:h-8 [@media(max-height:500px)]:w-7 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] bg-[#e0f2fe] hover:bg-[#bae6fd] inline-flex items-center justify-center font-serif italic font-black text-sm text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer"
             title="Xem luật chơi"
             aria-label="Xem luật chơi"
           >
@@ -920,7 +941,7 @@ function RoomPageContent({
           <button
             type="button"
             onClick={() => setConfigModalOpen(true)}
-            className="w-8 h-8 [@media(max-height:500px)]:w-7 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] bg-[#fbfaff] hover:bg-[#f1eeff] inline-flex items-center justify-center text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer"
+            className="w-7 h-7 sm:w-8 sm:h-8 [@media(max-height:500px)]:w-7 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] bg-[#fbfaff] hover:bg-[#f1eeff] inline-flex items-center justify-center text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer"
             title="Cấu hình vai trò & thời gian"
             aria-label="Cấu hình vai trò & thời gian"
           >
@@ -930,16 +951,19 @@ function RoomPageContent({
             </svg>
           </button>
 
+          {/* Voice Chat Mic & Control Panel */}
+          <RoomVoiceHeaderControl voice={voice} myActorId={actor?.id ?? null} />
+
           <button
             type="button"
             onClick={() => setSoundEnabled((v) => !v)}
-            className={`w-8 h-8 [@media(max-height:500px)]:w-7 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] inline-flex items-center justify-center shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer ${
+            className={`w-7 h-7 sm:w-8 sm:h-8 [@media(max-height:500px)]:w-7 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] inline-flex items-center justify-center shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer ${
               soundEnabled
                 ? "bg-[#fbfaff] hover:bg-[#f1eeff] text-[#1d1a4a]"
                 : "bg-[#fee2e2] hover:bg-[#fecaca] text-[#991b1b]"
             }`}
-            title="Bật/Tắt âm thanh"
-            aria-label="Bật/Tắt âm thanh"
+            title="Bật/Tắt hiệu ứng âm thanh game (SFX)"
+            aria-label="Bật/Tắt hiệu ứng âm thanh game (SFX)"
           >
             {soundEnabled ? (
               <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -959,7 +983,7 @@ function RoomPageContent({
           <button
             type="button"
             onClick={() => void handleToggleExpand()}
-            className="inline-flex w-8 h-8 [@media(max-height:500px)]:w-7 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] bg-[#fbfaff] hover:bg-[#f1eeff] items-center justify-center text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer"
+            className="inline-flex w-7 h-7 sm:w-8 sm:h-8 [@media(max-height:500px)]:w-7 [@media(max-height:500px)]:h-7 rounded-xl border-[2px] border-[#1d1a4a] bg-[#fbfaff] hover:bg-[#f1eeff] items-center justify-center text-[#1d1a4a] shadow-[2px_2px_0_#1d1a4a] active:translate-y-[1px] transition cursor-pointer"
             title="Phóng to toàn màn hình"
             aria-label="Phóng to toàn màn hình"
           >
@@ -1100,6 +1124,9 @@ function RoomPageContent({
         busy={busy}
         sendRoomAction={sendRoomAction}
       />
+
+      {/* Voice Chat Floating HUD (Speaking indicator & PTT touch button) */}
+      <RoomVoiceFloatingHud voice={voice} myActorId={actor?.id ?? null} />
 
       {/* Gear Icon Configuration Modal (Sakuga Ink-and-Paper) */}
       {configModalOpen && (
