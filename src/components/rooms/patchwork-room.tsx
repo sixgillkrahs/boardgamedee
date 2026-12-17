@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   PatchworkCanvas,
   type PatchworkSelectionState,
@@ -11,6 +11,7 @@ import {
   type PatchworkThemeId,
 } from "@/cartridges/patchwork";
 import { PATCHWORK_TIMEBOARD_URLS } from "@/canvas/patchwork-art";
+import { findSuggestedLeatherCell } from "@/canvas/patchwork-layout";
 import type { GameConfigModalProps, GameRoomModuleProps } from "./types";
 
 const PATCHWORK_THEME_IDS: readonly PatchworkThemeId[] = [
@@ -30,7 +31,9 @@ export function PatchworkRoom({
   busy,
   soundEnabled,
   isExpanded,
+  livePreview,
   sendRoomAction,
+  sendLivePreview,
 }: GameRoomModuleProps) {
   const pwView: PatchworkPlayerView | null =
     snapshot?.playerView ? (snapshot.playerView as PatchworkPlayerView) : null;
@@ -47,10 +50,199 @@ export function PatchworkRoom({
   const [selection, setSelection] = useState<PatchworkSelectionState | null>(
     null
   );
+  const [showRulesModal, setShowRulesModal] = useState(false);
+
+  const previewSyncRef = useRef<{
+    timer: number | null;
+    lastSentMs: number;
+    lastKey: string;
+    hasSentActive: boolean;
+  }>({
+    timer: null,
+    lastSentMs: 0,
+    lastKey: "",
+    hasSentActive: false,
+  });
+
+  const mySeatNo = snapshot?.viewerSeatNo ?? null;
 
   useEffect(() => {
-    setSelection(null);
-  }, [pwView?.turnNumber, pwView?.step]);
+    if (
+      !isLobby &&
+      pwView &&
+      pwView.step === "PlaceLeatherStep" &&
+      mySeatNo !== null &&
+      pwView.activeSeatNo === mySeatNo
+    ) {
+      const mySeat = pwView.seats.find((s) => s.seatNo === mySeatNo);
+      const spot = mySeat ? findSuggestedLeatherCell(mySeat.grid) : null;
+      setSelection({
+        kind: "leather",
+        ringOffset: 0,
+        rotation: 0,
+        flipped: false,
+        anchorRow: spot?.row ?? null,
+        anchorCol: spot?.col ?? null,
+      });
+    } else {
+      setSelection(null);
+    }
+  }, [
+    isLobby,
+    pwView?.turnNumber,
+    pwView?.step,
+    pwView?.activeSeatNo,
+    pwView?.pendingLeatherCount,
+    mySeatNo,
+  ]);
+
+  const isMyPlacementTurn = Boolean(
+    !isLobby &&
+      pwView &&
+      (pwView.step === "ChooseActionStep" ||
+        pwView.step === "PlaceLeatherStep") &&
+      mySeatNo !== null &&
+      pwView.activeSeatNo === mySeatNo
+  );
+
+  // Throttled zero-DB live preview broadcast so opponent sees our patch/leather trials in real time!
+  useEffect(() => {
+    if (!sendLivePreview || mySeatNo === null) return;
+    const sync = previewSyncRef.current;
+
+    if (sync.timer !== null) {
+      window.clearTimeout(sync.timer);
+      sync.timer = null;
+    }
+
+    if (!isMyPlacementTurn || !selection || !pwView) {
+      if (sync.hasSentActive) {
+        sync.hasSentActive = false;
+        sync.lastKey = "";
+        sendLivePreview({
+          cartridgeId: "patchwork",
+          actorSeatNo: mySeatNo,
+          preview: null,
+        });
+      }
+      return;
+    }
+
+    const kind = selection.kind ?? "patch";
+    const payload = {
+      turnNumber: pwView.turnNumber,
+      step: pwView.step,
+      kind,
+      ringOffset: selection.ringOffset,
+      rotation: selection.rotation,
+      flipped: selection.flipped,
+      anchorRow: selection.anchorRow,
+      anchorCol: selection.anchorCol,
+    };
+    const structuralKey = `${pwView.turnNumber}:${pwView.step}:${kind}:${selection.ringOffset}:${selection.rotation}:${selection.flipped ? 1 : 0}`;
+    const isStructuralChange = sync.lastKey !== structuralKey;
+    const now = Date.now();
+    const elapsed = now - sync.lastSentMs;
+
+    const emitNow = () => {
+      sync.lastSentMs = Date.now();
+      sync.lastKey = structuralKey;
+      sync.hasSentActive = true;
+      sendLivePreview({
+        cartridgeId: "patchwork",
+        actorSeatNo: mySeatNo,
+        preview: payload,
+      });
+    };
+
+    if (isStructuralChange || elapsed >= 70) {
+      emitNow();
+    } else {
+      sync.timer = window.setTimeout(() => {
+        sync.timer = null;
+        emitNow();
+      }, 70 - elapsed);
+    }
+
+    return () => {
+      if (sync.timer !== null) {
+        window.clearTimeout(sync.timer);
+        sync.timer = null;
+      }
+    };
+  }, [
+    isMyPlacementTurn,
+    selection,
+    pwView?.turnNumber,
+    pwView?.step,
+    mySeatNo,
+    sendLivePreview,
+    pwView,
+  ]);
+
+  // Clear live preview cleanly on unmount
+  useEffect(() => {
+    return () => {
+      const sync = previewSyncRef.current;
+      if (sync.timer !== null) {
+        window.clearTimeout(sync.timer);
+        sync.timer = null;
+      }
+    };
+  }, []);
+
+  let opponentPreview: PatchworkSelectionState | null = null;
+  if (
+    !isLobby &&
+    pwView &&
+    (pwView.step === "ChooseActionStep" ||
+      pwView.step === "PlaceLeatherStep") &&
+    livePreview &&
+    livePreview.cartridgeId === "patchwork" &&
+    livePreview.preview !== null &&
+    livePreview.actorSeatNo !== mySeatNo &&
+    livePreview.actorSeatNo === pwView.activeSeatNo &&
+    Number(livePreview.preview.turnNumber) === pwView.turnNumber &&
+    (livePreview.preview.step === undefined ||
+      livePreview.preview.step === pwView.step)
+  ) {
+    const raw = livePreview.preview;
+    const anchorRow =
+      typeof raw.anchorRow === "number" && Number.isFinite(raw.anchorRow)
+        ? raw.anchorRow
+        : null;
+    const anchorCol =
+      typeof raw.anchorCol === "number" && Number.isFinite(raw.anchorCol)
+        ? raw.anchorCol
+        : null;
+
+    if (pwView.step === "PlaceLeatherStep" && raw.kind === "leather") {
+      opponentPreview = {
+        kind: "leather",
+        ringOffset: 0,
+        rotation: 0,
+        flipped: false,
+        anchorRow,
+        anchorCol,
+      };
+    } else if (pwView.step === "ChooseActionStep" && raw.kind !== "leather") {
+      const off = Number(raw.ringOffset);
+      const rot = Number(raw.rotation);
+      if (
+        (off === 0 || off === 1 || off === 2) &&
+        (rot === 0 || rot === 1 || rot === 2 || rot === 3)
+      ) {
+        opponentPreview = {
+          kind: "patch",
+          ringOffset: off,
+          rotation: rot,
+          flipped: Boolean(raw.flipped),
+          anchorRow,
+          anchorCol,
+        };
+      }
+    }
+  }
 
   return (
     <main
@@ -68,6 +260,7 @@ export function PatchworkRoom({
             theme={activeTheme}
             soundEnabled={soundEnabled}
             selection={selection}
+            opponentPreview={opponentPreview}
             onChangeSelection={setSelection}
             onDispatchCommand={(cmd) =>
               void sendRoomAction({ type: "MATCH_COMMAND", command: cmd })
@@ -75,12 +268,25 @@ export function PatchworkRoom({
           />
         </div>
 
+        {/* Compact Quick Rules Button during active match */}
+        {!isLobby && pwView && (
+          <button
+            type="button"
+            onClick={() => setShowRulesModal(true)}
+            className="absolute right-2 top-2 [@media(max-height:500px)]:right-1.5 [@media(max-height:500px)]:top-1.5 z-20 inline-flex items-center gap-1 rounded-full border border-amber-400/65 bg-slate-950/88 hover:bg-amber-500/20 px-2.5 py-1 [@media(max-height:500px)]:px-2 [@media(max-height:500px)]:py-0.5 text-[10.5px] sm:text-xs font-extrabold text-amber-200 shadow-lg backdrop-blur-sm transition cursor-pointer"
+            title="Luật chơi & Phím tắt Patchwork"
+          >
+            <span>?</span>
+            <span className="[@media(max-height:500px)]:hidden">Luật</span>
+          </button>
+        )}
+
         {/* Floating Lobby Overlay (Full-screen responsive tabletop — Desktop, Portrait & Landscape Phone) */}
         {isLobby && snapshot && (
-          <div className="absolute inset-x-0 bottom-2 sm:bottom-5 z-20 flex flex-col items-center pointer-events-none px-2 sm:px-3">
-            <div className="pointer-events-auto w-full max-w-md max-h-[calc(100dvh-70px)] overflow-y-auto flex flex-col gap-2 sm:gap-2.5">
+          <div className="absolute inset-x-0 bottom-2 sm:bottom-5 [@media(max-height:500px)]:bottom-1 z-20 flex flex-col items-center pointer-events-none px-2 sm:px-3">
+            <div className="pointer-events-auto w-full max-w-md [@media(max-height:500px)]:max-w-lg max-h-[calc(100dvh-70px)] [@media(max-height:500px)]:max-h-[90dvh] overflow-y-auto flex flex-col gap-2 sm:gap-2.5 [@media(max-height:500px)]:gap-1.5">
               {/* 3-Theme Time Board Selector */}
-              <div className="rounded-2xl border border-amber-400/45 bg-slate-950/88 backdrop-blur-md p-2.5 sm:p-3 shadow-2xl space-y-1.5 sm:space-y-2">
+              <div className="rounded-2xl border border-amber-400/45 bg-slate-950/88 backdrop-blur-md p-2.5 sm:p-3 [@media(max-height:500px)]:p-2 shadow-2xl space-y-1.5 sm:space-y-2 [@media(max-height:500px)]:space-y-1">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[10.5px] sm:text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
                     Bàn Thời Gian
@@ -297,8 +503,8 @@ export function PatchworkRoom({
 
         {/* Floating Match Finished Overlay */}
         {!isLobby && pwView?.step === "Finished" && (
-          <div className="absolute inset-x-0 bottom-8 z-20 flex justify-center pointer-events-none px-4">
-            <div className="pointer-events-auto max-w-md w-full rounded-2xl border border-amber-400/60 bg-slate-950/92 backdrop-blur-md p-4 shadow-2xl text-center space-y-3">
+          <div className="absolute inset-x-0 bottom-4 sm:bottom-8 [@media(max-height:500px)]:bottom-2 z-20 flex justify-center pointer-events-none px-3 sm:px-4">
+            <div className="pointer-events-auto max-w-md w-full max-h-[90dvh] overflow-y-auto rounded-2xl border border-amber-400/60 bg-slate-950/92 backdrop-blur-md p-3.5 sm:p-4 [@media(max-height:500px)]:p-2.5 shadow-2xl text-center space-y-2.5 sm:space-y-3 [@media(max-height:500px)]:space-y-2">
               <div className="text-xs font-extrabold uppercase tracking-wider text-amber-400">
                 KẾT THÚC VÁN PATCHWORK
               </div>
@@ -341,6 +547,33 @@ export function PatchworkRoom({
                   Chơi Ván Mới (Về Sảnh)
                 </button>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* Quick Rules & Controls Modal */}
+        {showRulesModal && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-3"
+            onClick={() => setShowRulesModal(false)}
+          >
+            <div
+              className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-amber-400/60 bg-slate-950 p-4 [@media(max-height:500px)]:p-3 shadow-2xl space-y-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                <h2 className="text-sm font-black uppercase tracking-wider text-amber-300">
+                  Luật Chơi &amp; Điều Khiển Patchwork
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setShowRulesModal(false)}
+                  className="rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 px-2.5 py-1 text-xs font-bold text-slate-200 cursor-pointer"
+                >
+                  Đóng
+                </button>
+              </div>
+              <PatchworkRulesContent />
             </div>
           </div>
         )}
@@ -509,6 +742,26 @@ export function PatchworkRulesContent() {
             <strong>Điểm tổng kết:</strong>{" "}
             <code>Số Nút Áo + (7 nếu có 7×7) − 2 × Số Ô Trống</code>. Hòa điểm
             thì người về ô 53 trước thắng.
+          </li>
+        </ul>
+      </section>
+
+      <section className="space-y-1.5">
+        <h3 className="text-sm font-black uppercase tracking-wider text-amber-300">
+          4. Thao tác nhanh &amp; Phím tắt
+        </h3>
+        <ul className="list-disc pl-5 space-y-1">
+          <li>
+            <strong>Chuột &amp; Cảm ứng:</strong> Chọn mảnh vải để đặt lên chăn,{" "}
+            <strong>chạm/click vào trong mảnh</strong> để xoay 90°, kéo để di
+            chuyển, rồi bấm <strong>Khâu!</strong> (hoặc <code>Enter</code>) để
+            đặt.
+          </li>
+          <li>
+            <strong>Phím tắt nhanh:</strong> Nhấn <code>1</code>/<code>2</code>/
+            <code>3</code> chọn nhanh mảnh mua, <code>R</code> xoay,{" "}
+            <code>F</code> lật, <code>Enter</code>/<code>Space</code> khâu ngay,{" "}
+            <code>Esc</code> hủy.
           </li>
         </ul>
       </section>

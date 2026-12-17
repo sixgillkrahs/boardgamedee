@@ -20,6 +20,7 @@ interface PatchworkParticle {
   maxLife: number;
   kind: "spark" | "button" | "thread";
   theme?: PatchworkThemeId;
+  delay: number;
   rot: number;
   vrot: number;
 }
@@ -36,6 +37,8 @@ interface PatchworkComicStamp {
 }
 
 interface FlyingPatchAnim {
+  seatNo?: number;
+  boardCells?: readonly (readonly [number, number])[];
   fromX: number;
   fromY: number;
   toX: number;
@@ -117,6 +120,7 @@ export class PatchworkFxEngine {
   private pathTrails: PathTrailAnim[] = [];
   private ripples: RippleAnim[] = [];
   private floatingTexts: FloatingTextAnim[] = [];
+  private shakeStartMs = 0;
   private shakeUntilMs = 0;
   private shakeStrength = 0;
 
@@ -129,20 +133,32 @@ export class PatchworkFxEngine {
     this.pathTrails = [];
     this.ripples = [];
     this.floatingTexts = [];
+    this.shakeStartMs = 0;
     this.shakeUntilMs = 0;
     this.shakeStrength = 0;
   }
 
-  triggerShake(nowMs: number, strength = 6, durationMs = 260) {
+  triggerShake(startMs: number, strength = 6, durationMs = 360) {
+    if (
+      this.shakeUntilMs <= startMs ||
+      this.shakeStartMs === 0 ||
+      startMs < this.shakeStartMs
+    ) {
+      this.shakeStartMs = startMs;
+    }
     this.shakeStrength = Math.max(this.shakeStrength, strength);
-    this.shakeUntilMs = Math.max(this.shakeUntilMs, nowMs + durationMs);
+    this.shakeUntilMs = Math.max(this.shakeUntilMs, startMs + durationMs);
   }
 
   getShakeOffset(nowMs: number): { dx: number; dy: number } {
-    if (nowMs >= this.shakeUntilMs || this.shakeStrength <= 0) {
+    if (
+      nowMs < this.shakeStartMs ||
+      nowMs >= this.shakeUntilMs ||
+      this.shakeStrength <= 0
+    ) {
       return { dx: 0, dy: 0 };
     }
-    const rem = Math.min(1, (this.shakeUntilMs - nowMs) / 280);
+    const rem = Math.min(1, (this.shakeUntilMs - nowMs) / 360);
     const amp = this.shakeStrength * rem;
     return {
       dx: (Math.random() - 0.5) * 2 * amp,
@@ -152,24 +168,27 @@ export class PatchworkFxEngine {
 
   spawnSewSparks(
     points: { x: number; y: number }[],
-    palette = ["#fde047", "#38bdf8", "#fb7185", "#ffffff"]
+    palette = ["#fde047", "#38bdf8", "#fb7185", "#ffffff"],
+    delayMs = 0
   ) {
+    const delaySec = Math.max(0, delayMs) / 1000;
     for (const pt of points) {
       for (let i = 0; i < 6; i++) {
         const ang = Math.random() * Math.PI * 2;
-        const spd = 40 + Math.random() * 130;
+        const spd = 26 + Math.random() * 82;
         this.particles.push({
           x: pt.x,
           y: pt.y,
           vx: Math.cos(ang) * spd,
-          vy: Math.sin(ang) * spd - 20,
+          vy: Math.sin(ang) * spd - 14,
           size: 3 + Math.random() * 3,
           color: palette[i % palette.length],
-          life: 0.42 + Math.random() * 0.35,
-          maxLife: 0.77,
+          life: 0.72 + Math.random() * 0.55,
+          maxLife: 1.27,
           kind: i % 2 === 0 ? "spark" : "thread",
+          delay: delaySec,
           rot: ang,
-          vrot: (Math.random() - 0.5) * 10,
+          vrot: (Math.random() - 0.5) * 6,
         });
       }
     }
@@ -184,25 +203,28 @@ export class PatchworkFxEngine {
     const n = Math.min(16, Math.max(4, count));
     for (let i = 0; i < n; i++) {
       const ang = -Math.PI * 0.85 + Math.random() * Math.PI * 0.7;
-      const spd = 90 + Math.random() * 170;
+      const spd = 58 + Math.random() * 105;
       this.particles.push({
         x: x + (Math.random() - 0.5) * 24,
         y: y + (Math.random() - 0.5) * 14,
         vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 45,
+        vy: Math.sin(ang) * spd - 28,
         size: 15 + Math.random() * 7,
         color: "#60a5fa",
-        life: 0.72 + Math.random() * 0.42,
-        maxLife: 1.14,
+        life: 1.18 + Math.random() * 0.65,
+        maxLife: 1.83,
         kind: "button",
         theme,
+        delay: 0,
         rot: (Math.random() - 0.5) * 0.5,
-        vrot: (Math.random() - 0.5) * 6,
+        vrot: (Math.random() - 0.5) * 3.6,
       });
     }
   }
 
   spawnFlyingPatch(anim: {
+    seatNo?: number;
+    boardCells?: readonly (readonly [number, number])[];
     fromX: number;
     fromY: number;
     toX: number;
@@ -218,8 +240,25 @@ export class PatchworkFxEngine {
   }) {
     this.flyingPatches.push({
       ...anim,
-      durationMs: anim.durationMs ?? 520,
+      durationMs: anim.durationMs ?? 920,
     });
+  }
+
+  getHiddenBoardCells(seatNo: number, nowMs: number): Set<string> | null {
+    let hidden: Set<string> | null = null;
+    for (const fp of this.flyingPatches) {
+      if (
+        fp.seatNo === seatNo &&
+        fp.boardCells &&
+        nowMs < fp.startMs + fp.durationMs
+      ) {
+        if (!hidden) hidden = new Set<string>();
+        for (const [r, c] of fp.boardCells) {
+          hidden.add(`${r},${c}`);
+        }
+      }
+    }
+    return hidden;
   }
 
   spawnFlyingIcons(options: {
@@ -237,8 +276,8 @@ export class PatchworkFxEngine {
     arcHeight?: number;
   }) {
     const n = Math.max(1, Math.min(8, options.count));
-    const stagger = options.staggerMs ?? 65;
-    const dur = options.durationMs ?? 560;
+    const stagger = options.staggerMs ?? 95;
+    const dur = options.durationMs ?? 980;
     const baseArc = options.arcHeight ?? 58;
     for (let i = 0; i < n; i++) {
       const jitterX = (Math.random() - 0.5) * 14;
@@ -262,7 +301,7 @@ export class PatchworkFxEngine {
     rects: { x: number; y: number; size: number }[],
     color: string,
     startMs: number,
-    durationMs = 1150
+    durationMs = 1900
   ) {
     if (rects.length === 0) return;
     this.cellPulses.push({ rects, color, startMs, durationMs });
@@ -280,7 +319,7 @@ export class PatchworkFxEngine {
       color,
       lineWidth: options?.lineWidth ?? 4,
       startMs,
-      durationMs: options?.durationMs ?? 920,
+      durationMs: options?.durationMs ?? 1650,
     });
   }
 
@@ -298,7 +337,7 @@ export class PatchworkFxEngine {
       endR: options?.endR ?? 36,
       color,
       startMs,
-      durationMs: options?.durationMs ?? 620,
+      durationMs: options?.durationMs ?? 1050,
     });
   }
 
@@ -317,7 +356,7 @@ export class PatchworkFxEngine {
       x,
       y,
       startMs: nowMs + (options?.delayMs ?? 0),
-      durationMs: options?.durationMs ?? 1350,
+      durationMs: options?.durationMs ?? 2150,
     });
   }
 
@@ -338,23 +377,32 @@ export class PatchworkFxEngine {
       x,
       y,
       startMs: nowMs,
-      durationMs: options?.durationMs ?? 1750,
+      durationMs: options?.durationMs ?? 2700,
     });
   }
 
   update(dt: number) {
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
-      p.life -= dt;
+      let stepDt = dt;
+      if (p.delay > 0) {
+        if (stepDt <= p.delay) {
+          p.delay -= stepDt;
+          continue;
+        }
+        stepDt -= p.delay;
+        p.delay = 0;
+      }
+      p.life -= stepDt;
       if (p.life <= 0) {
         this.particles.splice(i, 1);
         continue;
       }
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.vx *= 0.95;
-      p.vy += (p.kind === "button" ? 290 : 140) * dt;
-      p.rot += p.vrot * dt;
+      p.x += p.vx * stepDt;
+      p.y += p.vy * stepDt;
+      p.vx *= 0.97;
+      p.vy += (p.kind === "button" ? 175 : 85) * stepDt;
+      p.rot += p.vrot * stepDt;
     }
   }
 
@@ -367,8 +415,8 @@ export class PatchworkFxEngine {
       if (p < 0) return true;
       if (p >= 1) return false;
 
-      const drawProgress = Math.min(1, p / 0.48);
-      const fadeAlpha = p > 0.55 ? (1 - p) / 0.45 : 1;
+      const drawProgress = Math.min(1, p / 0.58);
+      const fadeAlpha = p > 0.65 ? (1 - p) / 0.35 : 1;
       const totalSegs = tr.points.length - 1;
       const exactIdx = drawProgress * totalSegs;
       const fullSegs = Math.floor(exactIdx);
@@ -402,7 +450,7 @@ export class PatchworkFxEngine {
       ctx.stroke();
 
       // Bright comet spark at the leading edge while drawing
-      if (p < 0.6) {
+      if (p < 0.65) {
         ctx.fillStyle = "#ffffff";
         ctx.beginPath();
         ctx.arc(headX, headY, tr.lineWidth * 0.95, 0, Math.PI * 2);
@@ -435,7 +483,7 @@ export class PatchworkFxEngine {
       const p = (nowMs - cp.startMs) / cp.durationMs;
       if (p < 0) return true;
       if (p >= 1) return false;
-      const wave = 0.55 + Math.sin(p * Math.PI * 4) * 0.45;
+      const wave = 0.55 + Math.sin(p * Math.PI * 3) * 0.45;
       const alpha = (1 - p) * (0.45 + 0.55 * wave);
       ctx.save();
       ctx.strokeStyle = cp.color;
@@ -481,7 +529,7 @@ export class PatchworkFxEngine {
       const h = (maxR + 1) * cellS;
 
       ctx.save();
-      ctx.globalAlpha = p > 0.88 ? (1 - p) / 0.12 : 1;
+      ctx.globalAlpha = 1;
       drawPatchworkPolyomino2D(
         ctx,
         cx - w / 2,
@@ -516,7 +564,7 @@ export class PatchworkFxEngine {
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.translate(x, y);
-      ctx.rotate(p * Math.PI * 1.4);
+      ctx.rotate(p * Math.PI * 0.9);
       ctx.scale(scale, scale);
       drawPatchworkIcon2D(ctx, fi.kind, 0, 0, fi.size, fi.theme);
       ctx.restore();
@@ -525,6 +573,7 @@ export class PatchworkFxEngine {
 
     // 6. Particles (sew sparks, thread bits, celebration buttons)
     for (const p of this.particles) {
+      if (p.delay > 0) continue;
       const alpha = Math.max(0, Math.min(1, p.life / p.maxLife));
       ctx.save();
       ctx.globalAlpha = alpha;

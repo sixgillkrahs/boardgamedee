@@ -4337,20 +4337,18 @@ export function drawCoupActionIcon2D(
  * - Stepped 2D Pixel-Art Octagonal High-Council Table with pixel gold/gunmetal bevels,
  *   pixel-dithered royal surface, and 5 embedded Faction Inlays
  */
-export function drawCoupDystopianBackgroundAndTable2D(
+let coupStaticBgCache: { canvas: HTMLCanvasElement; key: string } | null = null;
+
+function drawCoupStaticBackdropToContext(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
   centerX: number,
   centerY: number,
   tableRx: number,
-  tableRy: number,
-  nowMs: number
+  tableRy: number
 ) {
-  ctx.save();
-  ctx.imageSmoothingEnabled = false;
-
-  const P = 4; // Crisp 4x4 logical pixel size for authentic 16-bit 2D pixel art
+  const P = 4;
   const snap = (v: number) => Math.floor(v / P) * P;
   const fillPx = (gx: number, gy: number, gw = 1, gh = 1, color?: string) => {
     if (color) ctx.fillStyle = color;
@@ -4375,15 +4373,11 @@ export function drawCoupDystopianBackgroundAndTable2D(
   const bandRows = Math.max(2, Math.floor(horizonRow / skyPalette.length));
 
   for (let r = 0; r <= horizonRow; r++) {
-    const bIdx = Math.min(
-      skyPalette.length - 1,
-      Math.floor(r / bandRows)
-    );
+    const bIdx = Math.min(skyPalette.length - 1, Math.floor(r / bandRows));
     const localRow = r % bandRows;
     ctx.fillStyle = skyPalette[bIdx];
     ctx.fillRect(0, r * P, width, P);
 
-    // 2-row Bayer checkerboard pixel dithering at the boundary of each sky band
     if (bIdx < skyPalette.length - 1 && localRow >= bandRows - 2) {
       ctx.fillStyle = skyPalette[bIdx + 1];
       const parity = localRow === bandRows - 1 ? 0 : 1;
@@ -4395,48 +4389,18 @@ export function drawCoupDystopianBackgroundAndTable2D(
     }
   }
 
-  // Twinkling 1x1 and Plus-shaped Pixel Stars in the Upper Sky
-  const starCoords: [number, number, number][] = [
-    [0.06, 0.05, 0],
-    [0.12, 0.09, 1],
-    [0.21, 0.04, 2],
-    [0.29, 0.11, 0],
-    [0.37, 0.06, 1],
-    [0.45, 0.08, 2],
-    [0.54, 0.05, 0],
-    [0.63, 0.1, 1],
-    [0.72, 0.04, 2],
-    [0.92, 0.07, 0],
-    [0.96, 0.13, 1],
-  ];
-  const blinkTick = Math.floor(nowMs / 450);
-  for (const [sx, sy, phase] of starCoords) {
-    const gx = Math.floor((width * sx) / P);
-    const gy = Math.floor((height * sy) / P);
-    const isBright = (blinkTick + phase) % 3 === 0;
-    fillPx(gx, gy, 1, 1, isBright ? "#fef08a" : "#94a3b8");
-    if (isBright) {
-      fillPx(gx - 1, gy, 1, 1, "#38bdf8");
-      fillPx(gx + 1, gy, 1, 1, "#38bdf8");
-      fillPx(gx, gy - 1, 1, 1, "#38bdf8");
-      fillPx(gx, gy + 1, 1, 1, "#38bdf8");
-    }
-  }
-
-  // Upper-Left 16-Bit Scanline Pixel Setting Sun (Contessa / Ambassador motif)
+  // Upper-Left 16-Bit Scanline Pixel Setting Sun
   const sunCx = Math.floor((width * 0.14) / P);
   const sunCy = Math.floor((height * 0.17) / P);
   const sunRad = 11;
   for (let dy = -sunRad; dy <= sunRad; dy++) {
-    // Classic retro pixel-art horizontal scanline gaps in the lower half of the sun
     if (dy > 2 && dy % 2 === 0) continue;
     const span = Math.floor(Math.sqrt(sunRad * sunRad - dy * dy));
-    const sunCol =
-      dy < -3 ? "#fde047" : dy < 3 ? "#f97316" : "#dc2626";
+    const sunCol = dy < -3 ? "#fde047" : dy < 3 ? "#f97316" : "#dc2626";
     fillPx(sunCx - span, sunCy + dy, span * 2 + 1, 1, sunCol);
   }
 
-  // Upper-Right Pixelated Orbital Cratered Moon + Pixel HUD Reticle (Captain motif)
+  // Upper-Right Pixelated Orbital Cratered Moon + Tactical Reticle
   const moonCx = Math.floor((width * 0.85) / P);
   const moonCy = Math.floor((height * 0.16) / P);
   const moonRad = 10;
@@ -4445,18 +4409,12 @@ export function drawCoupDystopianBackgroundAndTable2D(
     for (let dx = -span; dx <= span; dx++) {
       const distLight = Math.hypot(dx + 3, dy + 3);
       const col =
-        distLight < 6
-          ? "#e0f2fe"
-          : distLight < 11
-            ? "#7dd3fc"
-            : "#0369a1";
+        distLight < 6 ? "#e0f2fe" : distLight < 11 ? "#7dd3fc" : "#0369a1";
       fillPx(moonCx + dx, moonCy + dy, 1, 1, col);
     }
   }
-  // Pixel craters on the moon
   fillPx(moonCx + 2, moonCy - 2, 2, 2, "#0284c7");
   fillPx(moonCx - 4, moonCy + 3, 3, 2, "#0284c7");
-  // 1-pixel cyan tactical targeting corner brackets around the moon
   for (const [bx, by] of [
     [-moonRad - 3, -moonRad - 3],
     [moonRad + 1, -moonRad - 3],
@@ -4468,7 +4426,6 @@ export function drawCoupDystopianBackgroundAndTable2D(
   }
 
   // 2. Multi-Layered 2D Pixel-Art Cyberpunk Megacity Skyline
-  // Layer A: Far-background dark indigo pixel skyscrapers
   const bgTowers: [number, number, number][] = [
     [0.01, 0.05, 0.19],
     [0.06, 0.04, 0.14],
@@ -4489,19 +4446,10 @@ export function drawCoupDystopianBackgroundAndTable2D(
     const gy = horizonRow - gh;
 
     fillPx(gx, gy, gw, gh, "#0f172a");
-    fillPx(gx, gy, 1, gh, "#1e293b"); // Left pixel highlight edge
-    // Roof antenna + blinking red pixel aviation beacon
+    fillPx(gx, gy, 1, gh, "#1e293b");
     const antX = gx + Math.floor(gw / 2);
     fillPx(antX, gy - 3, 1, 3, "#475569");
-    fillPx(
-      antX,
-      gy - 4,
-      1,
-      1,
-      (blinkTick + gx) % 2 === 0 ? "#ef4444" : "#7f1d1d"
-    );
 
-    // Pixel window grid (1x1 lit windows)
     for (let wy = gy + 2; wy < horizonRow - 2; wy += 3) {
       for (let wx = gx + 2; wx < gx + gw - 1; wx += 2) {
         if ((wx * 7 + wy * 13) % 5 !== 0) {
@@ -4517,7 +4465,7 @@ export function drawCoupDystopianBackgroundAndTable2D(
     }
   }
 
-  // Layer B: Iconic Left Pixel-Art Golden-Domed Tower (Contessa card landmark)
+  // Layer B: Left Golden-Domed Tower
   const domeGx = Math.floor((width * 0.095) / P);
   const domeGw = 12;
   const domeGh = Math.floor((height * 0.21) / P);
@@ -4525,19 +4473,17 @@ export function drawCoupDystopianBackgroundAndTable2D(
   fillPx(domeGx, domeGy, domeGw, domeGh, "#1c1917");
   fillPx(domeGx + 1, domeGy, 2, domeGh, "#44403c");
   fillPx(domeGx + domeGw - 2, domeGy, 2, domeGh, "#0c0a09");
-  // Stepped Pixel Golden Dome Roof
   fillPx(domeGx + 1, domeGy - 2, domeGw - 2, 2, "#d97706");
   fillPx(domeGx + 2, domeGy - 4, domeGw - 4, 2, "#f59e0b");
   fillPx(domeGx + 4, domeGy - 6, domeGw - 8, 2, "#fef08a");
   fillPx(domeGx + 5, domeGy - 8, 2, 2, "#fef08a");
-  // Golden pixel windows on the tower
   for (let wy = domeGy + 2; wy < horizonRow - 1; wy += 2) {
     for (let wx = domeGx + 2; wx < domeGx + domeGw - 2; wx += 3) {
       fillPx(wx, wy, 2, 1, "#fbbf24");
     }
   }
 
-  // Layer C: Iconic Right Pixel-Art Stepped White/Cyan Megacorp Spire (Contessa/Captain landmark)
+  // Layer C: Right Stepped White/Cyan Megacorp Spire
   const spireGx = Math.floor((width * 0.855) / P);
   const spireGw = 10;
   const spireGh = Math.floor((height * 0.23) / P);
@@ -4546,11 +4492,10 @@ export function drawCoupDystopianBackgroundAndTable2D(
   fillPx(spireGx + 2, spireGy + 3, spireGw - 2, 3, "#e2e8f0");
   fillPx(spireGx + 4, spireGy, spireGw - 4, 3, "#f8fafc");
   fillPx(spireGx + 6, spireGy - 4, 2, 4, "#38bdf8");
-  // Vertical dark pixel window slits on the white spire
   fillPx(spireGx + 3, spireGy + 5, 1, spireGh - 7, "#1e293b");
   fillPx(spireGx + 6, spireGy + 2, 1, spireGh - 4, "#1e293b");
 
-  // Layer D: Center Pixel-Art Neo-Baroque Spiked Senate Crown Arch (Duke card landmark)
+  // Layer D: Center Spiked Senate Crown Arch
   const senateCx = Math.floor(centerX / P);
   const senateSpan = 26;
   for (let dx = -senateSpan; dx <= senateSpan; dx++) {
@@ -4560,33 +4505,12 @@ export function drawCoupDystopianBackgroundAndTable2D(
     const py = horizonRow - archH;
     fillPx(senateCx + dx, py, 1, 2, "#475569");
     if (dx % 8 === 0) {
-      // Pixel diamond spire finial above the arch
       fillPx(senateCx + dx, py - 4, 1, 4, "#94a3b8");
       fillPx(senateCx + dx - 1, py - 3, 3, 2, "#e2e8f0");
     }
   }
 
-  // Animated 2D Pixel-Art Hover-Cars / Shuttles flying across the pixel sky
-  for (const [speed, rowFrac, dir, mainCol] of [
-    [0.02, 0.19, 1, "#e11d84"],
-    [0.014, 0.27, -1, "#38bdf8"],
-    [0.025, 0.33, 1, "#b5db18"],
-  ] as const) {
-    const rawT = ((nowMs * 0.001 * speed) % 1.2) - 0.1;
-    const fx = Math.floor(((dir === 1 ? rawT : 1 - rawT) * width) / P);
-    const fy = Math.floor((height * rowFrac) / P);
-
-    // Pixel hull (5x2 pixels) + cockpit (2x1) + flickering 2-frame thruster flame
-    fillPx(fx - 2, fy, 5, 1, "#334155");
-    fillPx(fx - 1, fy - 1, 3, 1, mainCol);
-    const flameLen = (Math.floor(nowMs / 90) % 2) + 2;
-    const flameX = dir === 1 ? fx - 2 - flameLen : fx + 3;
-    fillPx(flameX, fy, flameLen, 1, "#38bdf8");
-    fillPx(dir === 1 ? fx - 3 : fx + 3, fy, 1, 1, "#fef08a");
-  }
-
-  // 3. 16-Bit Pixel-Art Senate Balcony Balustrade & Checkerboard Tiled Chamber Floor
-  // Horizon stone balustrade wall with crenellations
+  // 3. Senate Balcony Balustrade & Checkerboard Tiled Chamber Floor
   fillPx(0, horizonRow - 1, cols, 3, "#1e293b");
   fillPx(0, horizonRow - 1, cols, 1, "#475569");
   for (let c = 2; c < cols; c += 6) {
@@ -4594,7 +4518,6 @@ export function drawCoupDystopianBackgroundAndTable2D(
     fillPx(c, horizonRow - 3, 3, 1, "#64748b");
   }
 
-  // Pixel-Art Checkerboard Tiled Senate Chamber Floor below the horizon
   const tileW = 6;
   const tileH = 4;
   for (let r = horizonRow + 2; r < rows; r += tileH) {
@@ -4602,59 +4525,39 @@ export function drawCoupDystopianBackgroundAndTable2D(
     for (let c = 0; c < cols; c += tileW) {
       const colIdx = Math.floor(c / tileW);
       const isEven = (rowIdx + colIdx) % 2 === 0;
-      fillPx(
-        c,
-        r,
-        tileW,
-        tileH,
-        isEven ? "#090e1a" : "#0e1628"
-      );
-      // Pixel tile bevel highlight
+      fillPx(c, r, tileW, tileH, isEven ? "#090e1a" : "#0e1628");
       fillPx(c, r, tileW, 1, isEven ? "#111a2e" : "#17233b");
     }
   }
 
-  // Left & Right Pixel-Art Senate Columns with Glowing Neon Faction Sconces
+  // Left & Right Senate Columns (static stonework; live glow sconce drawn separately)
   for (const pGx of [3, cols - 9]) {
     fillPx(pGx, horizonRow - 18, 6, rows - (horizonRow - 18), "#1e293b");
     fillPx(pGx + 1, horizonRow - 18, 2, rows - (horizonRow - 18), "#334155");
     fillPx(pGx - 1, horizonRow - 19, 8, 2, "#475569");
-    // Animated glowing pixel neon sconce on each column
-    const glowPulse = Math.floor(nowMs / 300) % 2 === 0;
-    fillPx(pGx + 2, horizonRow + 4, 2, 6, glowPulse ? "#38bdf8" : "#0284c7");
-    fillPx(pGx + 2, horizonRow + 6, 2, 2, "#e0f2fe");
   }
 
-  // 4. Stepped 2D Pixel-Art High-Council Command Table (Crisp Stepped Pixel Oval/Octagon)
+  // 4. Stepped 2D Pixel-Art High-Council Command Table
   const tCx = Math.floor(centerX / P);
   const tCy = Math.floor(centerY / P);
   const tRx = Math.floor(tableRx / P);
   const tRy = Math.floor(tableRy / P);
 
-  // Scanline pixel-by-pixel stepped oval table with pixel drop shadow, gold/gunmetal rim, and dithered royal felt
   for (let dy = -tRy - 3; dy <= tRy + 5; dy++) {
-    // Stepped quantization (every 2 pixel rows share the same horizontal span for an authentic 16-bit stepped curve!)
     const qDy = Math.round(dy / 2) * 2;
-
-    // 1. Table drop shadow (shifted down by +3 pixel rows)
     const shNormY = (qDy - 3) / (tRy * 1.05);
     if (Math.abs(shNormY) <= 1) {
-      const shSpan = Math.floor(
-        tRx * 1.05 * Math.sqrt(1 - shNormY * shNormY)
-      );
+      const shSpan = Math.floor(tRx * 1.05 * Math.sqrt(1 - shNormY * shNormY));
       fillPx(tCx - shSpan, tCy + dy, shSpan * 2, 1, "#02040a");
     }
 
-    // 2. Outer Gold & Gunmetal Stepped Pixel Table Rim
     const rimNormY = qDy / (tRy * 1.03);
     if (Math.abs(rimNormY) <= 1) {
-      const rimSpan = Math.floor(
-        tRx * 1.03 * Math.sqrt(1 - rimNormY * rimNormY)
-      );
-      const rimCol = dy < -tRy * 0.4 ? "#f59e0b" : dy > tRy * 0.5 ? "#78350f" : "#b45309";
+      const rimSpan = Math.floor(tRx * 1.03 * Math.sqrt(1 - rimNormY * rimNormY));
+      const rimCol =
+        dy < -tRy * 0.4 ? "#f59e0b" : dy > tRy * 0.5 ? "#78350f" : "#b45309";
       fillPx(tCx - rimSpan, tCy + dy, rimSpan * 2, 1, rimCol);
 
-      // Inner gunmetal steel bezel inside the gold rim
       const bezNormY = qDy / (tRy * 0.99);
       if (Math.abs(bezNormY) <= 1) {
         const bezSpan = Math.floor(
@@ -4664,17 +4567,12 @@ export function drawCoupDystopianBackgroundAndTable2D(
       }
     }
 
-    // 3. Inner Royal Velvet Pixel-Dithered Tabletop Mat
     const matNormY = qDy / (tRy * 0.94);
     if (Math.abs(matNormY) <= 1) {
-      const matSpan = Math.floor(
-        tRx * 0.94 * Math.sqrt(1 - matNormY * matNormY)
-      );
-      const baseFelt =
-        Math.abs(dy) < tRy * 0.45 ? "#1e1638" : "#130d26";
+      const matSpan = Math.floor(tRx * 0.94 * Math.sqrt(1 - matNormY * matNormY));
+      const baseFelt = Math.abs(dy) < tRy * 0.45 ? "#1e1638" : "#130d26";
       fillPx(tCx - matSpan, tCy + dy, matSpan * 2, 1, baseFelt);
 
-      // Pixel-art wavy moiré / checkerboard pattern on the tabletop felt
       if (dy % 3 === 0) {
         ctx.fillStyle = "#281d4a";
         for (let dx = -matSpan + 2; dx < matSpan - 2; dx += 4) {
@@ -4685,7 +4583,6 @@ export function drawCoupDystopianBackgroundAndTable2D(
     }
   }
 
-  // Pixel-Art Gold Inner Ring & 4 Cardinal Pixel Gem Studs on the Table Rim
   for (let a = 0; a < 64; a++) {
     if (a % 2 === 1) continue;
     const ang = (a / 64) * Math.PI * 2;
@@ -4703,7 +4600,6 @@ export function drawCoupDystopianBackgroundAndTable2D(
     fillPx(gx, gy, 1, 1, gCol);
   }
 
-  // 5 Translucent Faction Emblem Inlays Embedded around the Pixel Command Table
   const factionRing: CoupCharacter[] = [
     "Duke",
     "Assassin",
@@ -4721,6 +4617,160 @@ export function drawCoupDystopianBackgroundAndTable2D(
     drawCoupActionIcon2D(ctx, fx, fy, 36, ch);
     ctx.restore();
   });
+}
+
+export function drawCoupDystopianBackgroundAndTable2D(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  centerX: number,
+  centerY: number,
+  tableRx: number,
+  tableRy: number,
+  nowMs: number
+) {
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+
+  const wInt = Math.max(1, Math.round(width));
+  const hInt = Math.max(1, Math.round(height));
+  const cacheKey = `${wInt}x${hInt}:${Math.round(centerX)}:${Math.round(centerY)}:${Math.round(tableRx)}:${Math.round(tableRy)}`;
+
+  if (typeof document !== "undefined") {
+    if (!coupStaticBgCache || coupStaticBgCache.key !== cacheKey) {
+      const off = coupStaticBgCache?.canvas ?? document.createElement("canvas");
+      off.width = wInt;
+      off.height = hInt;
+      const offCtx = off.getContext("2d");
+      if (offCtx) {
+        offCtx.imageSmoothingEnabled = false;
+        drawCoupStaticBackdropToContext(
+          offCtx,
+          width,
+          height,
+          centerX,
+          centerY,
+          tableRx,
+          tableRy
+        );
+        coupStaticBgCache = { canvas: off, key: cacheKey };
+      } else {
+        drawCoupStaticBackdropToContext(
+          ctx,
+          width,
+          height,
+          centerX,
+          centerY,
+          tableRx,
+          tableRy
+        );
+      }
+    }
+    if (coupStaticBgCache?.key === cacheKey) {
+      ctx.drawImage(coupStaticBgCache.canvas, 0, 0);
+    }
+  } else {
+    drawCoupStaticBackdropToContext(
+      ctx,
+      width,
+      height,
+      centerX,
+      centerY,
+      tableRx,
+      tableRy
+    );
+  }
+
+  // Lightweight live animated pixel accents on top of cached backdrop
+  const P = 4;
+  const fillPx = (gx: number, gy: number, gw = 1, gh = 1, color?: string) => {
+    if (color) ctx.fillStyle = color;
+    ctx.fillRect(gx * P, gy * P, gw * P, gh * P);
+  };
+  const cols = Math.ceil(width / P);
+  const horizonRow = Math.floor((height * 0.42) / P);
+  const blinkTick = Math.floor(nowMs / 450);
+
+  // Twinkling stars
+  const starCoords: [number, number, number][] = [
+    [0.06, 0.05, 0],
+    [0.12, 0.09, 1],
+    [0.21, 0.04, 2],
+    [0.29, 0.11, 0],
+    [0.37, 0.06, 1],
+    [0.45, 0.08, 2],
+    [0.54, 0.05, 0],
+    [0.63, 0.1, 1],
+    [0.72, 0.04, 2],
+    [0.92, 0.07, 0],
+    [0.96, 0.13, 1],
+  ];
+  for (const [sx, sy, phase] of starCoords) {
+    const gx = Math.floor((width * sx) / P);
+    const gy = Math.floor((height * sy) / P);
+    const isBright = (blinkTick + phase) % 3 === 0;
+    fillPx(gx, gy, 1, 1, isBright ? "#fef08a" : "#94a3b8");
+    if (isBright) {
+      fillPx(gx - 1, gy, 1, 1, "#38bdf8");
+      fillPx(gx + 1, gy, 1, 1, "#38bdf8");
+      fillPx(gx, gy - 1, 1, 1, "#38bdf8");
+      fillPx(gx, gy + 1, 1, 1, "#38bdf8");
+    }
+  }
+
+  // Blinking roof aviation beacons on skyline towers
+  const bgTowers: [number, number, number][] = [
+    [0.01, 0.05, 0.19],
+    [0.06, 0.04, 0.14],
+    [0.16, 0.05, 0.17],
+    [0.22, 0.04, 0.12],
+    [0.27, 0.06, 0.18],
+    [0.34, 0.04, 0.11],
+    [0.62, 0.04, 0.12],
+    [0.67, 0.06, 0.18],
+    [0.74, 0.04, 0.13],
+    [0.79, 0.05, 0.17],
+    [0.92, 0.06, 0.19],
+  ];
+  for (const [fx, fw, fh] of bgTowers) {
+    const gx = Math.floor((width * fx) / P);
+    const gw = Math.max(4, Math.floor((width * fw) / P));
+    const gh = Math.max(6, Math.floor((height * fh) / P));
+    const gy = horizonRow - gh;
+    const antX = gx + Math.floor(gw / 2);
+    fillPx(
+      antX,
+      gy - 4,
+      1,
+      1,
+      (blinkTick + gx) % 2 === 0 ? "#ef4444" : "#7f1d1d"
+    );
+  }
+
+  // Animated 2D Pixel-Art Hover-Cars / Shuttles flying across the pixel sky
+  for (const [speed, rowFrac, dir, mainCol] of [
+    [0.02, 0.19, 1, "#e11d84"],
+    [0.014, 0.27, -1, "#38bdf8"],
+    [0.025, 0.33, 1, "#b5db18"],
+  ] as const) {
+    const rawT = ((nowMs * 0.001 * speed) % 1.2) - 0.1;
+    const fx = Math.floor(((dir === 1 ? rawT : 1 - rawT) * width) / P);
+    const fy = Math.floor((height * rowFrac) / P);
+
+    fillPx(fx - 2, fy, 5, 1, "#334155");
+    fillPx(fx - 1, fy - 1, 3, 1, mainCol);
+    const flameLen = (Math.floor(nowMs / 90) % 2) + 2;
+    const flameX = dir === 1 ? fx - 2 - flameLen : fx + 3;
+    fillPx(flameX, fy, flameLen, 1, "#38bdf8");
+    fillPx(dir === 1 ? fx - 3 : fx + 3, fy, 1, 1, "#fef08a");
+  }
+
+  // Animated glowing pixel neon sconce on each Senate column
+  const glowPulse = Math.floor(nowMs / 300) % 2 === 0;
+  for (const pGx of [3, cols - 9]) {
+    fillPx(pGx + 2, horizonRow + 4, 2, 6, glowPulse ? "#38bdf8" : "#0284c7");
+    fillPx(pGx + 2, horizonRow + 6, 2, 2, "#e0f2fe");
+  }
 
   ctx.restore();
 }

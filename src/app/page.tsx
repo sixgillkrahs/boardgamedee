@@ -120,6 +120,27 @@ function GoogleLogoSvg({ className = "h-4 w-4" }: { className?: string }) {
   );
 }
 
+async function fetchJsonWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 12_000
+): Promise<{ res: Response; data: any }> {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...init, signal: controller.signal });
+    const data = await res.json();
+    return { res, data };
+  } catch (err: any) {
+    if (err?.name === "AbortError") {
+      throw new Error("Kết nối tới máy chủ quá lâu. Vui lòng thử lại.");
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
 export default function HomePage() {
   const router = useRouter();
   const cartridges: CatalogEntry[] = useMemo(
@@ -153,6 +174,7 @@ export default function HomePage() {
 
   const headerRef = useRef<HTMLElement | null>(null);
   const joinPanelRef = useRef<HTMLElement | null>(null);
+  const navResetTimerRef = useRef<number | null>(null);
 
   // Google OAuth setup guide modal (shown only when .env doesn't have GOOGLE_CLIENT_ID/SECRET yet)
   const [showGoogleSetupModal, setShowGoogleSetupModal] = useState(false);
@@ -263,6 +285,27 @@ export default function HomePage() {
     };
   }, []);
 
+  useEffect(() => {
+    // Reset busy whenever HomePage mounts or re-activates from Next.js <Activity> / bfcache
+    setBusy(false);
+    const clearNavReset = () => {
+      if (navResetTimerRef.current !== null) {
+        window.clearTimeout(navResetTimerRef.current);
+        navResetTimerRef.current = null;
+      }
+    };
+    const onPageShow = () => {
+      clearNavReset();
+      setBusy(false);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      clearNavReset();
+      setBusy(false);
+    };
+  }, []);
+
   const handleSaveGuestName = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!displayName.trim()) {
@@ -329,6 +372,16 @@ export default function HomePage() {
     }
   };
 
+  const scheduleNavBusyFallback = () => {
+    if (navResetTimerRef.current !== null) {
+      window.clearTimeout(navResetTimerRef.current);
+    }
+    navResetTimerRef.current = window.setTimeout(() => {
+      navResetTimerRef.current = null;
+      setBusy(false);
+    }, 4000);
+  };
+
   const handleCreateRoom = async (cartridgeId = selectedCartridgeId) => {
     setBusy(true);
     setErrorMsg(null);
@@ -337,8 +390,8 @@ export default function HomePage() {
         ? 240
         : 0;
     try {
-      const [res] = await Promise.all([
-        fetch("/api/rooms", {
+      const [{ res, data }] = await Promise.all([
+        fetchJsonWithTimeout("/api/rooms", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -351,10 +404,14 @@ export default function HomePage() {
           ? new Promise<void>((resolve) => window.setTimeout(resolve, beatMs))
           : Promise.resolve(),
       ]);
-      const data = await res.json();
       if (!res.ok) throw new Error(data.error);
+      scheduleNavBusyFallback();
       router.push(`/rooms/${data.code}`);
     } catch (err: any) {
+      if (navResetTimerRef.current !== null) {
+        window.clearTimeout(navResetTimerRef.current);
+        navResetTimerRef.current = null;
+      }
       setErrorMsg(err?.message ?? "Không thể tạo phòng chơi.");
       setBusy(false);
     }
@@ -369,7 +426,7 @@ export default function HomePage() {
     setBusy(true);
     setErrorMsg(null);
     try {
-      const res = await fetch("/api/rooms", {
+      const { res, data } = await fetchJsonWithTimeout("/api/rooms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -378,10 +435,14 @@ export default function HomePage() {
           displayName: displayName.trim() || actor?.displayName || "",
         }),
       });
-      const data = await res.json();
       if (!res.ok) throw new Error(data.error);
+      scheduleNavBusyFallback();
       router.push(`/rooms/${data.code}`);
     } catch (err: any) {
+      if (navResetTimerRef.current !== null) {
+        window.clearTimeout(navResetTimerRef.current);
+        navResetTimerRef.current = null;
+      }
       setErrorMsg(err?.message ?? "Không thể tham gia phòng chơi.");
       setBusy(false);
     }

@@ -31,18 +31,30 @@ export interface RoomPingEvent {
   createdAtMs: number;
 }
 
+export interface RoomLivePreviewEvent {
+  code: string;
+  cartridgeId: string;
+  actorSeatNo: number;
+  preview: Record<string, unknown> | null;
+  updatedAtMs: number;
+}
+
 type RoomPingListener = (event: RoomPingEvent) => void;
+type RoomLivePreviewListener = (event: RoomLivePreviewEvent) => void;
 
 const PING_BURST_LIMIT = 3;
 const PING_WINDOW_MS = 4_500;
 const RECENT_PING_TTL_MS = 6_000;
 const RECENT_PING_MAX_PER_ROOM = 6;
+const LIVE_PREVIEW_TTL_MS = 25_000;
 
 const globalForBus = globalThis as unknown as {
   roomListeners?: Map<string, Set<RoomListener>>;
   roomPingListeners?: Map<string, Set<RoomPingListener>>;
   roomPingTimestamps?: Map<string, number[]>;
   roomRecentPings?: Map<string, RoomPingEvent[]>;
+  roomLivePreviewListeners?: Map<string, Set<RoomLivePreviewListener>>;
+  roomLatestLivePreview?: Map<string, RoomLivePreviewEvent>;
 };
 
 function getListenerMap(): Map<string, Set<RoomListener>> {
@@ -204,6 +216,83 @@ export function publishRoomPing(event: RoomPingEvent): void {
   for (const listener of set) {
     try {
       listener(event);
+    } catch {
+      // ignore individual listener errors
+    }
+  }
+}
+
+function getLivePreviewListenerMap(): Map<string, Set<RoomLivePreviewListener>> {
+  if (!globalForBus.roomLivePreviewListeners) {
+    globalForBus.roomLivePreviewListeners = new Map();
+  }
+  return globalForBus.roomLivePreviewListeners;
+}
+
+function getLatestLivePreviewMap(): Map<string, RoomLivePreviewEvent> {
+  if (!globalForBus.roomLatestLivePreview) {
+    globalForBus.roomLatestLivePreview = new Map();
+  }
+  return globalForBus.roomLatestLivePreview;
+}
+
+export function subscribeToRoomLivePreview(
+  code: string,
+  listener: RoomLivePreviewListener
+): () => void {
+  const normalized = code.toUpperCase();
+  const map = getLivePreviewListenerMap();
+  let set = map.get(normalized);
+  if (!set) {
+    set = new Set();
+    map.set(normalized, set);
+  }
+  set.add(listener);
+
+  return () => {
+    const currentSet = map.get(normalized);
+    if (!currentSet) return;
+    currentSet.delete(listener);
+    if (currentSet.size === 0) {
+      map.delete(normalized);
+    }
+  };
+}
+
+export function getLatestRoomLivePreview(
+  code: string,
+  maxAgeMs = 20_000,
+  nowMs = Date.now()
+): RoomLivePreviewEvent | null {
+  const normalized = code.toUpperCase();
+  const map = getLatestLivePreviewMap();
+  const cached = map.get(normalized);
+  if (!cached) return null;
+  if (nowMs - cached.updatedAtMs > LIVE_PREVIEW_TTL_MS) {
+    map.delete(normalized);
+    return null;
+  }
+  return nowMs - cached.updatedAtMs <= maxAgeMs ? cached : null;
+}
+
+export function publishRoomLivePreview(event: RoomLivePreviewEvent): void {
+  const normalized = event.code.toUpperCase();
+  const normalizedEvent: RoomLivePreviewEvent = {
+    ...event,
+    code: normalized,
+  };
+  const cacheMap = getLatestLivePreviewMap();
+  if (normalizedEvent.preview === null) {
+    cacheMap.delete(normalized);
+  } else {
+    cacheMap.set(normalized, normalizedEvent);
+  }
+
+  const set = getLivePreviewListenerMap().get(normalized);
+  if (!set) return;
+  for (const listener of set) {
+    try {
+      listener(normalizedEvent);
     } catch {
       // ignore individual listener errors
     }

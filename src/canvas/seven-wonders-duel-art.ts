@@ -24,6 +24,7 @@ import {
   type ScienceSymbol,
   type SwdCardDef,
   type SwdCostQuote,
+  type SwdDivinityQuote,
   type SwdPlayerState,
   type SwdPlayerView,
   type SwdWonderSlot,
@@ -554,33 +555,41 @@ export function drawSwdCardFace(
 
   // Glowing "GHÉP CẶP" indicator if this green card matches a Science symbol viewer already owns (1 -> pair!)
   if (opts.sciencePairMatch && card.science) {
-    const pw = Math.min(w - 6, 52);
-    const ph = 13;
+    const compactCard = w < 54;
+    const pw = Math.min(w - 4, compactCard ? 40 : 52);
+    const ph = compactCard ? 10 : 13;
     const px = x + w - pw - 2;
-    const py = cy0 - 5;
-    roundRectPath(ctx, px, py, pw, ph, 6);
+    const py = cy0 - (compactCard ? 4 : 5);
+    roundRectPath(ctx, px, py, pw, ph, compactCard ? 5 : 6);
     ctx.fillStyle = "#10b981";
     ctx.fill();
     ctx.strokeStyle = "#fef08a";
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.2;
     ctx.stroke();
     ctx.fillStyle = "#022c22";
-    ctx.font = "900 7.5px system-ui, sans-serif";
+    ctx.font = `900 ${compactCard ? 6.5 : 7.5}px system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("GHÉP CẶP", px + pw / 2, py + ph / 2 + 0.5);
+    ctx.fillText(compactCard ? "CẶP!" : "GHÉP CẶP", px + pw / 2, py + ph / 2 + 0.5);
   }
 
   // Accessible affordability pill right at bottom edge
   if (opts.accessible && opts.quote) {
     const q = opts.quote;
+    const compactCard = w < 54;
     const pillText = q.viaChain
-      ? "LINK FREE"
+      ? compactCard
+        ? "FREE★"
+        : "LINK FREE"
       : q.totalCoins === 0
-        ? "MIỄN PHÍ"
+        ? compactCard
+          ? "FREE"
+          : "MIỄN PHÍ"
         : q.affordable
-          ? `${q.totalCoins} xu`
-          : `Thiếu (${q.totalCoins})`;
+          ? `${q.totalCoins}xu`
+          : compactCard
+            ? `(${q.totalCoins})`
+            : `Thiếu (${q.totalCoins})`;
     const pillBg = q.viaChain
       ? "#eab308"
       : q.affordable
@@ -590,22 +599,25 @@ export function drawSwdCardFace(
         : "#be123c";
     const pillFg = q.viaChain ? "#1c1917" : "#ffffff";
 
-    const pw = Math.min(w - 6, Math.max(44, pillText.length * 5.5 + 10));
-    const ph = 14;
+    const pw = Math.min(
+      w - 4,
+      Math.max(compactCard ? 28 : 44, pillText.length * (compactCard ? 4.6 : 5.5) + 8)
+    );
+    const ph = compactCard ? 11 : 14;
     const px = x + (w - pw) / 2;
     const py = cy0 + h - ph * 0.25;
-    roundRectPath(ctx, px, py, pw, ph, 7);
+    roundRectPath(ctx, px, py, pw, ph, compactCard ? 5 : 7);
     ctx.fillStyle = pillBg;
     ctx.fill();
     ctx.strokeStyle = CEL_INK;
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = compactCard ? 1.1 : 1.4;
     ctx.stroke();
 
     ctx.fillStyle = pillFg;
-    ctx.font = `900 8.5px system-ui, -apple-system, sans-serif`;
+    ctx.font = `900 ${compactCard ? 7 : 8.5}px system-ui, -apple-system, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(pillText, x + w / 2, py + ph / 2 + 0.5);
+    ctx.fillText(pillText, x + w / 2, py + ph / 2 + 0.5, pw - 4);
   }
 
   ctx.restore();
@@ -753,7 +765,8 @@ export function drawSwdPantheonBar(
   viewerIsSeat0: boolean,
   hoveredPantheonSlot: number | null,
   selectedPantheonSlot: number | null,
-  hitTargets: SwdHitTarget[]
+  hitTargets: SwdHitTarget[],
+  precomputedQuotes?: Map<number, SwdDivinityQuote>
 ) {
   ctx.save();
   roundRectPath(ctx, x, y, w, h, 10);
@@ -764,10 +777,11 @@ export function drawSwdPantheonBar(
   ctx.stroke();
 
   const atlas = getSwdAtlasImage("pantheon");
-  const slotGap = 8;
-  const padX = 12;
+  const compactBar = h < 52;
+  const slotGap = compactBar ? 5 : 8;
+  const padX = compactBar ? 8 : 12;
   const maxCardW = Math.min(72, (w - padX * 2 - slotGap * 5) / 6);
-  const cardH = Math.min(h - 10, maxCardW * (256 / 144));
+  const cardH = Math.min(h - (compactBar ? 6 : 10), maxCardW * (256 / 144));
   const cardW = cardH * (144 / 256);
   const totalW = cardW * 6 + slotGap * 5;
   const startX = x + (w - totalW) / 2;
@@ -849,16 +863,19 @@ export function drawSwdPantheonBar(
     // Cost pill on top-right
     const effCost =
       ps.revealed && ps.divinityId
-        ? quoteDivinityActivation({
-            player: viewerPlayer,
-            playerIsSeat0: viewerIsSeat0,
-            slotIndex: i,
-            divinityId: ps.divinityId,
-          }).totalCoins
+        ? (
+            precomputedQuotes?.get(i) ??
+            quoteDivinityActivation({
+              player: viewerPlayer,
+              playerIsSeat0: viewerIsSeat0,
+              slotIndex: i,
+              divinityId: ps.divinityId,
+            })
+          ).totalCoins
         : baseCost;
-    const pw = 24;
-    const ph = 12;
-    roundRectPath(ctx, sx + cardW - pw - 2, cy0 + 2, pw, ph, 5);
+    const pw = Math.min(cardW - 3, compactBar ? 18 : 24);
+    const ph = compactBar ? 10 : 12;
+    roundRectPath(ctx, sx + cardW - pw - 1.5, cy0 + 1.5, pw, ph, 4);
     ctx.fillStyle =
       view.age >= 2 && ps.revealed && viewerPlayer.coins + viewerPlayer.astarteCoins >= effCost
         ? "#16a34a"
@@ -868,10 +885,10 @@ export function drawSwdPantheonBar(
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.fillStyle = "#fef9c3";
-    ctx.font = "900 8px system-ui, sans-serif";
+    ctx.font = `900 ${compactBar ? 7 : 8}px system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(`${effCost}`, sx + cardW - pw / 2 - 2, cy0 + 8.5);
+    ctx.fillText(`${effCost}`, sx + cardW - pw / 2 - 1.5, cy0 + 1.5 + ph / 2);
 
     hitTargets.push({
       kind: "pantheon",
@@ -1133,23 +1150,26 @@ export function drawSwdWonderCard(
   ctx.fillText(shortName, x + w * 0.47, nameY);
 
   // Visual overlays for Built / Discarded-by-7-Wonder-Limit
+  const compactWonder = w < 105;
   if (slot.discardedByLimit) {
     ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
     ctx.fillRect(x, y, w, h);
     ctx.fillStyle = "#fca5a5";
-    ctx.font = "900 10px system-ui, sans-serif";
-    ctx.fillText("LOẠI (ĐỦ 7 KQ)", x + w / 2, y + h * 0.45);
+    ctx.font = `900 ${compactWonder ? 8 : 10}px system-ui, sans-serif`;
+    ctx.fillText(compactWonder ? "LOẠI" : "LOẠI (ĐỦ 7 KQ)", x + w / 2, y + h * 0.45);
   } else if (slot.built) {
     // Crisp golden "ĐÃ XÂY" ribbon at top-left
-    roundRectPath(ctx, x + 5, y + 5, 52, 15, 5);
+    const rw = compactWonder ? Math.min(w - 6, 38) : 52;
+    const rh = compactWonder ? 11 : 15;
+    roundRectPath(ctx, x + 3, y + 3, rw, rh, 4);
     ctx.fillStyle = "rgba(234, 179, 8, 0.94)";
     ctx.fill();
     ctx.strokeStyle = CEL_INK;
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.1;
     ctx.stroke();
     ctx.fillStyle = "#1c1917";
-    ctx.font = "900 8.5px system-ui, sans-serif";
-    ctx.fillText("ĐÃ XÂY", x + 31, y + 13);
+    ctx.font = `900 ${compactWonder ? 7 : 8.5}px system-ui, sans-serif`;
+    ctx.fillText("ĐÃ XÂY", x + 3 + rw / 2, y + 3 + rh / 2 + 0.5);
   }
 
   ctx.restore(); // end clip
@@ -1169,22 +1189,27 @@ export function drawSwdWonderCard(
     const badgeText = opts.quote.affordable
       ? opts.quote.totalCoins === 0
         ? "FREE"
-        : `${opts.quote.totalCoins} xu`
-      : `Thiếu (${opts.quote.totalCoins})`;
+        : `${opts.quote.totalCoins}xu`
+      : compactWonder
+        ? `(${opts.quote.totalCoins})`
+        : `Thiếu (${opts.quote.totalCoins})`;
     const bg = opts.quote.affordable ? "#16a34a" : "#9f1239";
-    const bw = Math.min(w * 0.42, Math.max(38, badgeText.length * 5.2 + 10));
-    const bh = 14;
-    roundRectPath(ctx, x + 5, y + 4, bw, bh, 6);
+    const bw = Math.min(
+      w - 6,
+      Math.max(compactWonder ? 26 : 38, badgeText.length * (compactWonder ? 4.4 : 5.2) + 8)
+    );
+    const bh = compactWonder ? 11 : 14;
+    roundRectPath(ctx, x + 3, y + 3, bw, bh, 5);
     ctx.fillStyle = bg;
     ctx.fill();
     ctx.strokeStyle = CEL_INK;
-    ctx.lineWidth = 1.3;
+    ctx.lineWidth = 1.1;
     ctx.stroke();
     ctx.fillStyle = "#ffffff";
-    ctx.font = "900 8px system-ui, sans-serif";
+    ctx.font = `900 ${compactWonder ? 7 : 8}px system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(badgeText, x + 5 + bw / 2, y + 11.5);
+    ctx.fillText(badgeText, x + 3 + bw / 2, y + 3 + bh / 2 + 0.5);
   }
 
   ctx.restore();

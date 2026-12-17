@@ -5,8 +5,10 @@ import {
   joinRoom,
 } from "@/platform/coordinator";
 import {
+  getLatestRoomLivePreview,
   getRecentRoomPings,
   subscribeToRoom,
+  subscribeToRoomLivePreview,
   subscribeToRoomPings,
 } from "@/platform/event-bus";
 import { subscribeToRoomVoice } from "@/platform/voice-bus";
@@ -47,6 +49,7 @@ export async function GET(
       let unsubscribe: (() => void) | null = null;
       let unsubscribePings: (() => void) | null = null;
       let unsubscribeVoice: (() => void) | null = null;
+      let unsubscribeLivePreview: (() => void) | null = null;
 
       const closeStream = (closeController = true) => {
         if (closed) return;
@@ -75,6 +78,10 @@ export async function GET(
         if (unsubscribeVoice) {
           unsubscribeVoice();
           unsubscribeVoice = null;
+        }
+        if (unsubscribeLivePreview) {
+          unsubscribeLivePreview();
+          unsubscribeLivePreview = null;
         }
         if (closeController) {
           try {
@@ -194,9 +201,21 @@ export async function GET(
         }
       );
 
+      unsubscribeLivePreview = subscribeToRoomLivePreview(
+        normalizedCode,
+        (livePreview) => {
+          safeEnqueue(`data: ${JSON.stringify({ livePreview })}\n\n`);
+        }
+      );
+
       // Replay recent pings from RAM ring buffer (last 4s) so SSE reconnects never miss pings
       for (const recentPing of getRecentRoomPings(normalizedCode, 4_000)) {
         safeEnqueue(`data: ${JSON.stringify({ ping: recentPing })}\n\n`);
+      }
+
+      const initialLivePreview = getLatestRoomLivePreview(normalizedCode);
+      if (initialLivePreview) {
+        safeEnqueue(`data: ${JSON.stringify({ livePreview: initialLivePreview })}\n\n`);
       }
 
       try {

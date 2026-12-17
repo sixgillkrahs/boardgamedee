@@ -7,7 +7,9 @@ import type {
   DivinityId,
   MythologyType,
   ProgressTokenId,
+  SwdLastAnim,
 } from "@/cartridges/seven-wonders-duel";
+import { getSakugaFX } from "@/components/sakuga-vfx";
 import {
   SWD_SPRITE_RECTS,
   getBuildingCardRect,
@@ -396,7 +398,7 @@ export class SwdFxEngine {
     });
   }
 
-  draw(ctx: CanvasRenderingContext2D, nowMs: number, canvasW: number) {
+  draw(ctx: CanvasRenderingContext2D, nowMs: number, canvasW: number, bannerY = 12) {
     // 1. Expanding cel-shaded shockwaves
     const aliveSw: SwdShockwave[] = [];
     for (const sw of this.shockwaves) {
@@ -676,7 +678,7 @@ export class SwdFxEngine {
         const bw = Math.min(canvasW - 40, textW + 28);
         const bh = 26;
         const bx = (canvasW - bw) / 2;
-        const by = 12 + yOff;
+        const by = bannerY + yOff;
 
         roundRectPath(ctx, bx, by, bw, bh, 13);
         ctx.fillStyle = "rgba(15, 20, 34, 0.92)";
@@ -696,5 +698,66 @@ export class SwdFxEngine {
         ctx.restore();
       }
     }
+  }
+}
+
+/**
+ * Fires synced SakugaFX anime-comic overlay beats (max 1 manga word per hit)
+ * timed cleanly to 7 Wonders Duel canvas state transitions.
+ */
+export function fireSwdSakugaAnim(
+  anim: SwdLastAnim,
+  canvasEl: HTMLCanvasElement | null,
+  targetLocal: { x: number; y: number }
+) {
+  const fx = getSakugaFX();
+  if (!fx || fx.calm || !canvasEl) return;
+
+  const rect = canvasEl.getBoundingClientRect();
+  const px = rect.left + window.scrollX + targetLocal.x;
+  const py = rect.top + window.scrollY + targetLocal.y;
+  const sfxY = py - window.scrollY < 96 ? py + 48 : py - 54;
+
+  switch (anim.action) {
+    case "victory":
+      fx.burst(px, py, { r: 86, spikes: 14, life: 0.55 });
+      fx.shards(px, py, { n: 10, speed: 190, size: 6, life: 0.85 });
+      fx.sfx("don", px, sfxY, { size: 112, col: "#fde047", edge: "#14121c", life: 1.25 });
+      break;
+    case "build_wonder":
+      fx.burst(px, py, { r: 64, spikes: 12, life: 0.45 });
+      fx.kira(px - 32, py - 24, { r: 9, life: 0.6, col: "#fde047" });
+      fx.sfx("don", px, sfxY, { size: 96, col: "#f5be3b", edge: "#14121c", life: 1.05 });
+      break;
+    case "activate_divinity":
+      fx.donut(px, py, { r: 46, vx: 0, vy: -8, life: 0.72, tilt: 0.3 });
+      fx.kira(px + 34, py - 28, { r: 10, life: 0.65, col: "#c084fc" });
+      fx.sfx("gogo", px, sfxY, { size: 96, col: "#e879f9", edge: "#14121c", life: 1.1 });
+      break;
+    case "destroy_card":
+      fx.slash(px, py, { len: 128, ang: -0.45, thick: 13, life: 0.45, col: "#f87171" });
+      fx.shards(px, py, { n: 7, speed: 165, size: 5, life: 0.68 });
+      fx.sfx("zuza", px, sfxY, { size: 88, col: "#fca5a5", edge: "#14121c", life: 0.95 });
+      break;
+    case "age_change":
+      fx.ring(px, py, { rx: 68, ry: 44, life: 0.58, w: 3.5 });
+      fx.kira(px, py - 28, { r: 9, life: 0.6, col: "#93c5fd" });
+      fx.sfx("shu", px, sfxY, { size: 86, col: "#93c5fd", edge: "#14121c", life: 0.95 });
+      break;
+    case "pick_progress":
+      fx.ring(px, py, { rx: 38, ry: 38, life: 0.48, w: 3 });
+      fx.kira(px + 18, py - 18, { r: 8, life: 0.55, col: "#4ade80" });
+      break;
+    case "build_card":
+      if ((anim.shieldsDelta ?? 0) > 0) {
+        fx.slash(px, py, { len: 96, ang: -0.4, thick: 10, life: 0.38, col: "#ef4444" });
+      } else {
+        fx.kira(px + 18, py - 18, { r: 7, life: 0.45, col: "#fde047" });
+      }
+      fx.ticks(px, py - 18, { dir: -Math.PI / 2, n: 4, r: 16, len: 9, fan: 0.5, life: 0.42 });
+      break;
+    case "discard_card":
+      fx.kira(px, py - 10, { r: 6.5, life: 0.42, col: "#f5be3b" });
+      break;
   }
 }

@@ -19,6 +19,11 @@ import {
   type UnoTableAnchors,
 } from "@/canvas/uno-fx";
 import {
+  computeUnoHandLayout,
+  computeUnoTableLayout,
+  sortUnoHand,
+} from "@/canvas/uno-layout";
+import {
   UNO_COLOR_LABEL_VI,
   type UnoCard,
   type UnoCommand,
@@ -34,47 +39,13 @@ export interface UnoCanvasProps {
   lobbySeats: LobbySeatItem[];
   viewerSeatNo: number | null;
   playerView: UnoPlayerView | null;
+  phaseDeadlineMs?: number | null;
   soundEnabled?: boolean;
   onCardClick: (card: UnoCard, isJumpIn: boolean) => void;
   onDispatchCommand: (cmd: UnoCommand) => void;
   onAnimQueueBusyChange?: (busy: boolean) => void;
+  onDockHeightChange?: (dockH: number) => void;
 }
-
-const COLOR_ORDER: Record<string, number> = {
-  red: 0,
-  yellow: 1,
-  green: 2,
-  blue: 3,
-  pink: 4,
-  teal: 5,
-  orange: 6,
-  purple: 7,
-  wild: 8,
-};
-
-const VALUE_ORDER: Record<string, number> = {
-  "0": 0,
-  "1": 1,
-  "2": 2,
-  "3": 3,
-  "4": 4,
-  "5": 5,
-  "6": 6,
-  "7": 7,
-  "8": 8,
-  "9": 9,
-  draw1: 10,
-  skip: 11,
-  skip_everyone: 12,
-  reverse: 13,
-  draw2: 14,
-  draw5: 15,
-  flip: 16,
-  wild: 17,
-  wild_draw2: 18,
-  wild_draw4: 19,
-  wild_draw_color: 20,
-};
 
 export function UnoCanvas({
   mode,
@@ -83,10 +54,12 @@ export function UnoCanvas({
   lobbySeats,
   viewerSeatNo,
   playerView,
+  phaseDeadlineMs = null,
   soundEnabled = true,
   onCardClick,
   onDispatchCommand,
   onAnimQueueBusyChange,
+  onDockHeightChange,
 }: UnoCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hitRegionsRef = useRef<HitRegion[]>([]);
@@ -99,7 +72,26 @@ export function UnoCanvas({
   const orbitPhaseRef = useRef<number>(0);
   const lastFrameMsRef = useRef<number>(0);
   const lastBusyRef = useRef<boolean>(false);
+  const lastDockHRef = useRef<number>(0);
   const sortHandEnabledRef = useRef<boolean>(true);
+  const handScrollRef = useRef<number>(0);
+  const maxHandScrollRef = useRef<number>(0);
+  const dockBoundsRef = useRef<{ y: number; h: number }>({ y: 420, h: 170 });
+  const handDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startScroll: number;
+    moved: boolean;
+  } | null>(null);
+  const handCacheRef = useRef<{
+    hand: readonly UnoCard[];
+    sort: boolean;
+    playableIds: readonly string[];
+    jumpInIds: readonly string[];
+    sorted: UnoCard[];
+    playableSet: Set<string>;
+    jumpInSet: Set<string>;
+  } | null>(null);
   const anchorsRef = useRef<UnoTableAnchors>({
     width: 900,
     height: 600,
@@ -116,10 +108,12 @@ export function UnoCanvas({
     lobbySeats,
     viewerSeatNo,
     playerView,
+    phaseDeadlineMs,
     soundEnabled,
     onCardClick,
     onDispatchCommand,
     onAnimQueueBusyChange,
+    onDockHeightChange,
   });
 
   useEffect(() => {
@@ -129,10 +123,12 @@ export function UnoCanvas({
       lobbySeats,
       viewerSeatNo,
       playerView,
+      phaseDeadlineMs,
       soundEnabled,
       onCardClick,
       onDispatchCommand,
       onAnimQueueBusyChange,
+      onDockHeightChange,
     };
 
     if (mode !== "match" || !playerView) {
@@ -140,6 +136,7 @@ export function UnoCanvas({
       lastAnimIdRef.current = 0;
       lastMatchIdRef.current = null;
       lastRoundNoRef.current = 0;
+      handScrollRef.current = 0;
       fxRef.current.clear();
       if (lastBusyRef.current) {
         lastBusyRef.current = false;
@@ -224,11 +221,60 @@ export function UnoCanvas({
     lobbySeats,
     viewerSeatNo,
     playerView,
+    phaseDeadlineMs,
     soundEnabled,
     onCardClick,
     onDispatchCommand,
     onAnimQueueBusyChange,
+    onDockHeightChange,
   ]);
+
+  // Keyboard shortcuts during match: D = draw card, U = call UNO!, S = toggle sort, ArrowLeft/Right = scroll hand
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const s = stateRef.current;
+      if (s.mode !== "match" || !s.playerView) return;
+      const pv = s.playerView;
+      const isMyTurn = s.viewerSeatNo !== null && pv.activeSeatNo === s.viewerSeatNo;
+
+      if (e.key === "d" || e.key === "D") {
+        if (isMyTurn && pv.phase === "playing") {
+          e.preventDefault();
+          fireUnoCanvasTap("draw", canvasRef.current, anchorsRef.current.drawPile.x, anchorsRef.current.drawPile.y);
+          s.onDispatchCommand({ type: "DRAW_CARD" });
+        }
+      } else if (e.key === "u" || e.key === "U") {
+        if (pv.canCallUno) {
+          e.preventDefault();
+          s.onDispatchCommand({ type: "CALL_UNO" });
+        }
+      } else if (e.key === "s" || e.key === "S") {
+        e.preventDefault();
+        sortHandEnabledRef.current = !sortHandEnabledRef.current;
+      } else if (e.key === "ArrowLeft" && maxHandScrollRef.current > 0) {
+        e.preventDefault();
+        handScrollRef.current = Math.max(0, handScrollRef.current - 96);
+      } else if (e.key === "ArrowRight" && maxHandScrollRef.current > 0) {
+        e.preventDefault();
+        handScrollRef.current = Math.min(
+          maxHandScrollRef.current,
+          handScrollRef.current + 96
+        );
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -242,9 +288,9 @@ export function UnoCanvas({
     const resize = () => {
       const parent = canvas.parentElement;
       if (!parent) return;
-      const w = Math.max(320, parent.clientWidth);
-      const h = Math.max(380, parent.clientHeight);
-      const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+      const w = Math.max(300, parent.clientWidth);
+      const h = Math.max(220, parent.clientHeight);
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
       const targetW = Math.floor(w * dpr);
       const targetH = Math.floor(h * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -260,9 +306,10 @@ export function UnoCanvas({
     const drawLobby = (width: number, height: number, now: number) => {
       const fonts = getCanvasFontFamilies();
       const isFlipLobby = stateRef.current.lobbyMode === "flip";
+      const isShortLandscape = height <= 460 && width > height;
       // Deep UNO Crimson (Classic) or Neon Obsidian-Purple (UNO Flip!) Starburst Background
       const cx = width * 0.5;
-      const cy = height * 0.34;
+      const cy = isShortLandscape ? height * 0.25 : height * 0.34;
       const maxR = Math.hypot(width, height) * 0.8;
       const bg = ctx.createRadialGradient(cx, cy, 18, cx, cy, maxR);
       if (isFlipLobby) {
@@ -294,10 +341,14 @@ export function UnoCanvas({
       }
       ctx.restore();
 
-      // Decorative floating showcase fan in upper-middle area
-      const cardW = Math.max(58, Math.min(96, Math.round(width * 0.088)));
+      // Decorative floating showcase fan (compact in short mobile landscape so lobby overlay stays clean)
+      const cardW = isShortLandscape
+        ? 44
+        : Math.max(58, Math.min(96, Math.round(width * 0.088)));
       const cardH = Math.round(cardW * 1.54);
-      const fanY = Math.max(cardH * 0.72 + 54, height * 0.25);
+      const fanY = isShortLandscape
+        ? Math.max(66, height * 0.22)
+        : Math.max(cardH * 0.72 + 54, height * 0.25);
       const showcase: Array<{
         color: any;
         value: any;
@@ -339,13 +390,15 @@ export function UnoCanvas({
 
       // Bold Title Banner at top
       const titleText = isFlipLobby ? "UNO FLIP! • 2 MẶT" : "UNO • LUẬT 7–0";
-      const titleSize = Math.max(24, Math.min(44, Math.round(width * 0.052)));
+      const titleSize = isShortLandscape
+        ? 20
+        : Math.max(24, Math.min(44, Math.round(width * 0.052)));
       ctx.save();
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.font = `italic 900 ${titleSize}px "Arial Black", ${fonts.sans}`;
       ctx.lineJoin = "round";
-      const ty = Math.max(36, height * 0.075);
+      const ty = isShortLandscape ? 22 : Math.max(36, height * 0.075);
       ctx.strokeStyle = "#14141A";
       ctx.lineWidth = 8;
       ctx.strokeText(titleText, cx - 3, ty + 4);
@@ -374,7 +427,7 @@ export function UnoCanvas({
 
     const renderFrame = (now: number) => {
       if (!alive) return;
-      const dpr = Math.min(2.5, window.devicePixelRatio || 1);
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
       const width = canvas.width / dpr;
       const height = canvas.height / dpr;
       const fonts = getCanvasFontFamilies();
@@ -421,21 +474,48 @@ export function UnoCanvas({
         ctx.fillStyle = isDarkSide ? "#090614" : "#12101A";
         ctx.fillRect(0, 0, width, height);
 
-        const isCompact = width < 640 || height < 520;
-        const dockH = isCompact
-          ? Math.max(134, Math.min(166, Math.round(height * 0.27)))
-          : Math.max(170, Math.min(212, Math.round(height * 0.29)));
-        const oppTop = 8;
-        const oppH = isCompact ? 62 : 84;
-        const tableTop = oppTop + oppH + 8;
-        const tableBot = height - dockH - 8;
-        const tableH = Math.max(150, tableBot - tableTop);
-        const centerX = width * 0.5;
-        const centerY = tableTop + tableH * 0.5;
+        // Compute ordered seats starting from viewer (at bottom) clockwise around the table
+        const seatPositions = new Map<number, { x: number; y: number }>();
+        const orderedSeatNos = pv.seats.map((s) => s.seatNo);
+        const viewerIdx =
+          curViewer !== null
+            ? pv.seats.findIndex((s) => s.seatNo === curViewer)
+            : -1;
+        const opponents =
+          viewerIdx >= 0
+            ? [
+                ...pv.seats.slice(viewerIdx + 1),
+                ...pv.seats.slice(0, viewerIdx),
+              ]
+            : pv.seats;
+
+        const layout = computeUnoTableLayout(width, height, opponents.length);
+        const {
+          isCompact,
+          isLandscape,
+          oppRects,
+          dockY,
+          dockH,
+          dockHeaderH,
+          centerX,
+          centerY,
+          matRx,
+          matRy,
+          pileW,
+          pileH,
+          drawPile,
+          discardPile,
+          medR,
+          showBanner,
+          bannerY,
+        } = layout;
+        dockBoundsRef.current = { y: dockY, h: dockH };
+        if (lastDockHRef.current !== dockH) {
+          lastDockHRef.current = dockH;
+          stateRef.current.onDockHeightChange?.(dockH);
+        }
 
         // Tabletop oval mat (flat cel-shaded 2-tone + crisp ink border)
-        const matRx = Math.min(width * 0.44, 420);
-        const matRy = Math.min(tableH * 0.46, 175);
         ctx.save();
         ctx.beginPath();
         ctx.ellipse(centerX, centerY, matRx, matRy, 0, 0, Math.PI * 2);
@@ -447,14 +527,22 @@ export function UnoCanvas({
 
         // Inner dashed orbital direction ring with moving chevrons!
         ctx.beginPath();
-        ctx.ellipse(centerX, centerY, matRx - 14, matRy - 12, 0, 0, Math.PI * 2);
+        ctx.ellipse(
+          centerX,
+          centerY,
+          Math.max(20, matRx - 14),
+          Math.max(16, matRy - 12),
+          0,
+          0,
+          Math.PI * 2
+        );
         ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
         ctx.lineWidth = 2;
         ctx.setLineDash([10, 10]);
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Animated directional chevrons orbiting smoothly in pv.direction (gently boosted during Reverse / Rule 0)
+        // Animated directional chevrons orbiting smoothly in pv.direction
         const frameDt =
           lastFrameMsRef.current > 0
             ? Math.min(60, Math.max(0, now - lastFrameMsRef.current))
@@ -463,12 +551,14 @@ export function UnoCanvas({
         const chevronCount = 6;
         const orbitMult = fxRef.current.getOrbitSpeedMultiplier(now);
         orbitPhaseRef.current += frameDt * 0.00038 * pv.direction * orbitMult;
+        const orbRx = Math.max(20, matRx - 14);
+        const orbRy = Math.max(16, matRy - 12);
         for (let i = 0; i < chevronCount; i++) {
           const ang = (i / chevronCount) * Math.PI * 2 + orbitPhaseRef.current;
-          const ox = centerX + Math.cos(ang) * (matRx - 14);
-          const oy = centerY + Math.sin(ang) * (matRy - 12);
-          const tx = -Math.sin(ang) * (matRx - 14) * pv.direction;
-          const ty = Math.cos(ang) * (matRy - 12) * pv.direction;
+          const ox = centerX + Math.cos(ang) * orbRx;
+          const oy = centerY + Math.sin(ang) * orbRy;
+          const tx = -Math.sin(ang) * orbRx * pv.direction;
+          const ty = Math.cos(ang) * orbRy * pv.direction;
           const rot = Math.atan2(ty, tx);
           ctx.save();
           ctx.translate(ox, oy);
@@ -488,46 +578,21 @@ export function UnoCanvas({
         }
         ctx.restore();
 
-        // Compute ordered seats starting from viewer (at bottom) clockwise around the table
-        const seatPositions = new Map<number, { x: number; y: number }>();
-        const orderedSeatNos = pv.seats.map((s) => s.seatNo);
-        const viewerIdx =
-          curViewer !== null
-            ? pv.seats.findIndex((s) => s.seatNo === curViewer)
-            : -1;
-        const opponents =
-          viewerIdx >= 0
-            ? [
-                ...pv.seats.slice(viewerIdx + 1),
-                ...pv.seats.slice(0, viewerIdx),
-              ]
-            : pv.seats;
-
         if (curViewer !== null) {
-          seatPositions.set(curViewer, { x: centerX, y: height - dockH * 0.45 });
+          seatPositions.set(curViewer, { x: centerX, y: dockY + dockH * 0.55 });
         }
 
         // =====================================================================
-        // 1. OPPONENT SEATS STRIP ACROSS TOP (clickable when Rule 7 swap active!)
+        // 1. OPPONENT SEATS STRIP ACROSS TOP (1-2 responsive rows for 2-10 players)
         // =====================================================================
         const isMySwapPick =
           pv.phase === "awaiting_swap_target" &&
           pv.pendingSwapActorSeatNo === curViewer;
-        const oppGap = isCompact ? 6 : 10;
-        const maxOppW = isCompact ? 136 : 184;
-        const oppW = Math.max(
-          86,
-          Math.min(
-            maxOppW,
-            Math.floor((width - 20 - Math.max(0, opponents.length - 1) * oppGap) / Math.max(1, opponents.length))
-          )
-        );
-        const totalOppW = opponents.length * oppW + Math.max(0, opponents.length - 1) * oppGap;
-        const oppStartX = Math.round((width - totalOppW) / 2);
 
         opponents.forEach((seat, idx) => {
-          const sx = oppStartX + idx * (oppW + oppGap);
-          const sy = oppTop;
+          const r = oppRects[idx];
+          if (!r) return;
+          const { x: sx, y: sy, w: oppW, h: oppH } = r;
           const scx = sx + oppW / 2;
           const scy = sy + oppH / 2;
           seatPositions.set(seat.seatNo, { x: scx, y: scy });
@@ -549,8 +614,7 @@ export function UnoCanvas({
             });
           }
 
-          // Hard cel shadow + comic seat card
-          drawRoundedRect(ctx, sx + 3, sy + 4, oppW, oppH, 12);
+          drawRoundedRect(ctx, sx + 2, sy + 3, oppW, oppH, 10);
           ctx.fillStyle = "#09080F";
           ctx.fill();
 
@@ -558,7 +622,7 @@ export function UnoCanvas({
             seat.seatNo,
             now
           );
-          drawRoundedRect(ctx, sx, sy, oppW, oppH, 12);
+          drawRoundedRect(ctx, sx, sy, oppW, oppH, 10);
           ctx.fillStyle = canPickSwap
             ? hov
               ? "#1E3A5F"
@@ -574,110 +638,118 @@ export function UnoCanvas({
               : seat.isActive
                 ? "#F8E334"
                 : "#38344E";
-          ctx.lineWidth = seatPulseColor || seat.isActive || canPickSwap ? 3 : 1.8;
+          ctx.lineWidth = seatPulseColor || seat.isActive || canPickSwap ? 2.8 : 1.6;
           ctx.stroke();
 
-          // Name & card count pill
+          // Name & card count badge
+          const tightSeat = oppH < 52;
+          const cntW = tightSeat ? 28 : 34;
+          const cntH = tightSeat ? 16 : 18;
           ctx.textAlign = "left";
           ctx.textBaseline = "middle";
           ctx.fillStyle = seat.isActive ? "#F8E334" : "#FFF8DC";
-          ctx.font = `900 ${isCompact ? 10.5 : 12}px ${fonts.sans}`;
+          ctx.font = `900 ${tightSeat ? 10 : isCompact ? 10.5 : 12}px ${fonts.sans}`;
           ctx.fillText(
             `${seat.isActive ? "▶ " : ""}${seat.displayName}`,
-            sx + 9,
-            sy + (isCompact ? 15 : 18),
-            oppW - 52
+            sx + 7,
+            sy + (tightSeat ? 13 : 17),
+            Math.max(24, oppW - cntW - 16)
           );
 
-          // Card count badge
-          const cntW = 36;
-          const cntH = 18;
-          drawRoundedRect(ctx, sx + oppW - cntW - 7, sy + 8, cntW, cntH, 6);
+          drawRoundedRect(ctx, sx + oppW - cntW - 5, sy + (tightSeat ? 5 : 8), cntW, cntH, 6);
           ctx.fillStyle = seat.handCount === 1 ? "#D72600" : "#2D2942";
           ctx.fill();
           ctx.strokeStyle = "#14141A";
-          ctx.lineWidth = 1.6;
+          ctx.lineWidth = 1.5;
           ctx.stroke();
           ctx.textAlign = "center";
           ctx.fillStyle = "#FFFFFF";
-          ctx.font = `900 10.5px ${fonts.mono}`;
-          ctx.fillText(`${seat.handCount}`, sx + oppW - cntW / 2 - 7, sy + 17.5);
+          ctx.font = `900 ${tightSeat ? 10 : 10.5}px ${fonts.mono}`;
+          ctx.fillText(
+            `${seat.handCount}`,
+            sx + oppW - cntW / 2 - 5,
+            sy + (tightSeat ? 13.5 : 17.5)
+          );
 
-          // Mini fanned card backs (up to 7 shown)
-          const showN = Math.min(7, seat.handCount);
-          const miniW = isCompact ? 16 : 22;
-          const miniH = Math.round(miniW * 1.48);
-          const stepX = showN > 1 ? Math.min(miniW * 0.62, (oppW - 24 - miniW) / (showN - 1)) : 0;
-          const fanW = miniW + Math.max(0, showN - 1) * stepX;
-          const fanX = sx + (oppW - fanW) / 2;
-          const fanY = sy + oppH - miniH - (isCompact ? 5 : 8);
-          for (let k = 0; k < showN; k++) {
-            drawUnoCardBack2D(
-              ctx,
-              fanX + k * stepX,
-              fanY,
-              miniW,
-              miniH,
-              backVariant
-            );
+          // Mini fanned card backs when height permits
+          if (!tightSeat) {
+            const showN = Math.min(7, seat.handCount);
+            const miniW = isCompact ? 15 : 22;
+            const miniH = Math.round(miniW * 1.48);
+            const stepX =
+              showN > 1
+                ? Math.min(miniW * 0.62, (oppW - 22 - miniW) / (showN - 1))
+                : 0;
+            const fanW = miniW + Math.max(0, showN - 1) * stepX;
+            const fanX = sx + (oppW - fanW) / 2;
+            const fanY = sy + oppH - miniH - (isCompact ? 4 : 8);
+            for (let k = 0; k < showN; k++) {
+              drawUnoCardBack2D(
+                ctx,
+                fanX + k * stepX,
+                fanY,
+                miniW,
+                miniH,
+                backVariant
+              );
+            }
           }
 
-          // UNO! badge or Swap prompt pill
+          // UNO! badge / Swap prompt pill / score
           if (canPickSwap) {
-            const tagW = oppW - 16;
-            drawRoundedRect(ctx, sx + 8, sy + oppH - 22, tagW, 18, 6);
+            const tagW = oppW - 10;
+            const tagH = tightSeat ? 14 : 18;
+            const tagY = sy + oppH - tagH - 3;
+            drawRoundedRect(ctx, sx + 5, tagY, tagW, tagH, 5);
             ctx.fillStyle = hov ? "#F8E334" : "#38BDF8";
+            ctx.fill();
+            ctx.strokeStyle = "#14141A";
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+            ctx.textAlign = "center";
+            ctx.fillStyle = "#14141A";
+            ctx.font = `900 ${tightSeat ? 8.5 : 10}px ${fonts.sans}`;
+            ctx.fillText("⇄ CHỌN ĐỔI", scx, tagY + tagH / 2 + 0.5, tagW - 6);
+          } else if (seat.saidUno && seat.handCount === 1) {
+            const bw = tightSeat ? 42 : 52;
+            const bh = tightSeat ? 14 : 18;
+            const by = sy + oppH - bh - 3;
+            drawRoundedRect(ctx, scx - bw / 2, by, bw, bh, 5);
+            ctx.fillStyle = "#F8E334";
             ctx.fill();
             ctx.strokeStyle = "#14141A";
             ctx.lineWidth = 1.6;
             ctx.stroke();
             ctx.textAlign = "center";
-            ctx.fillStyle = "#14141A";
-            ctx.font = `900 10px ${fonts.sans}`;
-            ctx.fillText("⇄ CHỌN ĐỔI BÀI", scx, sy + oppH - 12.5);
-          } else if (seat.saidUno && seat.handCount === 1) {
-            drawRoundedRect(ctx, scx - 26, sy + oppH - 22, 52, 18, 6);
-            ctx.fillStyle = "#F8E334";
-            ctx.fill();
-            ctx.strokeStyle = "#14141A";
-            ctx.lineWidth = 1.8;
-            ctx.stroke();
-            ctx.textAlign = "center";
             ctx.fillStyle = "#D72600";
-            ctx.font = `italic 900 10.5px ${fonts.sans}`;
-            ctx.fillText("UNO!", scx, sy + oppH - 12.5);
+            ctx.font = `italic 900 ${tightSeat ? 9 : 10.5}px ${fonts.sans}`;
+            ctx.fillText("UNO!", scx, by + bh / 2 + 0.5);
           } else if (pv.config.targetScore > 0) {
             ctx.textAlign = "right";
             ctx.fillStyle = "#A5A1C2";
-            ctx.font = `800 9.5px ${fonts.mono}`;
-            ctx.fillText(`${seat.score}đ`, sx + oppW - 8, sy + oppH - 10);
+            ctx.font = `800 ${tightSeat ? 9 : 9.5}px ${fonts.mono}`;
+            ctx.fillText(`${seat.score}đ`, sx + oppW - 7, sy + oppH - 7);
           }
         });
 
         // =====================================================================
         // 2. CENTER ARENA: DRAW PILE + ACTIVE COLOR MEDALLION + DISCARD PILE
         // =====================================================================
-        const pileW = isCompact
-          ? Math.max(66, Math.min(82, Math.round(tableH * 0.42)))
-          : Math.max(82, Math.min(108, Math.round(tableH * 0.48)));
-        const pileH = Math.round(pileW * 1.54);
-        const pileGap = isCompact ? 62 : 96;
-        const drawX = Math.round(centerX - pileGap / 2 - pileW);
-        const drawY = Math.round(centerY - pileH / 2);
-        const discardX = Math.round(centerX + pileGap / 2);
-        const discardY = drawY;
+        const drawX = drawPile.x;
+        const drawY = drawPile.y;
+        const discardX = discardPile.x;
+        const discardY = discardPile.y;
 
         anchorsRef.current = {
           width,
           height,
           center: { x: centerX, y: centerY },
-          drawPile: { x: drawX, y: drawY, w: pileW, h: pileH },
-          discardPile: { x: discardX, y: discardY, w: pileW, h: pileH },
+          drawPile,
+          discardPile,
           seatPositions,
           orderedSeatNos,
         };
 
-        // Step the slow sequential action animation queue with fresh table anchors!
         fxRef.current.stepQueue(
           now,
           anchorsRef.current,
@@ -690,14 +762,11 @@ export function UnoCanvas({
           stateRef.current.onAnimQueueBusyChange?.(queueBusy);
         }
 
-        // Compact Last-Action & Mode/Side Status Pill above the felt oval
-        const topSpace = centerY - matRy - (oppTop + oppH);
         const eventSummary =
           fxRef.current.getActiveBannerLabel(now) ||
           pv.lastAnim?.labelVi ||
           `Ván ${pv.roundNo} • Chiều ${pv.direction === 1 ? "Thuận ↻" : "Ngược ↺"}`;
-        if (topSpace >= 30 && eventSummary) {
-          const pillY = oppTop + oppH + Math.min(26, topSpace * 0.48);
+        if (showBanner && eventSummary) {
           const modeTag = isFlipMode
             ? isDarkSide
               ? "🌙 MẶT TỐI • "
@@ -707,15 +776,15 @@ export function UnoCanvas({
               : "";
           const bannerStr = `${modeTag}${eventSummary}`;
           ctx.save();
-          ctx.font = `800 ${isCompact ? 10.5 : 12}px ${fonts.sans}`;
+          ctx.font = `800 ${isCompact ? 10 : 12}px ${fonts.sans}`;
           const maxBannerW = Math.min(width - 24, isCompact ? 356 : 560);
           const measured = ctx.measureText(bannerStr).width;
           const bw = Math.min(maxBannerW, measured + 26);
-          const bh = isCompact ? 22 : 25;
-          drawRoundedRect(ctx, centerX - bw / 2 + 2, pillY - bh / 2 + 2, bw, bh, 999);
+          const bh = isCompact ? 20 : 25;
+          drawRoundedRect(ctx, centerX - bw / 2 + 2, bannerY - bh / 2 + 2, bw, bh, 999);
           ctx.fillStyle = "#09080F";
           ctx.fill();
-          drawRoundedRect(ctx, centerX - bw / 2, pillY - bh / 2, bw, bh, 999);
+          drawRoundedRect(ctx, centerX - bw / 2, bannerY - bh / 2, bw, bh, 999);
           ctx.fillStyle = isDarkSide ? "#23123D" : "#1D192B";
           ctx.fill();
           ctx.strokeStyle = isDarkSide
@@ -728,12 +797,13 @@ export function UnoCanvas({
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillStyle = isDarkSide ? "#E8FAFF" : "#FFF8DC";
-          ctx.fillText(bannerStr, centerX, pillY + 0.5, bw - 18);
+          ctx.fillText(bannerStr, centerX, bannerY + 0.5, bw - 18);
           ctx.restore();
         }
 
         const isMyTurn = curViewer !== null && pv.activeSeatNo === curViewer;
         const canDrawFromPile = isMyTurn && pv.phase === "playing";
+        const mustDrawHint = canDrawFromPile && pv.playableCardIds.length === 0;
         const drawHitId = "uno-draw-pile";
         const drawHov = hoveredIdRef.current === drawHitId;
 
@@ -750,7 +820,6 @@ export function UnoCanvas({
           });
         }
 
-        // Stacked deck depth under Draw Pile
         for (let layer = 3; layer >= 1; layer--) {
           drawRoundedRect(
             ctx,
@@ -767,6 +836,10 @@ export function UnoCanvas({
           ctx.stroke();
         }
         if (canDrawFromPile) {
+          ctx.save();
+          if (mustDrawHint) {
+            ctx.globalAlpha = 0.65 + Math.sin(now * 0.005) * 0.35;
+          }
           drawRoundedRect(
             ctx,
             drawX - 4,
@@ -777,11 +850,12 @@ export function UnoCanvas({
           );
           ctx.strokeStyle = pv.pendingDrawCount > 0
             ? "#FF453A"
-            : drawHov
+            : drawHov || mustDrawHint
               ? "#F8E334"
               : "#38BDF8";
-          ctx.lineWidth = drawHov ? 4 : 3;
+          ctx.lineWidth = drawHov || mustDrawHint ? 4 : 3;
           ctx.stroke();
+          ctx.restore();
         }
         ctx.save();
         const drawShiftX = canDrawFromPile && drawHov ? -1 : 0;
@@ -798,11 +872,13 @@ export function UnoCanvas({
           canDrawFromPile && pv.pendingDrawCount > 0
             ? `RÚT +${pv.pendingDrawCount}`
             : canDrawFromPile
-              ? `RÚT BÀI (${pv.drawPileCount})`
+              ? `RÚT (${pv.drawPileCount})`
               : `BỘ RÚT (${pv.drawPileCount})`;
-        ctx.font = `900 ${isCompact ? 10 : 11}px ${fonts.sans}`;
-        const dlW = ctx.measureText(drawLabel).width + 16;
-        drawRoundedRect(ctx, drawX + pileW / 2 - dlW / 2, drawY + pileH + 7, dlW, 20, 7);
+        ctx.font = `900 ${isCompact ? 9.5 : 11}px ${fonts.sans}`;
+        const dlW = ctx.measureText(drawLabel).width + 14;
+        const labelH = isLandscape ? 16 : 20;
+        const labelY = drawY + pileH + (isLandscape ? 4 : 7);
+        drawRoundedRect(ctx, drawX + pileW / 2 - dlW / 2, labelY, dlW, labelH, 6);
         ctx.fillStyle =
           canDrawFromPile && pv.pendingDrawCount > 0
             ? "#D72600"
@@ -811,13 +887,12 @@ export function UnoCanvas({
               : "#1A1826";
         ctx.fill();
         ctx.strokeStyle = "#14141A";
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.8;
         ctx.stroke();
         ctx.fillStyle = "#FFFFFF";
-        ctx.fillText(drawLabel, drawX + pileW / 2, drawY + pileH + 17.5);
+        ctx.fillText(drawLabel, drawX + pileW / 2, labelY + labelH / 2 + 0.5);
 
         // Center Active Color Medallion + Direction + Pending Stack Badge
-        const medR = isCompact ? 21 : 27;
         ctx.save();
         ctx.beginPath();
         ctx.arc(centerX + 3, centerY + 4, medR, 0, Math.PI * 2);
@@ -828,31 +903,33 @@ export function UnoCanvas({
         ctx.fillStyle = activeHex;
         ctx.fill();
         ctx.strokeStyle = "#FFFFFF";
-        ctx.lineWidth = 3;
+        ctx.lineWidth = isLandscape ? 2.4 : 3;
         ctx.stroke();
         ctx.fillStyle = pv.activeColor === "yellow" ? "#14141A" : "#FFFFFF";
-        ctx.font = `900 ${isCompact ? 16 : 20}px ${fonts.sans}`;
+        ctx.font = `900 ${isLandscape ? 14 : isCompact ? 16 : 20}px ${fonts.sans}`;
         ctx.fillText(pv.direction === 1 ? "↻" : "↺", centerX, centerY + 1);
 
-        // Active color label underneath medallion
-        ctx.font = `900 ${isCompact ? 9.5 : 10.5}px ${fonts.sans}`;
+        ctx.font = `900 ${isLandscape ? 8.5 : isCompact ? 9.5 : 10.5}px ${fonts.sans}`;
         ctx.fillStyle = activeLight;
         ctx.fillText(
           UNO_COLOR_LABEL_VI[pv.activeColor].toUpperCase(),
           centerX,
-          centerY + medR + 13
+          centerY + medR + (isLandscape ? 10 : 13)
         );
 
         if (pv.pendingDrawCount > 0) {
-          drawRoundedRect(ctx, centerX - 28, centerY - medR - 26, 56, 22, 7);
+          const bw = 52;
+          const bh = isLandscape ? 18 : 22;
+          const py = centerY - medR - bh - 4;
+          drawRoundedRect(ctx, centerX - bw / 2, py, bw, bh, 7);
           ctx.fillStyle = "#D72600";
           ctx.fill();
           ctx.strokeStyle = "#F8E334";
           ctx.lineWidth = 2;
           ctx.stroke();
           ctx.fillStyle = "#F8E334";
-          ctx.font = `900 12px ${fonts.mono}`;
-          ctx.fillText(`+${pv.pendingDrawCount}`, centerX, centerY - medR - 14.5);
+          ctx.font = `900 ${isLandscape ? 11 : 12}px ${fonts.mono}`;
+          ctx.fillText(`+${pv.pendingDrawCount}`, centerX, py + bh / 2 + 0.5);
         }
         ctx.restore();
 
@@ -879,40 +956,107 @@ export function UnoCanvas({
           ctx.restore();
         }
         ctx.textAlign = "center";
-        ctx.font = `900 ${isCompact ? 10 : 11}px ${fonts.sans}`;
+        ctx.font = `900 ${isCompact ? 9.5 : 11}px ${fonts.sans}`;
         ctx.fillStyle = "#A5A1C2";
         ctx.fillText(
           `CHỒNG BỎ (${pv.discardCount})`,
           discardX + pileW / 2,
-          discardY + pileH + 17.5
+          labelY + labelH / 2 + 0.5
         );
 
         // =====================================================================
-        // 3. BOTTOM PLAYER HAND DOCK (Fanned crisp UNO vector cards!)
+        // 3. BOTTOM PLAYER HAND DOCK (Memoized sort + scrollable + hover-on-top!)
         // =====================================================================
-        const dockY = height - dockH;
-        drawRoundedRect(ctx, 6, dockY, width - 12, dockH - 4, 16);
+        drawRoundedRect(ctx, 6, dockY, width - 12, dockH - 4, isLandscape ? 12 : 16);
         ctx.fillStyle = "#181524";
         ctx.fill();
         ctx.strokeStyle = isMyTurn ? "#F8E334" : "#332E4A";
-        ctx.lineWidth = isMyTurn ? 2.8 : 2;
+        ctx.lineWidth = isMyTurn ? 2.6 : 1.8;
         ctx.stroke();
 
-        // Dock header: Viewer name, turn status, Sort button
+        // Turn Countdown Pill & Sort Button inside dock header
+        const headerCy = dockY + dockHeaderH / 2 + 2;
         const mySeat = pv.seats.find((s) => s.seatNo === curViewer);
+        const btnH = isLandscape ? 18 : 22;
+        const btnY = dockY + (isLandscape ? 3 : 5);
+        let rightOccupied = 16;
+
+        if (pv.myHand.length >= 2) {
+          const sbW = isCompact ? 68 : 76;
+          const sbX = width - rightOccupied - sbW;
+          rightOccupied += sbW + 6;
+          const sbId = "uno-sort-hand";
+          const sbHov = hoveredIdRef.current === sbId;
+          newHitRegions.push({
+            id: sbId,
+            shape: "rect",
+            x: sbX,
+            y: btnY,
+            width: sbW,
+            height: btnH,
+            cursor: "pointer",
+            data: { type: "sort_hand" },
+          });
+          drawRoundedRect(ctx, sbX + 1.5, btnY + 1.5, sbW, btnH, 6);
+          ctx.fillStyle = "#09080F";
+          ctx.fill();
+          drawRoundedRect(ctx, sbX, btnY, sbW, btnH, 6);
+          ctx.fillStyle = sbHov ? "#352F52" : "#25213B";
+          ctx.fill();
+          ctx.strokeStyle = "#ECD407";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = "#F8E334";
+          ctx.font = `900 ${isLandscape ? 9 : 10}px ${fonts.sans}`;
+          ctx.fillText(
+            sortHandEnabledRef.current ? "Xếp màu ✓" : "Xếp màu",
+            sbX + sbW / 2,
+            btnY + btnH / 2 + 0.5
+          );
+        }
+
+        const curDeadlineMs = stateRef.current.phaseDeadlineMs;
+        if (
+          curDeadlineMs &&
+          pv.phase !== "round_over" &&
+          pv.phase !== "match_over"
+        ) {
+          const remSec = Math.max(
+            0,
+            Math.ceil((curDeadlineMs - Date.now()) / 1000)
+          );
+          const isUrgent = remSec <= 8;
+          const tw = isCompact ? 34 : 40;
+          const tx = width - rightOccupied - tw;
+          rightOccupied += tw + 6;
+          drawRoundedRect(ctx, tx, btnY, tw, btnH, 6);
+          ctx.fillStyle = isUrgent ? "#991B1B" : "#231F36";
+          ctx.fill();
+          ctx.strokeStyle = isUrgent ? "#FCA5A5" : "#4A436B";
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = isUrgent ? "#FEE2E2" : "#FDE68A";
+          ctx.font = `900 ${isLandscape ? 9.5 : 10.5}px ${fonts.mono}`;
+          ctx.fillText(`${remSec}s`, tx + tw / 2, btnY + btnH / 2 + 0.5);
+        }
+
         ctx.textAlign = "left";
         ctx.textBaseline = "middle";
         ctx.fillStyle = isMyTurn ? "#F8E334" : "#E2DEF5";
-        ctx.font = `900 ${isCompact ? 11 : 12.5}px ${fonts.sans}`;
+        ctx.font = `900 ${isLandscape ? 10.5 : isCompact ? 11 : 12.5}px ${fonts.sans}`;
         const statusStr = isCompact
           ? isMySwapPick
-            ? "LÁ 7 • Chọn người đổi bài!"
+            ? "LÁ 7 • Chọn người đổi!"
             : isMyTurn && pv.phase === "drawn_card_decision"
-              ? "Đánh lá vừa rút hoặc Bỏ qua"
+              ? "Đánh lá vừa rút / Bỏ qua"
               : isMyTurn && pv.pendingDrawCount > 0
-                ? `Bị phạt +${pv.pendingDrawCount}! Chồng hoặc Rút`
+                ? `Phạt +${pv.pendingDrawCount}! Chồng / Rút`
                 : isMyTurn
-                  ? "LƯỢT CỦA BẠN"
+                  ? "LƯỢT BẠN"
                   : `Chờ ${pv.seats.find((s) => s.seatNo === pv.activeSeatNo)?.displayName ?? "..."}`
           : isMySwapPick
             ? "LÁ 7 — Bấm chọn 1 đối thủ phía trên để ĐỔI BÀI!"
@@ -921,103 +1065,62 @@ export function UnoCanvas({
               : isMyTurn && pv.pendingDrawCount > 0
                 ? `Đang bị phạt +${pv.pendingDrawCount}! Chồng lá cộng hoặc bấm Rút +${pv.pendingDrawCount}.`
                 : isMyTurn
-                  ? "LƯỢT CỦA BẠN — Bấm 1 lá bài sáng để đánh hoặc rút bài!"
+                  ? "LƯỢT CỦA BẠN — Bấm lá sáng để đánh hoặc D để rút!"
                   : `Đang chờ lượt của ${pv.seats.find((s) => s.seatNo === pv.activeSeatNo)?.displayName ?? "..."}`;
         ctx.fillText(
-          `${mySeat ? `${mySeat.displayName} (${pv.myHand.length} lá)` : "Khán giả"} • ${statusStr}`,
-          18,
-          dockY + 17,
-          width - 118
+          `${mySeat ? `${mySeat.displayName} (${pv.myHand.length})` : "Khán giả"} • ${statusStr}`,
+          16,
+          headerCy,
+          Math.max(80, width - rightOccupied - 22)
         );
 
-        // Quick Sort button in top-right of dock
-        if (pv.myHand.length >= 2) {
-          const sbW = 76;
-          const sbH = 22;
-          const sbX = width - 18 - sbW;
-          const sbY = dockY + 6;
-          const sbId = "uno-sort-hand";
-          const sbHov = hoveredIdRef.current === sbId;
-          newHitRegions.push({
-            id: sbId,
-            shape: "rect",
-            x: sbX,
-            y: sbY,
-            width: sbW,
-            height: sbH,
-            cursor: "pointer",
-            data: { type: "sort_hand" },
-          });
-          drawRoundedRect(ctx, sbX + 2, sbY + 2, sbW, sbH, 7);
-          ctx.fillStyle = "#09080F";
-          ctx.fill();
-          drawRoundedRect(ctx, sbX, sbY, sbW, sbH, 7);
-          ctx.fillStyle = sbHov ? "#352F52" : "#25213B";
-          ctx.fill();
-          ctx.strokeStyle = "#ECD407";
-          ctx.lineWidth = 1.6;
-          ctx.stroke();
-          ctx.textAlign = "center";
-          ctx.fillStyle = "#F8E334";
-          ctx.font = `900 10px ${fonts.sans}`;
-          ctx.fillText(
-            sortHandEnabledRef.current ? "Xếp màu ✓" : "Xếp màu",
-            sbX + sbW / 2,
-            sbY + sbH / 2 + 0.5
-          );
+        // Memoize hand sorting + playable sets
+        const sortEnabled = sortHandEnabledRef.current;
+        let handMemo = handCacheRef.current;
+        if (
+          !handMemo ||
+          handMemo.hand !== pv.myHand ||
+          handMemo.sort !== sortEnabled ||
+          handMemo.playableIds !== pv.playableCardIds ||
+          handMemo.jumpInIds !== pv.jumpInCardIds
+        ) {
+          handMemo = {
+            hand: pv.myHand,
+            sort: sortEnabled,
+            playableIds: pv.playableCardIds,
+            jumpInIds: pv.jumpInCardIds,
+            sorted: sortUnoHand(pv.myHand, sortEnabled),
+            playableSet: new Set(pv.playableCardIds),
+            jumpInSet: new Set(pv.jumpInCardIds),
+          };
+          handCacheRef.current = handMemo;
         }
+        const { sorted: displayHand, playableSet, jumpInSet } = handMemo;
 
-        // Layout viewer's hand cards cleanly
-        const displayHand = sortHandEnabledRef.current
-          ? [...pv.myHand].sort((a, b) => {
-              const cd = (COLOR_ORDER[a.color] ?? 9) - (COLOR_ORDER[b.color] ?? 9);
-              if (cd !== 0) return cd;
-              return (VALUE_ORDER[a.value] ?? 99) - (VALUE_ORDER[b.value] ?? 99);
-            })
-          : pv.myHand;
+        const handLayout = computeUnoHandLayout({
+          width,
+          dockY,
+          dockH,
+          dockHeaderH,
+          cardCount: displayHand.length,
+          isLandscape,
+          isCompact,
+          scrollOffset: handScrollRef.current,
+        });
+        maxHandScrollRef.current = handLayout.maxScroll;
+        handScrollRef.current = handLayout.scrollOffset;
 
-        const playableSet = new Set(pv.playableCardIds);
-        const jumpInSet = new Set(pv.jumpInCardIds);
-
-        const availH = dockH - 42;
-        const cardH = Math.max(76, Math.min(138, availH - 8));
-        const cardW = Math.round(cardH / 1.54);
-        const availW = width - 36;
+        const { cardW, cardH, stepX, startX, baseY, clipX, clipW } = handLayout;
         const n = displayHand.length;
-        const stepX =
-          n <= 1
-            ? 0
-            : Math.min(cardW + 8, Math.max(24, (availW - cardW) / (n - 1)));
-        const rowW = n > 0 ? cardW + (n - 1) * stepX : 0;
-        const startX = Math.round((width - rowW) / 2);
-        const baseY = dockY + 34 + Math.max(0, Math.round((availH - cardH) / 2));
 
-        // Draw cards left-to-right; keep hovered card info to draw clean highlight
-        displayHand.forEach((card, idx) => {
-          const cx = startX + idx * stepX;
-          const isPlayable = playableSet.has(card.id);
-          const isJumpIn = jumpInSet.has(card.id);
-          const canInteract = isPlayable || isJumpIn;
-          const hitId = `uno-hand-${card.id}`;
-          const hov = hoveredIdRef.current === hitId;
-          const liftY = hov && canInteract ? -16 : isPlayable ? -6 : isJumpIn ? -10 : 0;
-          const cy = baseY + liftY;
-
-          // Visible hitbox slice (full width for last card, stepX for overlapped ones so clicking always hits top visible card!)
-          const hitW = idx === n - 1 ? cardW : Math.min(cardW, Math.max(22, stepX));
-          if (canInteract) {
-            newHitRegions.push({
-              id: hitId,
-              shape: "rect",
-              x: cx,
-              y: cy,
-              width: hitW,
-              height: cardH + Math.abs(liftY),
-              cursor: "pointer",
-              data: { type: "hand_card", card, isJumpIn },
-            });
-          }
-
+        const renderHandCard = (
+          card: UnoCard,
+          cx: number,
+          cy: number,
+          isPlayable: boolean,
+          isJumpIn: boolean,
+          hov: boolean
+        ) => {
           ctx.save();
           if (flipScaleX < 0.995) {
             ctx.translate(cx + cardW / 2, cy + cardH / 2);
@@ -1025,15 +1128,25 @@ export function UnoCanvas({
             drawUnoCard2D(ctx, -cardW / 2, -cardH / 2, cardW, cardH, card, {
               side: activeSide,
               highlighted: (isPlayable && hov) || isJumpIn,
-              activeGlowColor: isJumpIn ? "#38BDF8" : isDarkSide ? "#3AE4F2" : "#F8E334",
-              dimmed: isMyTurn && !isPlayable && pv.phase !== "awaiting_swap_target",
+              activeGlowColor: isJumpIn
+                ? "#38BDF8"
+                : isDarkSide
+                  ? "#3AE4F2"
+                  : "#F8E334",
+              dimmed:
+                isMyTurn && !isPlayable && pv.phase !== "awaiting_swap_target",
             });
           } else {
             drawUnoCard2D(ctx, cx, cy, cardW, cardH, card, {
               side: activeSide,
               highlighted: (isPlayable && hov) || isJumpIn,
-              activeGlowColor: isJumpIn ? "#38BDF8" : isDarkSide ? "#3AE4F2" : "#F8E334",
-              dimmed: isMyTurn && !isPlayable && pv.phase !== "awaiting_swap_target",
+              activeGlowColor: isJumpIn
+                ? "#38BDF8"
+                : isDarkSide
+                  ? "#3AE4F2"
+                  : "#F8E334",
+              dimmed:
+                isMyTurn && !isPlayable && pv.phase !== "awaiting_swap_target",
             });
           }
           ctx.restore();
@@ -1050,7 +1163,133 @@ export function UnoCanvas({
             ctx.font = `900 8.5px ${fonts.sans}`;
             ctx.fillText("NHẢY CÓC!", cx + cardW / 2, cy + cardH - 10);
           }
+        };
+
+        let hoveredCardOverlay: {
+          card: UnoCard;
+          cx: number;
+          cy: number;
+          isPlayable: boolean;
+          isJumpIn: boolean;
+        } | null = null;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(clipX - 4, dockY - 22, clipW + 8, dockH + 24);
+        ctx.clip();
+
+        displayHand.forEach((card, idx) => {
+          const cx = startX + idx * stepX;
+          if (cx + cardW < clipX - 4 || cx > clipX + clipW + 4) return;
+          const isPlayable = playableSet.has(card.id);
+          const isJumpIn = jumpInSet.has(card.id);
+          const canInteract = isPlayable || isJumpIn;
+          const hitId = `uno-hand-${card.id}`;
+          const hov = hoveredIdRef.current === hitId;
+          const liftY =
+            hov && canInteract
+              ? isLandscape
+                ? -10
+                : -16
+              : isPlayable
+                ? isLandscape
+                  ? -4
+                  : -6
+                : isJumpIn
+                  ? -8
+                  : 0;
+          const cy = baseY + liftY;
+
+          // Visible hitbox slice clamped to clip region so off-edge cards aren't clickable outside mask
+          const hitW =
+            idx === n - 1 ? cardW : Math.min(cardW, Math.max(20, stepX));
+          const visLeft = Math.max(clipX, cx);
+          const visRight = Math.min(clipX + clipW, cx + hitW);
+          if (canInteract && visRight > visLeft) {
+            newHitRegions.push({
+              id: hitId,
+              shape: "rect",
+              x: visLeft,
+              y: cy,
+              width: visRight - visLeft,
+              height: cardH + Math.abs(liftY),
+              cursor: "pointer",
+              data: { type: "hand_card", card, isJumpIn },
+            });
+          }
+
+          if (hov && canInteract) {
+            hoveredCardOverlay = { card, cx, cy, isPlayable, isJumpIn };
+          } else {
+            renderHandCard(card, cx, cy, isPlayable, isJumpIn, false);
+          }
         });
+
+        // Second pass: bring hovered card cleanly to front above its neighbors
+        if (hoveredCardOverlay) {
+          const hc = hoveredCardOverlay as {
+            card: UnoCard;
+            cx: number;
+            cy: number;
+            isPlayable: boolean;
+            isJumpIn: boolean;
+          };
+          renderHandCard(hc.card, hc.cx, hc.cy, hc.isPlayable, hc.isJumpIn, true);
+        }
+        ctx.restore();
+
+        // Scroll left/right arrows when holding a large hand
+        if (handLayout.maxScroll > 0) {
+          const arrowW = 24;
+          const arrowH = Math.min(44, cardH * 0.65);
+          const arrowY = baseY + (cardH - arrowH) / 2;
+          const arrows = [
+            {
+              id: "uno-scroll-left",
+              x: 8,
+              label: "◀",
+              enabled: handLayout.canScrollLeft,
+              delta: -Math.max(72, Math.round(clipW * 0.5)),
+            },
+            {
+              id: "uno-scroll-right",
+              x: width - 8 - arrowW,
+              label: "▶",
+              enabled: handLayout.canScrollRight,
+              delta: Math.max(72, Math.round(clipW * 0.5)),
+            },
+          ];
+          for (const arr of arrows) {
+            if (arr.enabled) {
+              newHitRegions.push({
+                id: arr.id,
+                shape: "rect",
+                x: arr.x,
+                y: arrowY,
+                width: arrowW,
+                height: arrowH,
+                cursor: "pointer",
+                data: { type: "scroll_hand", delta: arr.delta },
+              });
+            }
+            const aHov = hoveredIdRef.current === arr.id;
+            drawRoundedRect(ctx, arr.x, arrowY, arrowW, arrowH, 7);
+            ctx.fillStyle = arr.enabled
+              ? aHov
+                ? "#352F52"
+                : "#25213B"
+              : "#1A1728";
+            ctx.fill();
+            ctx.strokeStyle = arr.enabled ? "#ECD407" : "#2D2842";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillStyle = arr.enabled ? "#F8E334" : "#4A4468";
+            ctx.font = `900 12px ${fonts.sans}`;
+            ctx.fillText(arr.label, arr.x + arrowW / 2, arrowY + arrowH / 2);
+          }
+        }
 
         // Render flying cards & comic stamps
         fxRef.current.render(ctx, now, width);
@@ -1075,20 +1314,12 @@ export function UnoCanvas({
     };
   }, []);
 
-  const getPt = (e: React.MouseEvent<HTMLCanvasElement>) => {
+  const getPt = (e: { clientX: number; clientY: number; currentTarget: HTMLCanvasElement }) => {
     const r = e.currentTarget.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const pt = getPt(e);
-    const hit = findHitRegionAtPoint(hitRegionsRef.current, pt.x, pt.y);
-    hoveredIdRef.current = hit?.id ?? null;
-    e.currentTarget.style.cursor = hit?.cursor ?? "default";
-  };
-
-  const handleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const pt = getPt(e);
+  const executeHitAction = (pt: { x: number; y: number }) => {
     const hit = findHitRegionAtPoint(hitRegionsRef.current, pt.x, pt.y);
     if (!hit?.data) return;
     const d = hit.data as Record<string, any>;
@@ -1108,19 +1339,106 @@ export function UnoCanvas({
       });
     } else if (d.type === "sort_hand") {
       sortHandEnabledRef.current = !sortHandEnabledRef.current;
+      handScrollRef.current = 0;
       fireUnoCanvasTap("sort", canvasRef.current, pt.x, pt.y);
+    } else if (d.type === "scroll_hand") {
+      const delta = Number(d.delta) || 0;
+      handScrollRef.current = Math.max(
+        0,
+        Math.min(maxHandScrollRef.current, handScrollRef.current + delta)
+      );
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const pt = getPt(e);
+    const drag = handDragRef.current;
+    if (drag && drag.pointerId === e.pointerId) {
+      const dx = pt.x - drag.startX;
+      if (Math.abs(dx) > 10) {
+        drag.moved = true;
+      }
+      if (drag.moved && maxHandScrollRef.current > 0) {
+        handScrollRef.current = Math.max(
+          0,
+          Math.min(maxHandScrollRef.current, drag.startScroll - dx)
+        );
+        e.currentTarget.style.cursor = "grabbing";
+        return;
+      }
+    }
+
+    const hit = findHitRegionAtPoint(hitRegionsRef.current, pt.x, pt.y);
+    hoveredIdRef.current = hit?.id ?? null;
+    e.currentTarget.style.cursor = hit?.cursor ?? "default";
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button === 2) return;
+    const pt = getPt(e);
+    const hit = findHitRegionAtPoint(hitRegionsRef.current, pt.x, pt.y);
+    const dType = (hit?.data as Record<string, any> | undefined)?.type;
+
+    if (
+      pt.y >= dockBoundsRef.current.y &&
+      maxHandScrollRef.current > 0 &&
+      dType !== "sort_hand" &&
+      dType !== "scroll_hand"
+    ) {
+      handDragRef.current = {
+        pointerId: e.pointerId,
+        startX: pt.x,
+        startScroll: handScrollRef.current,
+        moved: false,
+      };
+    } else {
+      handDragRef.current = null;
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button === 2) return;
+    const pt = getPt(e);
+    const drag = handDragRef.current;
+    handDragRef.current = null;
+    if (drag && drag.pointerId === e.pointerId && drag.moved) {
+      return;
+    }
+    executeHitAction(pt);
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (handDragRef.current?.pointerId === e.pointerId) {
+      handDragRef.current = null;
+    }
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    if (maxHandScrollRef.current <= 0) return;
+    const pt = getPt(e);
+    if (pt.y < dockBoundsRef.current.y) return;
+    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (delta !== 0) {
+      handScrollRef.current = Math.max(
+        0,
+        Math.min(maxHandScrollRef.current, handScrollRef.current + delta)
+      );
     }
   };
 
   return (
     <canvas
       ref={canvasRef}
-      onMouseMove={handleMouseMove}
-      onClick={handleClick}
-      onMouseLeave={() => {
+      onPointerMove={handlePointerMove}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
+      onWheel={handleWheel}
+      onPointerLeave={() => {
         hoveredIdRef.current = null;
+        handDragRef.current = null;
       }}
-      className="absolute inset-0 w-full h-full block select-none"
+      className="absolute inset-0 w-full h-full block touch-none select-none"
     />
   );
 }

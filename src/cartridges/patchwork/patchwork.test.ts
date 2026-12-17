@@ -3,7 +3,9 @@ import {
   canPlaceCellsOnQuilt,
   computePatchworkScore,
   createEmptyQuiltGrid,
+  getUniquePatchOrientations,
   hasSevenBySevenSquare,
+  hasSevenBySevenWithOverlay,
   PATCHWORK_LEATHER_MARKERS,
   PATCHWORK_PATCH_DEFS,
   PATCHWORK_PATCH_MAP,
@@ -205,5 +207,30 @@ describe("Patchwork Cartridge", () => {
     expect(view.seats[0].projectedScore).toBe(
       computePatchworkScore(current.state.seats[0])
     );
+  });
+
+  it("memoizes unique patch orientations and detects 7x7 completion via zero-clone overlay", () => {
+    const p00 = PATCHWORK_PATCH_MAP["p00"]; // 1x2 -> 2 unique orientations (H and V)
+    const oriA = getUniquePatchOrientations(p00);
+    const oriB = getUniquePatchOrientations(p00);
+    expect(oriA).toBe(oriB);
+    expect(oriA.length).toBe(2);
+
+    const grid = createEmptyQuiltGrid();
+    for (let r = 1; r < 8; r++) {
+      for (let c = 1; c < 8; c++) {
+        if (r === 7 && (c === 6 || c === 7)) continue;
+        grid[r][c] = { patchId: "fill", fabric: "plaid_red", edges: 0 };
+      }
+    }
+    expect(hasSevenBySevenSquare(grid)).toBe(false);
+    expect(
+      hasSevenBySevenWithOverlay(grid, [
+        [7, 6],
+        [7, 7],
+      ])
+    ).toBe(true);
+    // Original grid remains untouched
+    expect(hasSevenBySevenSquare(grid)).toBe(false);
   });
 });

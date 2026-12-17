@@ -2,7 +2,11 @@
 
 import React, { Suspense, use, useEffect, useRef, useState } from "react";
 import type { RoomSnapshotForActor } from "@/platform/coordinator";
-import type { RoomPingEvent, RoomPingKind } from "@/platform/event-bus";
+import type {
+  RoomLivePreviewEvent,
+  RoomPingEvent,
+  RoomPingKind,
+} from "@/platform/event-bus";
 import { RoomChatDrawer } from "@/components/rooms/room-chat-drawer";
 import {
   RoomVoiceExpandedButton,
@@ -363,6 +367,7 @@ function RoomPageContent({
   const [configModalOpen, setConfigModalOpen] = useState(false);
   const [rulesModalOpen, setRulesModalOpen] = useState(false);
   const [incomingPing, setIncomingPing] = useState<RoomPingEvent | null>(null);
+  const [livePreview, setLivePreview] = useState<RoomLivePreviewEvent | null>(null);
   const [incomingPings, setIncomingPings] = useState<RoomPingEvent[]>([]);
 
   const voice = useRoomVoice({
@@ -451,6 +456,9 @@ function RoomPageContent({
         }
         if (data.voice) {
           voiceRef.current.handleVoiceBusEvent(data.voice as VoiceBusEvent);
+        }
+        if ("livePreview" in data) {
+          setLivePreview((data.livePreview as RoomLivePreviewEvent | null) ?? null);
         }
       } catch {
         // ignore malformed frame
@@ -693,6 +701,23 @@ function RoomPageContent({
     }
   };
 
+  const sendLivePreview = (payload: {
+    cartridgeId: string;
+    actorSeatNo: number;
+    preview: Record<string, unknown> | null;
+  }) => {
+    void fetch(`/api/rooms/${normalizedCode}/action`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "LIVE_PREVIEW",
+        ...payload,
+      }),
+    }).catch(() => {
+      // ignore transient ephemeral preview network errors
+    });
+  };
+
   const roomProps: GameRoomModuleProps = {
     snapshot,
     normalizedCode,
@@ -702,8 +727,10 @@ function RoomPageContent({
     isExpanded,
     incomingPing,
     incomingPings,
+    livePreview,
     sendRoomAction,
     sendRoomPing,
+    sendLivePreview,
     setErrorMsg,
     onOpenDrawer: openDrawer,
   };

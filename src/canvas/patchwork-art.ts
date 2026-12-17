@@ -1,6 +1,7 @@
 import { drawRoundedRect, getCanvasFontFamilies } from "@/canvas/engine";
 import {
   PATCHWORK_BOARD_SIZE,
+  PATCHWORK_BUTTON_MARKERS,
   PATCHWORK_THEME_META,
   PATCHWORK_TRACK_LAST,
   type PatchworkFabricId,
@@ -215,58 +216,91 @@ export function getPatchworkSpritesAtlas(
   return spritesLoaded ? cachedSpritesImg : null;
 }
 
+let staticBgCacheCanvas: HTMLCanvasElement | null = null;
+let staticBgCacheKey = "";
+
 /**
- * Draws the illustrated comic-painted Artisan Tailor Workbench background.
+ * Draws the illustrated comic-painted Artisan Tailor Workbench background
+ * using an offscreen cached layer rebuilt only on resize or image decode.
  */
 export function drawPatchworkBackground2D(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number
 ) {
-  ctx.save();
+  const rw = Math.max(1, Math.round(width));
+  const rh = Math.max(1, Math.round(height));
   const bg = getPatchworkMatchBg();
-  if (bg && bg.naturalWidth > 0 && bg.naturalHeight > 0) {
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    const imgRatio = bg.naturalWidth / bg.naturalHeight;
-    const canvasRatio = width / Math.max(1, height);
-    let dw = width;
-    let dh = height;
-    let dx = 0;
-    let dy = 0;
-    if (canvasRatio > imgRatio) {
-      dw = width;
-      dh = width / imgRatio;
-      dy = (height - dh) * 0.5;
-    } else {
-      dh = height;
-      dw = height * imgRatio;
-      dx = (width - dw) * 0.5;
-    }
-    ctx.drawImage(bg, dx, dy, dw, dh);
+  const hasImg = Boolean(bg && bg.naturalWidth > 0 && bg.naturalHeight > 0);
+  const key = `${rw}x${rh}:${hasImg ? 1 : 0}`;
 
-    // Gentle dark contrast wash so boards & bright pixel fabrics stand out sharply
-    const vig = ctx.createRadialGradient(
-      width * 0.5,
-      height * 0.48,
-      Math.min(width, height) * 0.22,
-      width * 0.5,
-      height * 0.5,
-      Math.max(width, height) * 0.78
-    );
-    vig.addColorStop(0, "rgba(10, 16, 28, 0.14)");
-    vig.addColorStop(0.7, "rgba(10, 16, 28, 0.28)");
-    vig.addColorStop(1, "rgba(6, 10, 20, 0.54)");
-    ctx.fillStyle = vig;
-    ctx.fillRect(0, 0, width, height);
-  } else {
-    const grad = ctx.createLinearGradient(0, 0, 0, height);
-    grad.addColorStop(0, "#1e1b38");
-    grad.addColorStop(0.5, "#152238");
-    grad.addColorStop(1, "#0f172a");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, width, height);
+  if (typeof document !== "undefined") {
+    if (!staticBgCacheCanvas) {
+      staticBgCacheCanvas = document.createElement("canvas");
+      staticBgCacheKey = "";
+    }
+    if (staticBgCacheKey !== key) {
+      staticBgCacheCanvas.width = rw;
+      staticBgCacheCanvas.height = rh;
+      const bctx = staticBgCacheCanvas.getContext("2d");
+      if (bctx) {
+        if (hasImg && bg) {
+          bctx.imageSmoothingEnabled = true;
+          bctx.imageSmoothingQuality = "high";
+          const imgRatio = bg.naturalWidth / bg.naturalHeight;
+          const canvasRatio = rw / Math.max(1, rh);
+          let dw = rw;
+          let dh = rh;
+          let dx = 0;
+          let dy = 0;
+          if (canvasRatio > imgRatio) {
+            dw = rw;
+            dh = rw / imgRatio;
+            dy = (rh - dh) * 0.5;
+          } else {
+            dh = rh;
+            dw = rh * imgRatio;
+            dx = (rw - dw) * 0.5;
+          }
+          bctx.drawImage(bg, dx, dy, dw, dh);
+
+          const vig = bctx.createRadialGradient(
+            rw * 0.5,
+            rh * 0.48,
+            Math.min(rw, rh) * 0.22,
+            rw * 0.5,
+            rh * 0.5,
+            Math.max(rw, rh) * 0.78
+          );
+          vig.addColorStop(0, "rgba(10, 16, 28, 0.14)");
+          vig.addColorStop(0.7, "rgba(10, 16, 28, 0.28)");
+          vig.addColorStop(1, "rgba(6, 10, 20, 0.54)");
+          bctx.fillStyle = vig;
+          bctx.fillRect(0, 0, rw, rh);
+        } else {
+          const grad = bctx.createLinearGradient(0, 0, 0, rh);
+          grad.addColorStop(0, "#1e1b38");
+          grad.addColorStop(0.5, "#152238");
+          grad.addColorStop(1, "#0f172a");
+          bctx.fillStyle = grad;
+          bctx.fillRect(0, 0, rw, rh);
+        }
+        staticBgCacheKey = key;
+      }
+    }
+    if (staticBgCacheKey === key) {
+      ctx.drawImage(staticBgCacheCanvas, 0, 0, width, height);
+      return;
+    }
   }
+
+  ctx.save();
+  const grad = ctx.createLinearGradient(0, 0, 0, height);
+  grad.addColorStop(0, "#1e1b38");
+  grad.addColorStop(0.5, "#152238");
+  grad.addColorStop(1, "#0f172a");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
   ctx.restore();
 }
 
@@ -734,6 +768,16 @@ export function getTimeBoardSpaceRect(
   };
 }
 
+export interface PatchworkTimeBoardPreview {
+  actorColorIndex: 0 | 1;
+  fromPos: number;
+  toPos: number;
+  gainsExtraTurn: boolean;
+  crossedIncomes: number;
+  crossedLeathers: number;
+  kind: "buy" | "advance";
+}
+
 /**
  * Draws the active themed Spiral Time Board (`classic`, `americana`, or `halloween`),
  * highlighting unclaimed 1x1 special patches and animating both themed Time Tokens clockwise to the center.
@@ -746,7 +790,8 @@ export function drawPatchworkTimeBoard2D(
   h: number,
   pv: PatchworkPlayerView,
   nowMs: number,
-  animatedPos?: { p0: number; p1: number }
+  animatedPos?: { p0: number; p1: number },
+  preview?: PatchworkTimeBoardPreview | null
 ) {
   const theme: PatchworkThemeId = pv.config?.theme ?? "classic";
   const fonts = getCanvasFontFamilies();
@@ -825,7 +870,7 @@ export function drawPatchworkTimeBoard2D(
       theme
     );
     if (remainingSet.has(marker)) {
-      const pulse = 1 + Math.sin(nowMs * 0.005 + marker) * 0.07;
+      const pulse = 1 + Math.sin(nowMs * 0.003 + marker) * 0.07;
       ctx.save();
       ctx.strokeStyle =
         theme === "halloween"
@@ -859,6 +904,63 @@ export function drawPatchworkTimeBoard2D(
       ctx.fillText("✓", lcx, lcy + 0.5);
       ctx.restore();
     }
+  }
+
+  // Tactical Time Board Preview Path & Landing Reticle (hover/selected patch or ADVANCE)
+  if (preview && preview.toPos >= preview.fromPos) {
+    const previewCol = preview.gainsExtraTurn
+      ? "#4ade80"
+      : preview.kind === "advance"
+        ? "#38bdf8"
+        : "#fde047";
+    const endSp = getTimeBoardSpaceRect(rx, ry, s, s, preview.toPos, theme);
+
+    ctx.save();
+    if (preview.toPos > preview.fromPos) {
+      ctx.strokeStyle = previewCol;
+      ctx.lineWidth = Math.max(2, Math.round(s * 0.012));
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.setLineDash([4, 4]);
+      ctx.lineDashOffset = -(nowMs * 0.012);
+      ctx.beginPath();
+      for (let step = preview.fromPos; step <= preview.toPos; step++) {
+        const sp = getTimeBoardSpaceRect(rx, ry, s, s, step, theme);
+        if (step === preview.fromPos) ctx.moveTo(sp.cx, sp.cy);
+        else ctx.lineTo(sp.cx, sp.cy);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Highlight crossed Button Income markers
+      for (const m of PATCHWORK_BUTTON_MARKERS) {
+        if (preview.fromPos < m && preview.toPos >= m) {
+          const mSp = getTimeBoardSpaceRect(rx, ry, s, s, m, theme);
+          ctx.fillStyle = "rgba(96, 165, 250, 0.35)";
+          ctx.strokeStyle = "#93c5fd";
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(mSp.cx, mSp.cy, mSp.w * 0.42, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Pulsing target landing ring
+    const pulse = 1 + Math.sin(nowMs * 0.0045) * 0.14;
+    ctx.fillStyle = preview.gainsExtraTurn
+      ? "rgba(74, 222, 128, 0.32)"
+      : preview.kind === "advance"
+        ? "rgba(56, 189, 248, 0.28)"
+        : "rgba(250, 204, 21, 0.28)";
+    ctx.strokeStyle = previewCol;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(endSp.cx, endSp.cy, endSp.w * 0.45 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Draw Animated Player 1 and Player 2 Official Themed Time Tokens
@@ -909,7 +1011,7 @@ export function drawPatchworkTimeBoard2D(
     ctx.restore();
 
     if (isActive) {
-      const pulse = 1 + Math.sin(nowMs * 0.008) * 0.1;
+      const pulse = 1 + Math.sin(nowMs * 0.0045) * 0.1;
       ctx.save();
       ctx.strokeStyle = "#fde047";
       ctx.lineWidth = 2.6;
@@ -1192,6 +1294,7 @@ export function drawPatchworkQuiltBoard2D(
     nowMs?: number;
     leatherMode?: boolean;
     theme?: PatchworkThemeId;
+    hiddenCells?: ReadonlySet<string> | null;
     ghost?: {
       cells: readonly (readonly [number, number])[];
       anchorRow: number;
@@ -1268,7 +1371,7 @@ export function drawPatchworkQuiltBoard2D(
 
   // Pulsing golden hint over all empty squares during PlaceLeatherStep
   if (options?.leatherMode && options.isViewer && options.isActive) {
-    const pulseAlpha = 0.22 + Math.sin(now * 0.008) * 0.12;
+    const pulseAlpha = 0.22 + Math.sin(now * 0.0042) * 0.12;
     ctx.fillStyle = `rgba(245, 158, 11, ${pulseAlpha})`;
     for (let r = 0; r < PATCHWORK_BOARD_SIZE; r++) {
       for (let c = 0; c < PATCHWORK_BOARD_SIZE; c++) {
@@ -1286,10 +1389,11 @@ export function drawPatchworkQuiltBoard2D(
 
   // Draw all sewn fabric patches on the 9x9 quilt
   const grid: PatchworkGrid = seat.grid;
+  const hiddenCells = options?.hiddenCells;
   for (let r = 0; r < PATCHWORK_BOARD_SIZE; r++) {
     for (let c = 0; c < PATCHWORK_BOARD_SIZE; c++) {
       const cell = grid[r][c];
-      if (!cell) continue;
+      if (!cell || hiddenCells?.has(`${r},${c}`)) continue;
       drawPatchworkFabricCell2D(
         ctx,
         gx + c * cellS,

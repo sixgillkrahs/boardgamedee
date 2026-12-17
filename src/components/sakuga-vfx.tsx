@@ -20,6 +20,7 @@ export interface SakugaSquashHandle {
   pop: SakugaSpring;
   tilt: SakugaSpring;
   step(dt: number): void;
+  destroy?(): void;
 }
 
 export interface SakugaPersistHandle {
@@ -246,6 +247,32 @@ export const FRIDAY_SAKUGA_PALETTE: SakugaPalette = {
   sfx: ["#fde047", "#1a140d"],
 };
 
+/**
+ * 7 Wonders Duel Ancient Marble & Gold Palette:
+ * Two flat tones + crisp ink outline tuned for classical wonders and Pantheon mythologies.
+ */
+export const SWD_SAKUGA_PALETTE: SakugaPalette = {
+  fill: "#fef9e7",
+  shade: "#f5be3b",
+  line: "#14121c",
+  accent: "#c084fc",
+  ink: "#14121c",
+  sfx: ["#fde047", "#14121c"],
+};
+
+/**
+ * Coup Cyber-Senate Neo-Baroque Palette:
+ * Royal purple, imperial gold & laser crimson over crisp dark-slate ink.
+ */
+export const COUP_SAKUGA_PALETTE: SakugaPalette = {
+  fill: "#fef3c7",
+  shade: "#c084fc",
+  line: "#0f172a",
+  accent: "#ef4444",
+  ink: "#0f172a",
+  sfx: ["#fde047", "#0f172a"],
+};
+
 export function getSakugaFX(): SakugaFXApi | null {
   if (typeof window === "undefined") return null;
   return window.SakugaFX ?? null;
@@ -331,6 +358,7 @@ export function useSakugaSquash(
       cancelled = true;
       if (pollId !== null) window.clearTimeout(pollId);
       if (persistHandle) persistHandle.dead = true;
+      handleRef.current?.destroy?.();
       handleRef.current = null;
       el.style.transform = "";
     };
@@ -436,98 +464,102 @@ export function SakugaButton({
     tone.startsWith("friday-");
 
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
-    const el = btnRef.current;
-    const fx = getSakugaFX();
-    if (el && fx && !disabled) {
-      const c = fx.at(el);
-      const sq = sqRef.current;
-      if (sq) {
-        sq.pop.x = preset === "quiet" ? 0.94 : 1.1;
-        sq.tilt.v = preset === "impact" ? -110 : 65;
+    try {
+      const el = btnRef.current;
+      const fx = getSakugaFX();
+      if (el && fx && !disabled) {
+        const c = fx.at(el);
+        const sq = sqRef.current;
+        if (sq) {
+          sq.pop.x = preset === "quiet" ? 0.94 : 1.1;
+          sq.tilt.v = preset === "impact" ? -110 : 65;
+        }
+
+        const sfxY = (aboveFactor: number) =>
+          c.y < 90 ? c.y + c.h * 1.1 : c.y - c.h * aboveFactor;
+
+        const resolvedSfxStyle =
+          sfxStyle ??
+          (isThemedDarkTone
+            ? { col: fx.P.sfx[0], edge: fx.P.sfx[1] }
+            : fx.hollow());
+
+        if (preset === "quiet") {
+          fx.puff(c.x, c.y, { size: 8, n: 3, life: 0.38 });
+        } else if (preset === "click") {
+          fx.ticks(c.x, c.y < 90 ? c.y + c.h * 0.25 : c.y - c.h * 0.25, {
+            dir: c.y < 90 ? Math.PI / 2 : -Math.PI / 2,
+            n: 5,
+            r: Math.max(18, c.h * 0.45),
+            len: 12,
+            fan: 0.55,
+            life: 0.4,
+          });
+          fx.kira(c.x + c.w * 0.42, c.y - c.h * 0.35, { r: 8, life: 0.48 });
+          if (sfxWord !== null) {
+            fx.sfx(sfxWord ?? "kachi", c.x + c.w * 0.28, sfxY(0.95), {
+              size: 62,
+              ...resolvedSfxStyle,
+            });
+          }
+        } else if (preset === "pop") {
+          fx.ring(c.x, c.y, { rx: c.w * 0.48, ry: c.h * 0.42, life: 0.42, w: 4 });
+          fx.kira(c.x - c.w * 0.42, c.y - c.h * 0.35, { r: 9, life: 0.52 });
+          fx.kira(c.x + c.w * 0.44, c.y + c.h * 0.2, { r: 7, life: 0.45 });
+          if (sfxWord !== null) {
+            fx.sfx(sfxWord ?? "pon", c.x + c.w * 0.22, sfxY(0.95), {
+              size: 66,
+              ...resolvedSfxStyle,
+            });
+          }
+        } else if (preset === "swish") {
+          fx.slash(c.x, c.y, {
+            len: Math.max(85, c.w * 0.9),
+            ang: -0.25,
+            thick: 13,
+            life: 0.36,
+          });
+          fx.lines(c.x - c.w * 0.35, c.y, {
+            n: 7,
+            dir: Math.PI,
+            len: 44,
+            spread: c.h * 0.45,
+            life: 0.3,
+          });
+          if (sfxWord !== null) {
+            fx.sfx(sfxWord ?? "shu", c.x + c.w * 0.25, sfxY(0.95), {
+              size: 76,
+              ...resolvedSfxStyle,
+            });
+          }
+        } else if (preset === "impact") {
+          fx.burst(c.x, c.y, { r: Math.max(40, c.h * 0.95), spikes: 12, life: 0.34 });
+          fx.lines(c.x + c.w * 0.38, c.y, {
+            n: 6,
+            dir: 0,
+            len: 42,
+            spread: c.h * 0.5,
+            life: 0.28,
+          });
+          fx.later(85, () => {
+            fx.puff(c.x - c.w * 0.36, c.y + c.h * 0.25, {
+              size: 9,
+              n: 3,
+              vx: -20,
+              vy: -14,
+              life: 0.52,
+            });
+          });
+          if (sfxWord !== null) {
+            fx.sfx(sfxWord ?? "don", c.x + c.w * 0.18, sfxY(1.05), {
+              size: 82,
+              ...resolvedSfxStyle,
+            });
+          }
+        }
       }
-
-      const sfxY = (aboveFactor: number) =>
-        c.y < 90 ? c.y + c.h * 1.1 : c.y - c.h * aboveFactor;
-
-      const resolvedSfxStyle =
-        sfxStyle ??
-        (isThemedDarkTone
-          ? { col: fx.P.sfx[0], edge: fx.P.sfx[1] }
-          : fx.hollow());
-
-      if (preset === "quiet") {
-        fx.puff(c.x, c.y, { size: 8, n: 3, life: 0.38 });
-      } else if (preset === "click") {
-        fx.ticks(c.x, c.y < 90 ? c.y + c.h * 0.25 : c.y - c.h * 0.25, {
-          dir: c.y < 90 ? Math.PI / 2 : -Math.PI / 2,
-          n: 5,
-          r: Math.max(18, c.h * 0.45),
-          len: 12,
-          fan: 0.55,
-          life: 0.4,
-        });
-        fx.kira(c.x + c.w * 0.42, c.y - c.h * 0.35, { r: 8, life: 0.48 });
-        if (sfxWord !== null) {
-          fx.sfx(sfxWord ?? "kachi", c.x + c.w * 0.28, sfxY(0.95), {
-            size: 62,
-            ...resolvedSfxStyle,
-          });
-        }
-      } else if (preset === "pop") {
-        fx.ring(c.x, c.y, { rx: c.w * 0.48, ry: c.h * 0.42, life: 0.42, w: 4 });
-        fx.kira(c.x - c.w * 0.42, c.y - c.h * 0.35, { r: 9, life: 0.52 });
-        fx.kira(c.x + c.w * 0.44, c.y + c.h * 0.2, { r: 7, life: 0.45 });
-        if (sfxWord !== null) {
-          fx.sfx(sfxWord ?? "pon", c.x + c.w * 0.22, sfxY(0.95), {
-            size: 66,
-            ...resolvedSfxStyle,
-          });
-        }
-      } else if (preset === "swish") {
-        fx.slash(c.x, c.y, {
-          len: Math.max(85, c.w * 0.9),
-          ang: -0.25,
-          thick: 13,
-          life: 0.36,
-        });
-        fx.lines(c.x - c.w * 0.35, c.y, {
-          n: 7,
-          dir: Math.PI,
-          len: 44,
-          spread: c.h * 0.45,
-          life: 0.3,
-        });
-        if (sfxWord !== null) {
-          fx.sfx(sfxWord ?? "shu", c.x + c.w * 0.25, sfxY(0.95), {
-            size: 76,
-            ...resolvedSfxStyle,
-          });
-        }
-      } else if (preset === "impact") {
-        fx.burst(c.x, c.y, { r: Math.max(40, c.h * 0.95), spikes: 12, life: 0.34 });
-        fx.lines(c.x + c.w * 0.38, c.y, {
-          n: 6,
-          dir: 0,
-          len: 42,
-          spread: c.h * 0.5,
-          life: 0.28,
-        });
-        fx.later(85, () => {
-          fx.puff(c.x - c.w * 0.36, c.y + c.h * 0.25, {
-            size: 9,
-            n: 3,
-            vx: -20,
-            vy: -14,
-            life: 0.52,
-          });
-        });
-        if (sfxWord !== null) {
-          fx.sfx(sfxWord ?? "don", c.x + c.w * 0.18, sfxY(1.05), {
-            size: 82,
-            ...resolvedSfxStyle,
-          });
-        }
-      }
+    } catch {
+      // never block user action
     }
     onClick?.(e);
   };
@@ -570,27 +602,31 @@ export function SakugaFilterPill({
   const sqRef = useSakugaSquash(btnRef, { low: 0.85, wide: 0.35 });
 
   const handleClick = () => {
-    const el = btnRef.current;
-    const fx = getSakugaFX();
-    if (el && fx && !active) {
-      const c = fx.at(el);
-      if (sqRef.current) {
-        sqRef.current.pop.x = 1.1;
+    try {
+      const el = btnRef.current;
+      const fx = getSakugaFX();
+      if (el && fx && !active) {
+        const c = fx.at(el);
+        if (sqRef.current) {
+          sqRef.current.pop.x = 1.1;
+        }
+        if (isReset) {
+          fx.puff(c.x, c.y, { size: 7, n: 3, life: 0.36 });
+        } else {
+          fx.ticks(c.x, c.y - c.h * 0.3, {
+            dir: -Math.PI / 2,
+            n: 4,
+            r: 14,
+            len: 10,
+            fan: 0.52,
+            life: 0.36,
+          });
+          fx.kira(c.x + c.w * 0.42, c.y - c.h * 0.25, { r: 7, life: 0.45 });
+          fx.sfx("kachi", c.x + 16, c.y - 34, { size: 52, ...fx.hollow() });
+        }
       }
-      if (isReset) {
-        fx.puff(c.x, c.y, { size: 7, n: 3, life: 0.36 });
-      } else {
-        fx.ticks(c.x, c.y - c.h * 0.3, {
-          dir: -Math.PI / 2,
-          n: 4,
-          r: 14,
-          len: 10,
-          fan: 0.52,
-          life: 0.36,
-        });
-        fx.kira(c.x + c.w * 0.42, c.y - c.h * 0.25, { r: 7, life: 0.45 });
-        fx.sfx("kachi", c.x + 16, c.y - 34, { size: 52, ...fx.hollow() });
-      }
+    } catch {
+      // never block filter selection
     }
     onClick();
   };
@@ -657,30 +693,34 @@ export function SakugaGameCard({
 
   const handleClick = () => {
     if (!available || disabled) return;
-    const el = cardRef.current;
-    const fx = getSakugaFX();
-    if (el && fx) {
-      const c = fx.at(el, 0.5, 0.42);
-      if (sqRef.current) {
-        sqRef.current.pop.x = 1.06;
-        sqRef.current.tilt.v = -65;
-      }
-      // Beat 1 — Hit: impact star + diagonal slash + manga "DON!"
-      fx.burst(c.x, c.y, { r: 58, spikes: 13, life: 0.36 });
-      fx.slash(c.x, c.y, { len: 128, ang: -0.48, thick: 15, life: 0.38 });
-      fx.sfx("don", c.x + 24, c.y - 52, { size: 96, ...fx.hollow() });
-      // Beat 2 — Follow-through on shared clock: flying crystal shards + smoke puff + glint
-      fx.later(85, () => {
-        fx.shards(c.x, c.y, { n: 7, speed: 210, size: 5.5, life: 0.62 });
-        fx.puff(c.x - 28, c.y + 22, {
-          size: 11,
-          n: 4,
-          vx: -18,
-          vy: -16,
-          life: 0.56,
+    try {
+      const el = cardRef.current;
+      const fx = getSakugaFX();
+      if (el && fx) {
+        const c = fx.at(el, 0.5, 0.42);
+        if (sqRef.current) {
+          sqRef.current.pop.x = 1.06;
+          sqRef.current.tilt.v = -65;
+        }
+        // Beat 1 — Hit: impact star + diagonal slash + manga "DON!"
+        fx.burst(c.x, c.y, { r: 58, spikes: 13, life: 0.36 });
+        fx.slash(c.x, c.y, { len: 128, ang: -0.48, thick: 15, life: 0.38 });
+        fx.sfx("don", c.x + 24, c.y - 52, { size: 96, ...fx.hollow() });
+        // Beat 2 — Follow-through on shared clock: flying crystal shards + smoke puff + glint
+        fx.later(85, () => {
+          fx.shards(c.x, c.y, { n: 7, speed: 210, size: 5.5, life: 0.62 });
+          fx.puff(c.x - 28, c.y + 22, {
+            size: 11,
+            n: 4,
+            vx: -18,
+            vy: -16,
+            life: 0.56,
+          });
+          fx.kira(c.x + 42, c.y - 24, { r: 10, life: 0.5 });
         });
-        fx.kira(c.x + 42, c.y - 24, { r: 10, life: 0.5 });
-      });
+      }
+    } catch {
+      // never block room creation
     }
     onSelect();
   };
@@ -696,8 +736,8 @@ export function SakugaGameCard({
       } ${
         available
           ? selected
-            ? "shadow-[6px_7px_0_#ff5fa8] cursor-pointer"
-            : "shadow-[6px_7px_0_#b8b3ff] hover:shadow-[8px_9px_0_#ff5fa8] cursor-pointer"
+            ? "shadow-[6px_7px_0_#ff5fa8] cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+            : "shadow-[6px_7px_0_#b8b3ff] hover:shadow-[8px_9px_0_#ff5fa8] cursor-pointer disabled:opacity-60 disabled:cursor-wait"
           : "opacity-55 shadow-[4px_5px_0_#c9cbe0] cursor-not-allowed"
       }`}
     >

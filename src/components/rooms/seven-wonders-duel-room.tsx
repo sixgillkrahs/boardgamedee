@@ -3,6 +3,11 @@
 import React, { useEffect, useState } from "react";
 import { SevenWondersDuelCanvas } from "@/components/seven-wonders-duel-canvas";
 import {
+  SakugaButton,
+  SWD_SAKUGA_PALETTE,
+  useSakugaTheme,
+} from "@/components/sakuga-vfx";
+import {
   ALL_CARDS_BY_ID,
   ALL_DIVINITIES_BY_ID,
   ALL_PROGRESS_TOKENS_BY_ID,
@@ -53,6 +58,8 @@ export function SevenWondersDuelRoom({
   isExpanded,
   sendRoomAction,
 }: GameRoomModuleProps) {
+  useSakugaTheme(SWD_SAKUGA_PALETTE);
+
   const view: SwdPlayerView | null = snapshot?.playerView
     ? (snapshot.playerView as SwdPlayerView)
     : null;
@@ -91,6 +98,37 @@ export function SevenWondersDuelRoom({
     setChosenPlaceDiv(null);
     setIsisCardId(null);
   }, [view?.turnNumber, view?.step, view?.age]);
+
+  // Keyboard shortcuts during match: Esc = close drawers/pickers/selection, C = toggle City & Wonders Drawer
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === "Escape") {
+        if (cityDrawerOpen) {
+          setCityDrawerOpen(false);
+        } else if (wonderPickerOpen) {
+          setWonderPickerOpen(false);
+        } else if (selectedSlot !== null || selectedPantheonSlot !== null) {
+          setSelectedSlot(null);
+          setSelectedPantheonSlot(null);
+        }
+      } else if ((e.key === "c" || e.key === "C") && !isLobby && view) {
+        e.preventDefault();
+        setCityDrawerOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [isLobby, view, cityDrawerOpen, wonderPickerOpen, selectedSlot, selectedPantheonSlot]);
 
   const viewerSeatNo = snapshot?.viewerSeatNo ?? null;
   const viewerIsSeat0 =
@@ -151,21 +189,16 @@ export function SevenWondersDuelRoom({
 
   return (
     <main
-      className={`relative flex-1 min-h-0 flex flex-col w-full ${
-        isExpanded ? "p-0" : "p-1 sm:p-1.5"
+      className={`relative flex-1 min-h-0 flex flex-col w-full overflow-hidden ${
+        isExpanded ? "p-0" : "p-0.5 sm:p-1.5"
       }`}
     >
-      <div
-        className={`flex-1 relative min-h-[360px] ${
-          isExpanded
-            ? "h-full"
-            : "h-[calc(100dvh-50px)] [@media(max-height:500px)]:h-[calc(100dvh-44px)]"
-        }`}
-      >
+      <div className="flex-1 min-h-0 relative w-full">
         <SevenWondersDuelCanvas
           mode={isLobby ? "lobby" : "match"}
           playerView={view}
           viewerSeatNo={viewerSeatNo}
+          phaseDeadlineMs={snapshot?.phaseDeadlineMs ?? null}
           soundEnabled={soundEnabled}
           selectedSlotIndex={selectedSlot}
           onSelectSlot={(idx) => {
@@ -177,29 +210,37 @@ export function SevenWondersDuelRoom({
             setSelectedPantheonSlot(idx);
             setSelectedOfferingIndices([]);
           }}
+          onQuickSelectWonder={() => {
+            if (selectedSlot !== null && unbuiltWonders.length > 0) {
+              setWonderPickerOpen(true);
+            }
+          }}
         />
 
-        {/* Quick Mobile/Desktop City & Discard Inspector Button */}
-        {!isLobby && view && (
-          <div className="absolute right-2.5 bottom-2.5 z-20 flex items-center gap-1.5">
-            <button
+        {/* Quick Mobile/Desktop City, Wonders & Discard Inspector Button (hidden when bottom dock is open so it never collides) */}
+        {!isLobby && view && selectedSlot === null && selectedPantheonSlot === null && (
+          <div className="absolute right-2 bottom-2 [@media(max-height:500px)]:right-1.5 [@media(max-height:500px)]:bottom-1.5 z-20 flex items-center gap-1.5">
+            <SakugaButton
               type="button"
+              preset="click"
+              tone="kaiju-ink"
+              sfxWord={null}
               onClick={() => setCityDrawerOpen((v) => !v)}
-              className="rounded-xl border border-amber-400/50 bg-slate-950/90 px-3 py-1.5 text-[11px] font-extrabold text-amber-200 shadow-lg hover:bg-slate-900 cursor-pointer"
+              className="!rounded-xl !border-[1.8px] !px-2.5 !py-1.5 text-[11px] font-extrabold shadow-lg"
             >
-              {cityDrawerOpen ? "Đóng Thành Phố" : "Xem Thành Phố & Bài Bỏ"}
-            </button>
+              {cityDrawerOpen ? "Đóng Thành Phố" : "Thành Phố & Kỳ Quan"}
+            </SakugaButton>
           </div>
         )}
 
         {/* ============================================================== */}
-        {/* FLOATING LOBBY OVERLAY                                         */}
+        {/* FLOATING LOBBY OVERLAY (Responsive Portrait + Side-by-Side Landscape) */}
         {/* ============================================================== */}
         {isLobby && snapshot && (
-          <div className="absolute inset-x-0 bottom-4 sm:bottom-6 z-20 flex flex-col items-center pointer-events-none px-3">
-            <div className="pointer-events-auto w-full max-w-md flex flex-col gap-2.5">
+          <div className="absolute inset-x-0 bottom-2 sm:bottom-5 [@media(max-height:500px)]:bottom-1 z-20 flex flex-col items-center pointer-events-none px-2 sm:px-3">
+            <div className="pointer-events-auto w-full max-w-md [@media(max-height:500px)]:max-w-2xl max-h-[82dvh] [@media(max-height:500px)]:max-h-[92dvh] overflow-y-auto grid grid-cols-1 [@media(max-height:500px)]:grid-cols-2 gap-2 [@media(max-height:500px)]:gap-2">
               {/* Expansion + Draft Mode Selector */}
-              <div className="rounded-2xl border border-amber-400/45 bg-slate-950/88 backdrop-blur-md p-3 shadow-2xl space-y-2.5">
+              <div className="rounded-2xl border border-amber-400/45 bg-slate-950/90 backdrop-blur-md p-2.5 sm:p-3 [@media(max-height:500px)]:p-2 shadow-2xl space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
                     Bản Mở Rộng Pantheon
@@ -213,7 +254,7 @@ export function SevenWondersDuelRoom({
                         config: { ...roomConfig, pantheon: !pantheonEnabled },
                       })
                     }
-                    className={`rounded-full px-3 py-0.5 text-[11px] font-black border transition cursor-pointer disabled:cursor-default ${
+                    className={`rounded-full px-2.5 py-1 text-[10.5px] font-black border transition cursor-pointer disabled:cursor-default ${
                       pantheonEnabled
                         ? "border-purple-400 bg-purple-500/25 text-purple-200"
                         : "border-slate-600 bg-slate-800 text-slate-300"
@@ -225,7 +266,7 @@ export function SevenWondersDuelRoom({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
                   {(
                     [
                       {
@@ -252,7 +293,7 @@ export function SevenWondersDuelRoom({
                             config: { ...roomConfig, draftMode: opt.id },
                           })
                         }
-                        className={`rounded-xl border px-2.5 py-2 text-left transition cursor-pointer disabled:cursor-default ${
+                        className={`rounded-xl border px-2 py-1.5 sm:px-2.5 sm:py-2 text-left transition cursor-pointer disabled:cursor-default ${
                           active
                             ? "border-amber-400 bg-amber-500/20 text-amber-200"
                             : "border-slate-700/80 bg-slate-900/80 text-slate-300 hover:border-slate-500 disabled:opacity-65"
@@ -261,7 +302,7 @@ export function SevenWondersDuelRoom({
                         <div className="text-[11px] font-extrabold">
                           {opt.label}
                         </div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">
+                        <div className="text-[10px] text-slate-400 mt-0.5 leading-tight">
                           {opt.sub}
                         </div>
                       </button>
@@ -271,112 +312,120 @@ export function SevenWondersDuelRoom({
               </div>
 
               {/* Player Roster Card */}
-              <div className="rounded-2xl border border-amber-400/45 bg-slate-950/88 backdrop-blur-md p-3 shadow-2xl space-y-2">
-                <div className="flex items-center justify-between border-b border-slate-700/50 pb-1.5">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
-                    Danh Sách Người Chơi
-                  </span>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold font-mono border ${
-                      snapshot.seats.length === 2
-                        ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-300"
-                        : "border-amber-400/50 bg-amber-500/15 text-amber-300"
-                    }`}
-                  >
-                    {snapshot.seats.length}/2
-                  </span>
-                </div>
-
+              <div className="rounded-2xl border border-amber-400/45 bg-slate-950/90 backdrop-blur-md p-2.5 sm:p-3 [@media(max-height:500px)]:p-2 shadow-2xl space-y-2 flex flex-col justify-between">
                 <div className="space-y-1.5">
-                  {[0, 1].map((slotIdx) => {
-                    const seat = snapshot.seats[slotIdx];
-                    if (!seat) {
+                  <div className="flex items-center justify-between border-b border-slate-700/50 pb-1">
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                      Danh Sách Người Chơi
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10.5px] font-extrabold font-mono border ${
+                        snapshot.seats.length === 2
+                          ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-300"
+                          : "border-amber-400/50 bg-amber-500/15 text-amber-300"
+                      }`}
+                    >
+                      {snapshot.seats.length}/2
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {[0, 1].map((slotIdx) => {
+                      const seat = snapshot.seats[slotIdx];
+                      if (!seat) {
+                        return (
+                          <div
+                            key={`empty-${slotIdx}`}
+                            className="flex items-center gap-2 rounded-xl border border-dashed border-slate-700/70 bg-slate-900/50 px-2.5 py-1.5 text-[11px] text-slate-400"
+                          >
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-800 font-mono text-[10px] font-bold text-slate-500">
+                              #{slotIdx + 1}
+                            </span>
+                            <span className="italic truncate">
+                              Chờ đối thủ (hoặc thêm Bot AI)...
+                            </span>
+                          </div>
+                        );
+                      }
+                      const isRoomHost = seat.actorId === snapshot.room.hostActorId;
+                      const isMe = seat.seatNo === snapshot.viewerSeatNo;
+                      const canRemove = snapshot.isHost && !isRoomHost;
                       return (
                         <div
-                          key={`empty-${slotIdx}`}
-                          className="flex items-center gap-2.5 rounded-xl border border-dashed border-slate-700/70 bg-slate-900/50 px-3 py-2 text-xs text-slate-400"
+                          key={seat.seatNo}
+                          className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 ${
+                            isMe
+                              ? "border-amber-400/60 bg-amber-500/12"
+                              : "border-slate-700/70 bg-slate-900/80"
+                          }`}
                         >
-                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-800 font-mono text-[10px] font-bold text-slate-500">
-                            #{slotIdx + 1}
-                          </span>
-                          <span className="italic">
-                            Đang chờ đối thủ vào phòng (hoặc thêm Bot AI)...
-                          </span>
+                          <div className="min-w-0 flex items-center gap-2">
+                            <span
+                              className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                                slotIdx === 0 ? "bg-sky-400" : "bg-amber-400"
+                              }`}
+                            />
+                            <span className="text-xs font-extrabold text-slate-100 truncate">
+                              {seat.displayName}
+                            </span>
+                            {isRoomHost && (
+                              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-300 shrink-0">
+                                Chủ phòng
+                              </span>
+                            )}
+                            {seat.isBot && (
+                              <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-extrabold text-sky-300 shrink-0">
+                                BOT
+                              </span>
+                            )}
+                          </div>
+                          {canRemove && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void sendRoomAction({
+                                  type: "REMOVE_SEAT",
+                                  seatNo: seat.seatNo,
+                                })
+                              }
+                              className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-300 hover:bg-rose-500/25 cursor-pointer shrink-0"
+                            >
+                              Xóa
+                            </button>
+                          )}
                         </div>
                       );
-                    }
-                    const isRoomHost = seat.actorId === snapshot.room.hostActorId;
-                    const isMe = seat.seatNo === snapshot.viewerSeatNo;
-                    const canRemove = snapshot.isHost && !isRoomHost;
-                    return (
-                      <div
-                        key={seat.seatNo}
-                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 ${
-                          isMe
-                            ? "border-amber-400/60 bg-amber-500/12"
-                            : "border-slate-700/70 bg-slate-900/80"
-                        }`}
-                      >
-                        <div className="min-w-0 flex items-center gap-2">
-                          <span
-                            className={`h-2.5 w-2.5 rounded-full shrink-0 ${
-                              slotIdx === 0 ? "bg-sky-400" : "bg-amber-400"
-                            }`}
-                          />
-                          <span className="text-xs font-extrabold text-slate-100 truncate">
-                            {seat.displayName}
-                          </span>
-                          {isRoomHost && (
-                            <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-extrabold text-amber-300">
-                              Chủ phòng
-                            </span>
-                          )}
-                          {seat.isBot && (
-                            <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-extrabold text-sky-300">
-                              BOT
-                            </span>
-                          )}
-                        </div>
-                        {canRemove && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              void sendRoomAction({
-                                type: "REMOVE_SEAT",
-                                seatNo: seat.seatNo,
-                              })
-                            }
-                            className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[10px] font-bold text-rose-300 hover:bg-rose-500/25 cursor-pointer"
-                          >
-                            Xóa
-                          </button>
-                        )}
-                      </div>
-                    );
-                  })}
+                    })}
+                  </div>
                 </div>
 
                 <div className="flex items-center gap-2 pt-1">
                   {snapshot.isHost && snapshot.seats.length < 2 && (
-                    <button
+                    <SakugaButton
                       type="button"
+                      preset="pop"
+                      tone="kaiju-cyan"
+                      sfxWord="pon"
                       disabled={busy}
                       onClick={() => void sendRoomAction({ type: "ADD_BOT" })}
-                      className="flex-1 rounded-xl border border-sky-400/50 bg-sky-500/15 hover:bg-sky-500/25 py-2 text-xs font-extrabold text-sky-200 transition cursor-pointer"
+                      className="flex-1 min-h-[38px] !rounded-xl !border-[2px] py-1.5 px-2 text-xs font-extrabold"
                     >
                       + Thêm Bot AI
-                    </button>
+                    </SakugaButton>
                   )}
                   {snapshot.isHost ? (
-                    <button
+                    <SakugaButton
                       type="button"
+                      preset="impact"
+                      tone="kaiju-gold"
+                      sfxWord="don"
                       disabled={!canStart}
                       onClick={() => void sendRoomAction({ type: "START_MATCH" })}
-                      className="flex-1 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 disabled:opacity-45 py-2 text-xs font-black text-slate-950 shadow-lg transition cursor-pointer disabled:cursor-not-allowed"
+                      className="flex-1 min-h-[38px] !rounded-xl !border-[2px] py-1.5 px-2 text-xs font-black"
                     >
                       Bắt Đầu Trận Đấu
-                    </button>
+                    </SakugaButton>
                   ) : (
                     <div className="flex-1 text-center text-[11px] font-bold text-slate-300 py-1.5">
                       Đang chờ Chủ phòng bắt đầu trận đấu...
@@ -399,8 +448,8 @@ export function SevenWondersDuelRoom({
           selectedDivinityDef &&
           selectedDivinityQuote &&
           viewerPlayer && (
-            <div className="absolute inset-x-0 bottom-2.5 z-20 flex justify-center px-3 pointer-events-none">
-              <div className="pointer-events-auto w-full max-w-xl rounded-2xl border-2 border-purple-400/80 bg-slate-950/95 backdrop-blur-md p-3 shadow-2xl space-y-2.5">
+            <div className="absolute inset-x-0 bottom-2 [@media(max-height:500px)]:bottom-1 z-20 flex justify-center px-2 sm:px-3 pointer-events-none">
+              <div className="pointer-events-auto w-full max-w-xl max-h-[82dvh] overflow-y-auto rounded-2xl border-2 border-purple-400/80 bg-slate-950/95 backdrop-blur-md p-2.5 sm:p-3 [@media(max-height:500px)]:p-2 shadow-2xl space-y-2">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-3 min-w-0">
                     <div
@@ -470,8 +519,11 @@ export function SevenWondersDuelRoom({
                   </div>
                 )}
 
-                <button
+                <SakugaButton
                   type="button"
+                  preset="impact"
+                  tone="uno-blue"
+                  sfxWord="don"
                   disabled={busy || !selectedDivinityQuote.affordable}
                   onClick={() =>
                     dispatch({
@@ -480,7 +532,7 @@ export function SevenWondersDuelRoom({
                       useOfferingIndices: selectedOfferingIndices,
                     })
                   }
-                  className="w-full rounded-xl bg-gradient-to-r from-purple-600 to-fuchsia-600 hover:from-purple-500 hover:to-fuchsia-500 disabled:opacity-40 py-2 text-xs font-black text-white shadow-lg cursor-pointer disabled:cursor-not-allowed"
+                  className="w-full min-h-[40px] !rounded-xl !border-[2px] !bg-gradient-to-r !from-purple-600 !to-fuchsia-600 hover:!from-purple-500 hover:!to-fuchsia-500 py-2 text-xs font-black text-white shadow-lg"
                 >
                   {selectedDivinityQuote.affordable
                     ? `Triệu Hồi ${selectedDivinityDef.nameVi} (${
@@ -489,7 +541,7 @@ export function SevenWondersDuelRoom({
                           : `Trả ${selectedDivinityQuote.totalCoins} xu`
                       })`
                     : `Không đủ xu (cần ${selectedDivinityQuote.totalCoins} xu)`}
-                </button>
+                </SakugaButton>
               </div>
             </div>
           )}
@@ -506,8 +558,8 @@ export function SevenWondersDuelRoom({
           selectedCardQuote &&
           viewerPlayer &&
           oppPlayer && (
-            <div className="absolute inset-x-0 bottom-2.5 z-20 flex justify-center px-3 pointer-events-none">
-              <div className="pointer-events-auto w-full max-w-2xl rounded-2xl border-2 border-amber-400/80 bg-slate-950/94 backdrop-blur-md p-3 shadow-2xl space-y-2.5">
+            <div className="absolute inset-x-0 bottom-2 [@media(max-height:500px)]:bottom-1 z-20 flex justify-center px-2 sm:px-3 pointer-events-none">
+              <div className="pointer-events-auto w-full max-w-2xl max-h-[82dvh] overflow-y-auto rounded-2xl border-2 border-amber-400/80 bg-slate-950/94 backdrop-blur-md p-2.5 sm:p-3 [@media(max-height:500px)]:p-2 shadow-2xl space-y-2">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-2.5 min-w-0">
                     <div
@@ -548,19 +600,22 @@ export function SevenWondersDuelRoom({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <button
+                <div className="grid grid-cols-1 min-[520px]:grid-cols-3 gap-1.5 sm:gap-2">
+                  <SakugaButton
                     type="button"
+                    preset="impact"
+                    tone="uno-green"
+                    sfxWord="don"
                     disabled={busy || !selectedCardQuote.affordable}
                     onClick={() =>
                       dispatch({ type: "BUILD_CARD", slotIndex: selectedSlot })
                     }
-                    className="rounded-xl border border-emerald-400/60 bg-emerald-600/25 hover:bg-emerald-600/40 disabled:opacity-40 px-3 py-2 text-left transition cursor-pointer disabled:cursor-not-allowed"
+                    className="!rounded-xl !border-[2px] !border-emerald-400/70 !bg-emerald-700/45 hover:!bg-emerald-600/55 px-3 py-2 text-left min-h-[42px]"
                   >
                     <div className="text-xs font-black text-emerald-200">
                       Xây Công Trình
                     </div>
-                    <div className="text-[10px] font-bold text-emerald-300/90 mt-0.5">
+                    <div className="text-[10px] font-bold text-emerald-300/90 mt-0.5 leading-tight">
                       {selectedCardQuote.viaGrandTempleToken
                         ? "Miễn phí (Token Thần Thoại)"
                         : selectedCardQuote.viaChain
@@ -577,10 +632,13 @@ export function SevenWondersDuelRoom({
                                   }`
                                 : `Thiếu xu (cần ${selectedCardQuote.totalCoins} xu)`}
                     </div>
-                  </button>
+                  </SakugaButton>
 
-                  <button
+                  <SakugaButton
                     type="button"
+                    preset="pop"
+                    tone="kaiju-gold"
+                    sfxWord="pon"
                     disabled={busy}
                     onClick={() =>
                       dispatch({
@@ -588,36 +646,39 @@ export function SevenWondersDuelRoom({
                         slotIndex: selectedSlot,
                       })
                     }
-                    className="rounded-xl border border-amber-400/60 bg-amber-500/20 hover:bg-amber-500/35 px-3 py-2 text-left transition cursor-pointer"
+                    className="!rounded-xl !border-[2px] !border-amber-400/70 !bg-amber-600/30 hover:!bg-amber-500/40 px-3 py-2 text-left min-h-[42px]"
                   >
                     <div className="text-xs font-black text-amber-200">
                       Bỏ Thẻ Lấy Xu
                     </div>
-                    <div className="text-[10px] font-bold text-amber-300/90 mt-0.5">
+                    <div className="text-[10px] font-bold text-amber-300/90 mt-0.5 leading-tight">
                       Nhận ngay +{getDiscardCoinsValue(viewerPlayer)} xu (2 + số
                       thẻ Vàng)
                     </div>
-                  </button>
+                  </SakugaButton>
 
-                  <button
+                  <SakugaButton
                     type="button"
+                    preset="click"
+                    tone="kaiju-cyan"
+                    sfxWord="kachi"
                     disabled={busy || unbuiltWonders.length === 0}
                     onClick={() => setWonderPickerOpen((v) => !v)}
-                    className={`rounded-xl border px-3 py-2 text-left transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                    className={`!rounded-xl !border-[2px] px-3 py-2 text-left min-h-[42px] ${
                       wonderPickerOpen
-                        ? "border-yellow-300 bg-yellow-500/30"
-                        : "border-sky-400/60 bg-sky-500/20 hover:bg-sky-500/35"
+                        ? "!border-yellow-300 !bg-yellow-500/30"
+                        : "!border-sky-400/70 !bg-sky-600/25 hover:!bg-sky-500/35"
                     }`}
                   >
                     <div className="text-xs font-black text-sky-200">
                       Xây Kỳ Quan ({unbuiltWonders.length})
                     </div>
-                    <div className="text-[10px] font-bold text-sky-300/90 mt-0.5">
+                    <div className="text-[10px] font-bold text-sky-300/90 mt-0.5 leading-tight">
                       {view.totalBuiltWonders >= 7
                         ? "Đã đủ tối đa 7 Kỳ Quan"
                         : "Dùng thẻ này làm nền Kỳ Quan"}
                     </div>
-                  </button>
+                  </SakugaButton>
                 </div>
 
                 {wonderPickerOpen && unbuiltWonders.length > 0 && (
@@ -678,8 +739,8 @@ export function SevenWondersDuelRoom({
         {/* PANTHEON: PLACE DIVINITY STEP MODAL (AGE I)                    */}
         {/* ============================================================== */}
         {!isLobby && view && view.step === "PlaceDivinityStep" && (
-          <div className="absolute inset-0 z-30 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
-            <div className="w-full max-w-2xl rounded-2xl border-2 border-purple-400/80 bg-slate-900/96 p-4 shadow-2xl space-y-3 max-h-[90%] overflow-y-auto">
+          <div className="absolute inset-0 z-30 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3">
+            <div className="w-full max-w-2xl rounded-2xl border-2 border-purple-400/80 bg-slate-900/96 p-3 sm:p-4 [@media(max-height:500px)]:p-2.5 shadow-2xl space-y-2.5 sm:space-y-3 [@media(max-height:500px)]:space-y-2 max-h-[90dvh] overflow-y-auto">
               <h2 className="text-base font-black text-purple-200">
                 Đặt Thần Linh Vào Đền Pantheon
               </h2>
@@ -788,8 +849,8 @@ export function SevenWondersDuelRoom({
           view.divinityEffectPrompt &&
           viewerPlayer &&
           oppPlayer && (
-            <div className="absolute inset-0 z-30 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3">
-              <div className="w-full max-w-2xl max-h-[88%] overflow-y-auto rounded-2xl border-2 border-purple-400/80 bg-slate-900/96 p-4 shadow-2xl space-y-3">
+            <div className="absolute inset-0 z-30 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3">
+              <div className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl border-2 border-purple-400/80 bg-slate-900/96 p-3 sm:p-4 [@media(max-height:500px)]:p-2.5 shadow-2xl space-y-2.5 sm:space-y-3 [@media(max-height:500px)]:space-y-2">
                 {(() => {
                   const p = view.divinityEffectPrompt!;
                   if (p.kind === "enki") {
@@ -1190,8 +1251,8 @@ export function SevenWondersDuelRoom({
         {/* WONDER DRAFT OVERLAY MODAL                                     */}
         {/* ============================================================== */}
         {!isLobby && view && view.step === "WonderDraftStep" && (
-          <div className="absolute inset-0 z-30 bg-slate-950/78 backdrop-blur-sm flex items-center justify-center p-3">
-            <div className="w-full max-w-2xl rounded-2xl border-2 border-amber-400/70 bg-slate-900/96 p-4 shadow-2xl space-y-3 max-h-[90%] overflow-y-auto">
+          <div className="absolute inset-0 z-30 bg-slate-950/78 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3">
+            <div className="w-full max-w-2xl rounded-2xl border-2 border-amber-400/70 bg-slate-900/96 p-3 sm:p-4 [@media(max-height:500px)]:p-2.5 shadow-2xl space-y-2.5 sm:space-y-3 [@media(max-height:500px)]:space-y-2 max-h-[90dvh] overflow-y-auto">
               <div className="flex items-center justify-between gap-2 border-b border-slate-700 pb-2">
                 <div>
                   <h2 className="text-base font-black text-amber-300">
@@ -1287,8 +1348,8 @@ export function SevenWondersDuelRoom({
           view &&
           (view.step === "ChooseProgressTokenStep" ||
             view.step === "GreatLibraryStep") && (
-            <div className="absolute inset-0 z-30 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-              <div className="w-full max-w-xl rounded-2xl border-2 border-emerald-400/75 bg-slate-900/96 p-4 shadow-2xl space-y-3">
+            <div className="absolute inset-0 z-30 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3">
+              <div className="w-full max-w-xl max-h-[90dvh] overflow-y-auto rounded-2xl border-2 border-emerald-400/75 bg-slate-900/96 p-3 sm:p-4 [@media(max-height:500px)]:p-2.5 shadow-2xl space-y-2.5 sm:space-y-3">
                 <h2 className="text-base font-black text-emerald-300">
                   {view.step === "GreatLibraryStep"
                     ? "Đại Thư Viện Alexandria — Chọn 1 trong 3 Token Tiến Bộ"
@@ -1349,8 +1410,8 @@ export function SevenWondersDuelRoom({
         {/* MAUSOLEUM / HADES (BUILD FROM DISCARD) MODAL                   */}
         {/* ============================================================== */}
         {!isLobby && view && view.step === "MausoleumStep" && (
-          <div className="absolute inset-0 z-30 bg-slate-950/78 backdrop-blur-sm flex items-center justify-center p-3">
-            <div className="w-full max-w-2xl max-h-[86%] overflow-y-auto rounded-2xl border-2 border-purple-400/75 bg-slate-900/96 p-4 shadow-2xl space-y-3">
+          <div className="absolute inset-0 z-30 bg-slate-950/78 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3">
+            <div className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-2xl border-2 border-purple-400/75 bg-slate-900/96 p-3 sm:p-4 [@media(max-height:500px)]:p-2.5 shadow-2xl space-y-2.5 sm:space-y-3">
               <h2 className="text-base font-black text-purple-200">
                 Xây Miễn Phí 1 Thẻ Từ Chồng Bài Bỏ
               </h2>
@@ -1392,8 +1453,8 @@ export function SevenWondersDuelRoom({
         {/* DESTROY OPPONENT BROWN/GREY CARD MODAL                         */}
         {/* ============================================================== */}
         {!isLobby && view && view.step === "DestroyCardStep" && oppPlayer && (
-          <div className="absolute inset-0 z-30 bg-slate-950/78 backdrop-blur-sm flex items-center justify-center p-3">
-            <div className="w-full max-w-lg rounded-2xl border-2 border-rose-400/75 bg-slate-900/96 p-4 shadow-2xl space-y-3">
+          <div className="absolute inset-0 z-30 bg-slate-950/78 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3">
+            <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border-2 border-rose-400/75 bg-slate-900/96 p-3 sm:p-4 [@media(max-height:500px)]:p-2.5 shadow-2xl space-y-2.5 sm:space-y-3">
               <h2 className="text-base font-black text-rose-300">
                 Phá Hủy 1 Thẻ{" "}
                 {view.destroyTargetColor === "brown"
@@ -1447,8 +1508,8 @@ export function SevenWondersDuelRoom({
         {/* CHOOSE NEXT AGE STARTER MODAL                                  */}
         {/* ============================================================== */}
         {!isLobby && view && view.step === "ChooseAgeStarterStep" && (
-          <div className="absolute inset-0 z-30 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-3">
-            <div className="w-full max-w-md rounded-2xl border-2 border-amber-400/75 bg-slate-900/96 p-4 shadow-2xl space-y-3 text-center">
+          <div className="absolute inset-0 z-30 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3">
+            <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border-2 border-amber-400/75 bg-slate-900/96 p-3 sm:p-4 [@media(max-height:500px)]:p-2.5 shadow-2xl space-y-2.5 sm:space-y-3 text-center">
               <h2 className="text-base font-black text-amber-300">
                 Bước Sang Kỷ Nguyên {view.age === 2 ? "II" : "III"}
               </h2>
@@ -1480,25 +1541,25 @@ export function SevenWondersDuelRoom({
         )}
 
         {/* ============================================================== */}
-        {/* CITY & DISCARD INSPECTOR DRAWER                                */}
+        {/* CITY, WONDERS & DISCARD INSPECTOR DRAWER                       */}
         {/* ============================================================== */}
         {!isLobby && view && cityDrawerOpen && (
           <div
             onClick={() => setCityDrawerOpen(false)}
-            className="absolute inset-0 z-30 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3"
+            className="absolute inset-0 z-30 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-3"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-3xl max-h-[86%] overflow-y-auto rounded-2xl border border-amber-400/50 bg-slate-900/96 p-4 shadow-2xl space-y-4 text-xs"
+              className="w-full max-w-3xl max-h-[90dvh] overflow-y-auto rounded-2xl border border-amber-400/50 bg-slate-900/96 p-3 sm:p-4 [@media(max-height:500px)]:p-2.5 shadow-2xl space-y-3 sm:space-y-4 text-xs"
             >
               <div className="flex items-center justify-between border-b border-slate-700 pb-2">
                 <span className="font-black text-sm text-amber-300">
-                  Toàn Cảnh Hai Thành Phố & Chồng Bài Bỏ ({view.discardPile.length})
+                  Thành Phố, Kỳ Quan & Chồng Bài Bỏ ({view.discardPile.length})
                 </span>
                 <button
                   type="button"
                   onClick={() => setCityDrawerOpen(false)}
-                  className="rounded-lg bg-slate-800 px-2.5 py-1 font-bold text-slate-300 cursor-pointer"
+                  className="rounded-lg bg-slate-800 px-2.5 py-1 font-bold text-slate-300 hover:bg-slate-700 cursor-pointer"
                 >
                   Đóng ✕
                 </button>
@@ -1507,7 +1568,7 @@ export function SevenWondersDuelRoom({
                 {view.players.map((pl, idx) => (
                   <div
                     key={pl.seatNo}
-                    className="rounded-xl border border-slate-700 bg-slate-950/80 p-3 space-y-2"
+                    className="rounded-xl border border-slate-700 bg-slate-950/80 p-2.5 sm:p-3 space-y-2"
                   >
                     <div className="flex items-center justify-between">
                       <span className="font-black text-amber-200">
@@ -1519,6 +1580,72 @@ export function SevenWondersDuelRoom({
                         {view.liveScores[idx].total} ĐV
                       </span>
                     </div>
+
+                    {/* Wonders Roster (especially helpful in Portrait where Opponent Wonders aren't shown on canvas) */}
+                    <div className="space-y-1">
+                      <div className="font-extrabold text-[10px] uppercase tracking-wider text-amber-300/90">
+                        Kỳ Quan ({pl.wonders.filter((w) => w.built).length}/{pl.wonders.length})
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {pl.wonders.map((ws) => {
+                          const wDef = ALL_WONDERS_BY_ID[ws.wonderId];
+                          if (!wDef) return null;
+                          return (
+                            <div
+                              key={ws.wonderId}
+                              className={`flex items-center gap-1.5 rounded-lg border p-1 ${
+                                ws.built
+                                  ? "border-amber-400/60 bg-amber-500/12"
+                                  : ws.discardedByLimit
+                                    ? "border-slate-800 bg-slate-900/50 opacity-50"
+                                    : "border-slate-700/80 bg-slate-900/75"
+                              }`}
+                            >
+                              <div
+                                className="w-11 shrink-0 aspect-[320/208] rounded border border-slate-950"
+                                style={getWonderCssStyle(ws.wonderId) ?? undefined}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[10px] font-black text-amber-100 truncate">
+                                  {wDef.nameVi}
+                                </div>
+                                <div className="text-[9px] font-bold mt-0.5">
+                                  {ws.built ? (
+                                    <span className="text-amber-300">ĐÃ XÂY</span>
+                                  ) : ws.discardedByLimit ? (
+                                    <span className="text-rose-300">ĐÃ LOẠI</span>
+                                  ) : (
+                                    <span className="text-slate-400">{formatCostVi(wDef.cost)}</span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Owned Progress Tokens */}
+                    {pl.progressTokens.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {pl.progressTokens.map((tid) => {
+                          const pDef = ALL_PROGRESS_TOKENS_BY_ID[tid];
+                          return (
+                            <div
+                              key={tid}
+                              title={pDef.summaryVi}
+                              className="flex items-center gap-1 rounded-full border border-emerald-500/50 bg-emerald-950/80 px-2 py-0.5 text-[10px] font-bold text-emerald-200"
+                            >
+                              <span
+                                className="w-3.5 h-3.5 rounded-full shrink-0"
+                                style={getProgressTokenCssStyle(tid)}
+                              />
+                              <span>{pDef.nameVi}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                     {view.config.pantheon &&
                       (pl.mythologyTokens.length > 0 ||
                         pl.offeringTokens.length > 0 ||
@@ -1639,8 +1766,8 @@ export function SevenWondersDuelRoom({
         {/* END-OF-GAME VICTORY SCOREBOARD MODAL                           */}
         {/* ============================================================== */}
         {!isLobby && view && view.step === "GameOverStep" && view.finalScores && (
-          <div className="absolute inset-0 z-30 bg-slate-950/82 backdrop-blur-sm flex items-center justify-center p-3">
-            <div className="w-full max-w-xl rounded-2xl border-2 border-amber-400 bg-slate-900/96 p-5 shadow-2xl space-y-4">
+          <div className="absolute inset-0 z-30 bg-slate-950/82 backdrop-blur-sm flex items-center justify-center p-2 sm:p-3">
+            <div className="w-full max-w-xl max-h-[90dvh] overflow-y-auto rounded-2xl border-2 border-amber-400 bg-slate-900/96 p-3.5 sm:p-5 [@media(max-height:500px)]:p-3 shadow-2xl space-y-3 sm:space-y-4">
               <div className="text-center space-y-1">
                 <div className="text-xs font-extrabold uppercase tracking-widest text-amber-400">
                   {view.victoryType === "military"
@@ -1717,14 +1844,17 @@ export function SevenWondersDuelRoom({
               </div>
 
               {snapshot?.isHost && (
-                <button
+                <SakugaButton
                   type="button"
+                  preset="impact"
+                  tone="kaiju-gold"
+                  sfxWord="don"
                   disabled={busy}
                   onClick={() => void sendRoomAction({ type: "RESET_ROOM" })}
-                  className="w-full rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 py-2.5 text-xs font-black text-slate-950 shadow-lg cursor-pointer"
+                  className="w-full min-h-[40px] !rounded-xl !border-[2px] py-2.5 text-xs font-black shadow-lg"
                 >
                   Chơi Ván Mới (Quay Về Sảnh)
-                </button>
+                </SakugaButton>
               )}
             </div>
           </div>

@@ -22,10 +22,21 @@ import {
   getPatchworkTimeBoardImg,
   getQuiltBoardInnerMetrics,
   getTimeBoardSpaceRect,
+  type PatchworkTimeBoardPreview,
 } from "@/canvas/patchwork-art";
+import {
+  computeAdvancePreview,
+  computeBuyablePatchStatuses,
+  computePatchworkBoardLayout,
+  computePlacementToolbarLayout,
+  findSuggestedLeatherCell,
+  findSuggestedPlacement,
+  isCellInGhost,
+  rotateOrFlipSelection,
+  type PatchworkBuyableStatus,
+} from "@/canvas/patchwork-layout";
 import { PatchworkFxEngine, playPatchworkSfx } from "@/canvas/patchwork-fx";
 import {
-  canFitPatchAnywhere,
   canPlaceCellsOnQuilt,
   getPatchBoundingBox,
   PATCHWORK_BOARD_SIZE,
@@ -42,6 +53,7 @@ import {
 import type { LobbySeatItem } from "@/components/werewolf-canvas";
 
 export interface PatchworkSelectionState {
+  kind?: "patch" | "leather";
   ringOffset: 0 | 1 | 2;
   rotation: 0 | 1 | 2 | 3;
   flipped: boolean;
@@ -57,6 +69,7 @@ export interface PatchworkCanvasProps {
   theme?: PatchworkThemeId;
   soundEnabled: boolean;
   selection: PatchworkSelectionState | null;
+  opponentPreview?: PatchworkSelectionState | null;
   onChangeSelection: (next: PatchworkSelectionState | null) => void;
   onDispatchCommand: (cmd: PatchworkCommand) => void;
 }
@@ -76,6 +89,7 @@ export function PatchworkCanvas({
   theme = "classic",
   soundEnabled,
   selection,
+  opponentPreview = null,
   onChangeSelection,
   onDispatchCommand,
 }: PatchworkCanvasProps) {
@@ -92,14 +106,32 @@ export function PatchworkCanvas({
   });
   const lastEffectSeqRef = useRef<number>(0);
 
-  // Live hover state on viewer's 9x9 quilt & upcoming ring tiles
+  // Live hover & placement interaction state
   const hoverCellRef = useRef<{ row: number; col: number } | null>(null);
-  const hoveredRingRef = useRef<{
+  const inspectedPatchRef = useRef<{
     offset: number;
     patchId: string;
     x: number;
     y: number;
+    blockedReasonVi?: string | null;
   } | null>(null);
+  const hoveredBuyableOffsetRef = useRef<number | null>(null);
+  const hoveredAdvanceRef = useRef<boolean>(false);
+  const dragQuiltRef = useRef<{
+    pointerId: number;
+    startRow: number;
+    startCol: number;
+    grabOffsetRow: number;
+    grabOffsetCol: number;
+    startedInsideGhost: boolean;
+    moved: boolean;
+  } | null>(null);
+
+  const buyableStatusesCacheRef = useRef<{
+    pv: PatchworkPlayerView | null;
+    viewerSeatNo: number | null;
+    statuses: PatchworkBuyableStatus[];
+  }>({ pv: null, viewerSeatNo: null, statuses: [] });
 
   const viewerBoardRectRef = useRef<QuiltBoardMetricsRef | null>(null);
   const oppBoardRectRef = useRef<QuiltBoardMetricsRef | null>(null);
@@ -122,6 +154,7 @@ export function PatchworkCanvas({
     theme,
     soundEnabled,
     selection,
+    opponentPreview,
     onChangeSelection,
     onDispatchCommand,
   });
@@ -137,6 +170,7 @@ export function PatchworkCanvas({
       theme: activeTheme,
       soundEnabled,
       selection,
+      opponentPreview,
       onChangeSelection,
       onDispatchCommand,
     };
@@ -200,7 +234,7 @@ export function PatchworkCanvas({
       prevNeutralSlotRef.current = curNeutralSlot;
 
       const canvas = canvasRef.current;
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const cw = canvas ? canvas.width / dpr : 900;
       const ch = canvas ? canvas.height / dpr : 620;
 
@@ -221,12 +255,12 @@ export function PatchworkCanvas({
             ],
             "#fde047",
             now,
-            { lineWidth: 3.2, durationMs: 760 }
+            { lineWidth: 3.2, durationMs: 1350 }
           );
-          fx.spawnRipple(newPt.cx, newPt.cy, "#fde047", now + 180, {
+          fx.spawnRipple(newPt.cx, newPt.cy, "#fde047", now + 380, {
             startR: 8,
             endR: 38,
-            durationMs: 600,
+            durationMs: 1000,
           });
         }
       }
@@ -258,6 +292,7 @@ export function PatchworkCanvas({
         const destCenterY =
           targetBoard.gy + ((minR + maxR + 1) / 2) * targetBoard.cellSize;
 
+        let landDelay = 0;
         if (eff.kind === "BUY_PATCH") {
           const boughtSlot = ringSlotCentersRef.current[curNeutralSlot];
           const patchDef = eff.patchId
@@ -267,10 +302,14 @@ export function PatchworkCanvas({
             r - minR,
             c - minC,
           ]);
+          const flyDur = 920;
 
           // Fly the exact polyomino patch from its fixed ring slot onto the buyer's 9x9 quilt!
           if (boughtSlot && eff.fabric) {
+            landDelay = flyDur;
             fx.spawnFlyingPatch({
+              seatNo: eff.actorSeatNo,
+              boardCells: eff.cells,
               fromX: boughtSlot.cx,
               fromY: boughtSlot.cy,
               toX: destCenterX,
@@ -282,7 +321,7 @@ export function PatchworkCanvas({
               income: patchDef?.income ?? 0,
               theme: activeTheme,
               startMs: now,
-              durationMs: 480,
+              durationMs: flyDur,
             });
 
             // Fly payment buttons from buyer's HUD to the bought patch slot!
@@ -297,8 +336,8 @@ export function PatchworkCanvas({
                 count: Math.min(6, eff.buttonsSpent),
                 startMs: now,
                 size: 16,
-                staggerMs: 45,
-                durationMs: 440,
+                staggerMs: 85,
+                durationMs: 860,
                 arcHeight: 42,
               });
               fx.spawnFloatingText(
@@ -312,13 +351,14 @@ export function PatchworkCanvas({
             }
           }
 
-          fx.spawnCellPulse(cellRects, actorAccent, now + 260, 1250);
-          fx.spawnRipple(destCenterX, destCenterY, "#fde047", now + 320, {
+          fx.spawnCellPulse(cellRects, actorAccent, now + landDelay, 1950);
+          fx.spawnRipple(destCenterX, destCenterY, "#fde047", now + landDelay, {
             startR: 10,
             endR: Math.max(38, targetBoard.cellSize * 1.8),
+            durationMs: 1000,
           });
           fx.spawnFloatingText(
-            now + 240,
+            now + landDelay,
             patchDef && patchDef.income > 0
               ? `KHÂU +${eff.cells.length} Ô (+${patchDef.income} thu)`
               : `KHÂU +${eff.cells.length} Ô`,
@@ -329,7 +369,7 @@ export function PatchworkCanvas({
           );
         } else {
           // PLACE_LEATHER
-          fx.spawnCellPulse(cellRects, "#fbbf24", now, 1300);
+          fx.spawnCellPulse(cellRects, "#fbbf24", now, 1950);
           fx.spawnRipple(destCenterX, destCenterY, "#fbbf24", now, {
             startR: 8,
             endR: Math.max(34, targetBoard.cellSize * 1.6),
@@ -348,9 +388,10 @@ export function PatchworkCanvas({
           pts,
           eff.kind === "PLACE_LEATHER"
             ? ["#fde047", "#f59e0b", "#fef3c7", "#ffffff"]
-            : ["#fde047", "#38bdf8", "#fb7185", "#4ade80"]
+            : ["#fde047", "#38bdf8", "#fb7185", "#4ade80"],
+          landDelay
         );
-        fx.triggerShake(now, eff.sevenBySevenEarned ? 12 : 4, 240);
+        fx.triggerShake(now + landDelay, eff.sevenBySevenEarned ? 12 : 4, 340);
       }
 
       // 3. Spiral Time Board Step-by-Step Trail + Milestone Ripples + Flying Currency / 1x1 Patches
@@ -369,7 +410,7 @@ export function PatchworkCanvas({
         }
         fx.spawnPathTrail(trailPts, actorAccent, now, {
           lineWidth: 4.5,
-          durationMs: 1050,
+          durationMs: 1800,
         });
 
         const endSp = getTimeBoardSpaceRect(
@@ -380,10 +421,10 @@ export function PatchworkCanvas({
           eff.toPos,
           activeTheme
         );
-        fx.spawnRipple(endSp.cx, endSp.cy, actorAccent, now + 220, {
+        fx.spawnRipple(endSp.cx, endSp.cy, actorAccent, now + 520, {
           startR: 6,
           endR: 28,
-          durationMs: 560,
+          durationMs: 980,
         });
 
         const stepsMoved = eff.toPos - eff.fromPos;
@@ -398,12 +439,12 @@ export function PatchworkCanvas({
           );
         } else if (eff.kind === "BUY_PATCH") {
           fx.spawnFloatingText(
-            now + 140,
+            now + 320,
             `+${stepsMoved} THỜI GIAN`,
             "#fde047",
             endSp.cx,
             endSp.cy - 14,
-            { bgHex: "rgba(30, 27, 75, 0.92)", durationMs: 1100 }
+            { bgHex: "rgba(30, 27, 75, 0.92)", durationMs: 1900 }
           );
         }
 
@@ -418,7 +459,7 @@ export function PatchworkCanvas({
               m,
               activeTheme
             );
-            fx.spawnRipple(mSp.cx, mSp.cy, "#60a5fa", now + 180, {
+            fx.spawnRipple(mSp.cx, mSp.cy, "#60a5fa", now + 360, {
               startR: 6,
               endR: 34,
             });
@@ -431,10 +472,10 @@ export function PatchworkCanvas({
                 toX: targetHud.x,
                 toY: targetHud.y,
                 count: Math.min(7, eff.incomeTriggered),
-                startMs: now + 160,
+                startMs: now + 320,
                 size: 19,
-                staggerMs: 55,
-                durationMs: 600,
+                staggerMs: 95,
+                durationMs: 1080,
                 arcHeight: 62,
               });
             }
@@ -453,7 +494,7 @@ export function PatchworkCanvas({
                 lm,
                 activeTheme
               );
-              fx.spawnRipple(lSp.cx, lSp.cy, "#fbbf24", now + 140, {
+              fx.spawnRipple(lSp.cx, lSp.cy, "#fbbf24", now + 300, {
                 startR: 6,
                 endR: 38,
               });
@@ -465,9 +506,9 @@ export function PatchworkCanvas({
                 toX: targetBoard.gx + targetBoard.innerSize * 0.5,
                 toY: targetBoard.gy + targetBoard.innerSize * 0.5,
                 count: 1,
-                startMs: now + 180,
+                startMs: now + 360,
                 size: 26,
-                durationMs: 680,
+                durationMs: 1180,
                 arcHeight: 74,
               });
             }
@@ -491,16 +532,16 @@ export function PatchworkCanvas({
               toX: targetHud.x,
               toY: targetHud.y,
               count: Math.min(7, eff.buttonsGained),
-              startMs: now + 120,
+              startMs: now + 260,
               size: 18,
-              staggerMs: 55,
-              durationMs: 560,
+              staggerMs: 90,
+              durationMs: 1000,
               arcHeight: 54,
             });
           }
           if (targetHud) {
             fx.spawnFloatingText(
-              now + 280,
+              now + 560,
               `+${eff.buttonsGained} ${currencyShort}`,
               "#4ade80",
               targetHud.x,
@@ -523,7 +564,7 @@ export function PatchworkCanvas({
           {
             subtitle: eff.messageVi,
             bgHex: "rgba(113, 63, 18, 0.96)",
-            durationMs: 2400,
+            durationMs: 3400,
           }
         );
       } else if (eff.incomeTriggered > 0) {
@@ -538,7 +579,7 @@ export function PatchworkCanvas({
           {
             subtitle: eff.messageVi,
             bgHex: "rgba(15, 23, 42, 0.95)",
-            durationMs: 1950,
+            durationMs: 2850,
           }
         );
       } else if (eff.leatherClaimed > 0) {
@@ -552,10 +593,10 @@ export function PatchworkCanvas({
           ch * 0.24,
           {
             subtitle: actorIsPrimary
-              ? "Hãy chạm 1 ô trống trên chăn 9×9 để khâu ngay!"
+              ? "Chạm/kéo để đặt thử trên bàn 9×9 rồi bấm Khâu!"
               : `${actorSeat.displayName} nhận ${themeMeta.specialPatchVi}!`,
             bgHex: "rgba(69, 26, 3, 0.96)",
-            durationMs: 1950,
+            durationMs: 2850,
           }
         );
       } else if (eff.kind === "BUY_PATCH" || eff.kind === "PLACE_LEATHER") {
@@ -572,7 +613,7 @@ export function PatchworkCanvas({
             {
               subtitle: eff.messageVi,
               bgHex: "rgba(15, 23, 42, 0.92)",
-              durationMs: 1550,
+              durationMs: 2350,
             }
           );
         }
@@ -588,7 +629,7 @@ export function PatchworkCanvas({
             {
               subtitle: eff.messageVi,
               bgHex: "rgba(15, 23, 42, 0.92)",
-              durationMs: 1550,
+              durationMs: 2350,
             }
           );
         }
@@ -602,11 +643,48 @@ export function PatchworkCanvas({
     theme,
     soundEnabled,
     selection,
+    opponentPreview,
     onChangeSelection,
     onDispatchCommand,
   ]);
 
-  // Keyboard shortcuts: R = rotate 90°, F = flip, Escape = deselect
+  const buildPrePinnedSelection = (
+    off: 0 | 1 | 2,
+    pv: PatchworkPlayerView,
+    seatNo: number | null
+  ): PatchworkSelectionState => {
+    const seat = pv.seats.find((s) => s.seatNo === seatNo);
+    const pid = pv.buyablePatchIds[off];
+    const patch = pid ? PATCHWORK_PATCH_MAP[pid] : null;
+    if (seat && patch) {
+      const suggestion = findSuggestedPlacement(seat.grid, patch);
+      if (suggestion) {
+        return {
+          ringOffset: off,
+          rotation: suggestion.rotation,
+          flipped: suggestion.flipped,
+          anchorRow: suggestion.row,
+          anchorCol: suggestion.col,
+        };
+      }
+      return {
+        ringOffset: off,
+        rotation: 0,
+        flipped: false,
+        anchorRow: 0,
+        anchorCol: 0,
+      };
+    }
+    return {
+      ringOffset: off,
+      rotation: 0,
+      flipped: false,
+      anchorRow: null,
+      anchorCol: null,
+    };
+  };
+
+  // Keyboard shortcuts: 1/2/3 = select patch, R = rotate 90°, F = flip, Enter/Space = sew, Escape = deselect
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -614,27 +692,122 @@ export function PatchworkCanvas({
         target &&
         (target.tagName === "INPUT" ||
           target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
           target.isContentEditable)
       ) {
         return;
       }
       const cur = stateRef.current;
-      if (cur.mode !== "match" || !cur.selection) return;
+      if (cur.mode !== "match" || !cur.playerView) return;
+      const pv = cur.playerView;
+      const isMyTurn =
+        pv.step === "ChooseActionStep" && pv.activeSeatNo === cur.viewerSeatNo;
+
+      if (isMyTurn && (e.key === "1" || e.key === "2" || e.key === "3")) {
+        const off = (Number(e.key) - 1) as 0 | 1 | 2;
+        if (off < pv.buyablePatchIds.length) {
+          const cached =
+            buyableStatusesCacheRef.current.pv === pv &&
+            buyableStatusesCacheRef.current.viewerSeatNo === cur.viewerSeatNo
+              ? buyableStatusesCacheRef.current.statuses
+              : computeBuyablePatchStatuses(pv, cur.viewerSeatNo);
+          const st = cached[off];
+          if (st?.playable) {
+            e.preventDefault();
+            if (cur.soundEnabled) playPatchworkSfx("rotate");
+            if (cur.selection?.ringOffset === off) {
+              cur.onChangeSelection(null);
+            } else {
+              cur.onChangeSelection(
+                buildPrePinnedSelection(off, pv, cur.viewerSeatNo)
+              );
+            }
+          }
+        }
+        return;
+      }
+
+      if (!cur.selection) return;
+      const isLeatherStep =
+        pv.step === "PlaceLeatherStep" &&
+        pv.activeSeatNo === cur.viewerSeatNo;
+
+      if (isLeatherStep) {
+        if (
+          (e.key === "Enter" || e.key === " ") &&
+          cur.selection.anchorRow !== null &&
+          cur.selection.anchorCol !== null
+        ) {
+          const mySeat = pv.seats.find((s) => s.seatNo === cur.viewerSeatNo);
+          if (
+            mySeat &&
+            canPlaceCellsOnQuilt(
+              mySeat.grid,
+              [[0, 0]],
+              cur.selection.anchorRow,
+              cur.selection.anchorCol
+            )
+          ) {
+            e.preventDefault();
+            cur.onDispatchCommand({
+              type: "PLACE_LEATHER",
+              row: cur.selection.anchorRow,
+              col: cur.selection.anchorCol,
+            });
+            cur.onChangeSelection(null);
+          }
+        }
+        return;
+      }
+
+      const selPatchId = pv.buyablePatchIds[cur.selection.ringOffset];
+      const selPatch = selPatchId ? PATCHWORK_PATCH_MAP[selPatchId] : null;
 
       if (e.key === "r" || e.key === "R") {
         e.preventDefault();
         if (cur.soundEnabled) playPatchworkSfx("rotate");
-        cur.onChangeSelection({
-          ...cur.selection,
-          rotation: ((cur.selection.rotation + 1) % 4) as 0 | 1 | 2 | 3,
-        });
+        cur.onChangeSelection(
+          rotateOrFlipSelection(cur.selection, selPatch, "rotate")
+        );
       } else if (e.key === "f" || e.key === "F") {
         e.preventDefault();
         if (cur.soundEnabled) playPatchworkSfx("rotate");
-        cur.onChangeSelection({
-          ...cur.selection,
-          flipped: !cur.selection.flipped,
-        });
+        cur.onChangeSelection(
+          rotateOrFlipSelection(cur.selection, selPatch, "flip")
+        );
+      } else if (
+        isMyTurn &&
+        (e.key === "Enter" || e.key === " ") &&
+        cur.selection.anchorRow !== null &&
+        cur.selection.anchorCol !== null
+      ) {
+        const mySeat = pv.seats.find((s) => s.seatNo === cur.viewerSeatNo);
+        if (!mySeat || !selPatch) return;
+        const transformed = transformPatchCells(
+          selPatch.cells,
+          cur.selection.rotation,
+          cur.selection.flipped
+        );
+        if (
+          mySeat.buttons >= selPatch.cost &&
+          canPlaceCellsOnQuilt(
+            mySeat.grid,
+            transformed,
+            cur.selection.anchorRow,
+            cur.selection.anchorCol
+          )
+        ) {
+          e.preventDefault();
+          cur.onDispatchCommand({
+            type: "BUY_PATCH",
+            ringOffset: cur.selection.ringOffset,
+            row: cur.selection.anchorRow,
+            col: cur.selection.anchorCol,
+            rotation: cur.selection.rotation,
+            flipped: cur.selection.flipped,
+          });
+          cur.onChangeSelection(null);
+        }
       } else if (e.key === "Escape") {
         cur.onChangeSelection(null);
       }
@@ -666,21 +839,29 @@ export function PatchworkCanvas({
       if (!parent) return;
       const rect = parent.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = Math.max(200, Math.floor(rect.width * dpr));
-      canvas.height = Math.max(180, Math.floor(rect.height * dpr));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const nextW = Math.max(200, Math.floor(rect.width * dpr));
+      const nextH = Math.max(180, Math.floor(rect.height * dpr));
+      if (canvas.width !== nextW || canvas.height !== nextH) {
+        canvas.width = nextW;
+        canvas.height = nextH;
+      }
     };
 
     resize();
     const observer = new ResizeObserver(resize);
     if (canvas.parentElement) observer.observe(canvas.parentElement);
     window.addEventListener("resize", resize);
+    window.addEventListener("orientationchange", resize);
+    window.visualViewport?.addEventListener("resize", resize);
+    document.addEventListener("fullscreenchange", resize);
+    document.addEventListener("webkitfullscreenchange", resize);
 
     const renderFrame = (now: number) => {
       const dt = Math.min(0.1, (now - lastTime) / 1000);
       lastTime = now;
 
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const width = canvas.width / dpr;
       const height = canvas.height / dpr;
       const fonts = getCanvasFontFamilies();
@@ -691,6 +872,7 @@ export function PatchworkCanvas({
         playerView: pv,
         theme: curTheme,
         selection: curSel,
+        opponentPreview: curOppPreview,
       } = stateRef.current;
       const themeMeta = PATCHWORK_THEME_META[curTheme] ?? PATCHWORK_THEME_META.classic;
 
@@ -872,7 +1054,7 @@ export function PatchworkCanvas({
       const stepTrack = (curVal: number, targetVal: number): number => {
         const diff = targetVal - curVal;
         if (Math.abs(diff) < 0.03) return targetVal;
-        const speed = Math.max(8.5, Math.min(20, Math.abs(diff) * 3.1));
+        const speed = Math.max(3.6, Math.min(8.2, Math.abs(diff) * 1.4));
         const delta = Math.sign(diff) * Math.min(Math.abs(diff), speed * dt);
         return curVal + delta;
       };
@@ -885,17 +1067,29 @@ export function PatchworkCanvas({
         pv.seats[1].timePos
       );
 
-      // 3. Match Mode Layout — 4 Responsive Breakpoints (Wide 3-Col Desktop, 2-Col Tablet/Laptop, Short Phone Landscape, Portrait Phone)
-      const isShortLandscape = height < 520 && width >= 500;
-      const isWide3Col =
-        !isShortLandscape && width >= 1040 && width / Math.max(1, height) >= 1.5;
-      const isPortraitMobile =
-        !isShortLandscape &&
-        !isWide3Col &&
-        (width < 720 || height > width * 1.06);
-      const isCompact = isPortraitMobile || isShortLandscape;
+      // 3. Match Mode Layout via pure responsive layout calculator
+      const boardLayout = computePatchworkBoardLayout(width, height);
+      const {
+        isCompact,
+        pad,
+        hudH,
+        ringArea,
+        myBoard,
+        oppBoard,
+        toolbarY,
+        toolbarH,
+      } = boardLayout;
+      const ringAreaX = ringArea.x;
+      const ringAreaY = ringArea.y;
+      const ringAreaW = ringArea.w;
+      const ringAreaH = ringArea.h;
+      const myBoardX = myBoard.x;
+      const myBoardY = myBoard.y;
+      const myBoardSize = myBoard.size;
+      const oppBoardX = oppBoard.x;
+      const oppBoardY = oppBoard.y;
+      const oppBoardSize = oppBoard.size;
 
-      const pad = isShortLandscape ? 4 : isPortraitMobile ? 5 : 10;
       const primaryIdx =
         curViewerSeatNo !== null && pv.seats[1].seatNo === curViewerSeatNo
           ? 1
@@ -905,168 +1099,31 @@ export function PatchworkCanvas({
       const oppSeat = pv.seats[oppIdx];
       const isMyTurn =
         pv.step !== "Finished" && pv.activeSeatNo === curViewerSeatNo;
+      const oppPreviewActive =
+        !isMyTurn &&
+        (pv.step === "ChooseActionStep" || pv.step === "PlaceLeatherStep") &&
+        curOppPreview !== null;
+      const activePreviewSeat = oppPreviewActive
+        ? pv.activeSeatNo === mySeat.seatNo
+          ? mySeat
+          : oppSeat
+        : null;
 
-      const hudH = isShortLandscape ? 19 : isPortraitMobile ? 21 : 26;
-
-      // Zone rects
-      let ringAreaX: number;
-      let ringAreaY: number;
-      let ringAreaW: number;
-      let ringAreaH: number;
-
-      let myBoardSize: number;
-      let myBoardX: number;
-      let myBoardY: number;
-      let oppBoardSize: number;
-      let oppBoardX: number;
-      let oppBoardY: number;
-
-      if (isWide3Col) {
-        // Wide Desktop (16:9 / 16:10 / Big Monitors):
-        // Symmetric 3-Column Head-to-Head Duel:
-        // Left: Your Hero 9x9 Quilt | Center: Fixed 34-Slot Patch Ring + Spiral Time Board | Right: Opponent 9x9 Quilt
-        const zoneGap = 12;
-        const fullH = height - pad * 2;
-        const usableW = width - pad * 2 - zoneGap * 2;
-        const maxSideByW = Math.floor(usableW * 0.255);
-        const maxSideByH = fullH - hudH - 6;
-        const sideBoardSize = Math.max(200, Math.min(maxSideByW, maxSideByH));
-        const sideColW = sideBoardSize;
-
-        myBoardSize = sideBoardSize;
-        myBoardX = pad;
-        myBoardY =
-          pad +
-          hudH +
-          4 +
-          Math.max(0, Math.floor((fullH - hudH - 4 - myBoardSize) / 2));
-
-        ringAreaX = pad + sideColW + zoneGap;
-        ringAreaY = pad;
-        ringAreaW = Math.max(360, usableW - sideColW * 2);
-        ringAreaH = fullH;
-
-        oppBoardSize = sideBoardSize;
-        oppBoardX = ringAreaX + ringAreaW + zoneGap;
-        oppBoardY = myBoardY;
-      } else if (isShortLandscape) {
-        // Phone Landscape (e.g., 844x345, 667x320):
-        // Left (56%): Fixed Ring + Time Board | Right (44%): BOTH 9x9 Quilts Side-by-Side (zero bottom clipping!)
-        const zoneGap = 6;
-        const fullH = height - pad * 2;
-        const leftW = Math.floor((width - pad * 2 - zoneGap) * 0.56);
-        const rightW = width - pad * 2 - zoneGap - leftW;
-
-        ringAreaX = pad;
-        ringAreaY = pad;
-        ringAreaW = leftW;
-        ringAreaH = fullH;
-
-        const rightX = pad + leftW + zoneGap;
-        const bGap = 6;
-        const availRW = rightW - bGap;
-        const maxH = Math.max(88, fullH - hudH - 4);
-        myBoardSize = Math.max(
-          88,
-          Math.min(maxH, Math.floor(availRW * 0.56))
-        );
-        oppBoardSize = Math.max(
-          76,
-          Math.min(maxH, availRW - myBoardSize)
-        );
-        const totalBW = myBoardSize + bGap + oppBoardSize;
-        myBoardX = rightX + Math.max(0, Math.floor((rightW - totalBW) / 2));
-        myBoardY =
-          pad +
-          hudH +
-          3 +
-          Math.max(0, Math.floor((fullH - hudH - 3 - myBoardSize) / 2));
-        oppBoardX = myBoardX + myBoardSize + bGap;
-        oppBoardY =
-          pad +
-          hudH +
-          3 +
-          Math.max(0, Math.floor((fullH - hudH - 3 - oppBoardSize) / 2));
-      } else if (!isPortraitMobile) {
-        // Standard Desktop / Tablet Landscape (e.g., 960x700, 1024x768):
-        // Left (63%): Fixed 34-Slot Patch Ring around Spiral Time Board | Right (37%): Stacked Your Quilt + Opp Quilt
-        const zoneGap = 10;
-        const leftW = Math.floor((width - pad * 2 - zoneGap) * 0.63);
-        const rightW = width - pad * 2 - zoneGap - leftW;
-        const fullH = height - pad * 2;
-
-        ringAreaX = pad;
-        ringAreaY = pad;
-        ringAreaW = leftW;
-        ringAreaH = fullH;
-
-        const rightX = pad + leftW + zoneGap;
-        const vGap = 10;
-        const myZoneH = Math.floor((fullH - vGap) * 0.56);
-        const oppZoneH = fullH - vGap - myZoneH;
-
-        myBoardSize = Math.max(
-          130,
-          Math.min(rightW, myZoneH - hudH - 4)
-        );
-        myBoardX = rightX + Math.floor((rightW - myBoardSize) / 2);
-        myBoardY =
-          pad +
-          hudH +
-          4 +
-          Math.max(0, Math.floor((myZoneH - hudH - 4 - myBoardSize) / 2));
-
-        oppBoardSize = Math.max(
-          104,
-          Math.min(rightW, oppZoneH - hudH - 4)
-        );
-        oppBoardX = rightX + Math.floor((rightW - oppBoardSize) / 2);
-        oppBoardY =
-          pad +
-          myZoneH +
-          vGap +
-          hudH +
-          4 +
-          Math.max(0, Math.floor((oppZoneH - hudH - 4 - oppBoardSize) / 2));
-      } else {
-        // Portrait Mobile / Portrait Tablet (e.g., 375x680, 430x840, 768x1024):
-        // Top (50%): Full-width Fixed Ring + Spiral Time Board
-        // Bottom (50%): Large thumb-friendly Your Quilt (63%) + Compact Opponent Quilt (37%)
-        const vGap = 6;
-        const topH = Math.floor((height - pad * 2 - vGap) * 0.5);
-        const botH = height - pad * 2 - vGap - topH;
-
-        ringAreaX = pad;
-        ringAreaY = pad;
-        ringAreaW = width - pad * 2;
-        ringAreaH = topH;
-
-        const botY = pad + topH + vGap;
-        const bGap = 6;
-        const availW = width - pad * 2 - bGap;
-        const maxBotBoardH = Math.max(96, botH - hudH - 4);
-        myBoardSize = Math.max(
-          110,
-          Math.min(maxBotBoardH, Math.floor(availW * 0.63))
-        );
-        oppBoardSize = Math.max(
-          84,
-          Math.min(maxBotBoardH, availW - myBoardSize)
-        );
-        const totalBW = myBoardSize + bGap + oppBoardSize;
-        myBoardX = pad + Math.max(0, Math.floor((width - pad * 2 - totalBW) / 2));
-        myBoardY =
-          botY +
-          hudH +
-          3 +
-          Math.max(0, Math.floor((botH - hudH - 3 - myBoardSize) / 2));
-        oppBoardX = myBoardX + myBoardSize + bGap;
-        oppBoardY =
-          botY +
-          hudH +
-          3 +
-          Math.max(0, Math.floor((botH - hudH - 3 - oppBoardSize) / 2));
+      // Memoize buyable affordability & 9x9 fit checks once per (playerView, viewerSeatNo)
+      if (
+        buyableStatusesCacheRef.current.pv !== pv ||
+        buyableStatusesCacheRef.current.viewerSeatNo !== curViewerSeatNo
+      ) {
+        buyableStatusesCacheRef.current = {
+          pv,
+          viewerSeatNo: curViewerSeatNo,
+          statuses: computeBuyablePatchStatuses(pv, curViewerSeatNo),
+        };
       }
+      const buyableStatuses = buyableStatusesCacheRef.current.statuses;
+      const buyableStatusByOffset = new Map(
+        buyableStatuses.map((s) => [s.ringOffset, s])
+      );
 
       // Compute Fixed 34-slot Staggered Clockwise Ring (Slots 0..32 = 33 fixed tiles, Slot 33 = Start Pawn spot)
       const fixedRing: (string | null)[] =
@@ -1163,19 +1220,25 @@ export function PatchworkCanvas({
         const sl = ringSlots[sIdx];
         const off = slotOrderAhead.get(sIdx) ?? 99;
         const isBuyable = off < 3;
-        const isSelected = isBuyable && curSel?.ringOffset === off;
-        const isHoveredFuture =
-          !isBuyable && hoveredRingRef.current?.offset === off;
-        const canAfford = mySeat.buttons >= patch.cost;
-        const canFit = isBuyable ? canFitPatchAnywhere(mySeat.grid, patch) : false;
-        const playable =
+        const buyStatus = isBuyable ? buyableStatusByOffset.get(off as 0 | 1 | 2) : undefined;
+        const isSelected =
           isBuyable &&
-          isMyTurn &&
+          curSel?.kind !== "leather" &&
+          curSel?.ringOffset === off;
+        const isOppSelected =
+          oppPreviewActive &&
           pv.step === "ChooseActionStep" &&
-          canAfford &&
-          canFit;
+          curOppPreview?.kind !== "leather" &&
+          isBuyable &&
+          curOppPreview?.ringOffset === off;
+        const isHoveredInspect =
+          inspectedPatchRef.current?.offset === off &&
+          inspectedPatchRef.current?.patchId === pid;
+        const canAfford = buyStatus ? buyStatus.canAfford : mySeat.buttons >= patch.cost;
+        const playable = Boolean(buyStatus?.playable);
+        const gainsExtraTurn = Boolean(buyStatus?.gainsExtraTurn && playable);
 
-        // Register hit region: buyable tiles click to select, future tiles hover to inspect!
+        // Register hit region: buyable tiles click to select (or inspect why blocked), future tiles inspect!
         newHitRegions.push({
           id: isBuyable ? `buyable-patch-${off}` : `future-patch-${sIdx}`,
           shape: "rect",
@@ -1189,16 +1252,35 @@ export function PatchworkCanvas({
                 type: playable ? "select-patch" : "inspect-patch",
                 ringOffset: off,
                 patchId: pid,
+                blockedReasonVi: buyStatus?.blockedReasonVi ?? null,
               }
-            : { type: "inspect-patch", ringOffset: off, patchId: pid },
+            : {
+                type: "inspect-patch",
+                ringOffset: off,
+                patchId: pid,
+                blockedReasonVi: null,
+              },
         });
 
         // Full-size Polyomino piece anchored permanently at its fixed slot center
-        const previewCells = isSelected
-          ? transformPatchCells(patch.cells, curSel.rotation, curSel.flipped)
+        const previewSel = isSelected
+          ? curSel
+          : isOppSelected
+            ? curOppPreview
+            : null;
+        const previewCells = previewSel
+          ? transformPatchCells(patch.cells, previewSel.rotation, previewSel.flipped)
           : patch.cells;
         const bb = getPatchBoundingBox(previewCells);
-        const scaleBoost = isSelected ? 1.2 : isBuyable ? 1.12 : isHoveredFuture ? 1.08 : 1;
+        const scaleBoost = isSelected
+          ? 1.2
+          : isOppSelected
+            ? 1.18
+            : isBuyable
+              ? 1.12
+              : isHoveredInspect
+                ? 1.08
+                : 1;
         const availPW = Math.max(18, sl.w * scaleBoost);
         const availPH = Math.max(18, sl.h * scaleBoost);
         const pCellS = Math.max(
@@ -1210,17 +1292,26 @@ export function PatchworkCanvas({
         );
         const drawPW = bb.cols * pCellS;
         const drawPH = bb.rows * pCellS;
-        const liftY = isSelected ? -5 : isBuyable ? -2 : isHoveredFuture ? -2 : 0;
+        const liftY =
+          isSelected || isOppSelected
+            ? -5
+            : isBuyable
+              ? -2
+              : isHoveredInspect
+                ? -2
+                : 0;
         const px = sl.cx - drawPW / 2;
         const py = sl.cy - drawPH / 2 + liftY;
 
         const glowColor = isSelected
           ? "#fde047"
-          : playable
-            ? "#4ade80"
-            : isHoveredFuture
-              ? "#38bdf8"
-              : undefined;
+          : isOppSelected
+            ? "#38bdf8"
+            : playable
+              ? "#4ade80"
+              : isHoveredInspect
+                ? "#38bdf8"
+                : undefined;
 
         drawPatchworkPolyomino2D(
           ctx,
@@ -1235,7 +1326,7 @@ export function PatchworkCanvas({
               ? playable || isSelected
                 ? 1
                 : 0.68
-              : isHoveredFuture
+              : isHoveredInspect
                 ? 1
                 : 0.9,
             shadow: true,
@@ -1268,7 +1359,7 @@ export function PatchworkCanvas({
             ? playable || isSelected
               ? 1
               : 0.84
-            : isHoveredFuture
+            : isHoveredInspect
               ? 1
               : 0.96,
           theme: curTheme,
@@ -1296,6 +1387,21 @@ export function PatchworkCanvas({
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText(String(off + 1), pinX, pinY + 0.5);
+
+          // Tiny golden "+1 lượt" lightning dot when buying this tile keeps your turn!
+          if (gainsExtraTurn) {
+            const bx = Math.min(ringAreaX + ringAreaW - pinR - 2, px + drawPW - 2);
+            ctx.fillStyle = "#fde047";
+            ctx.strokeStyle = "#090d16";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(bx, pinY, pinR * 0.85, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#0f172a";
+            ctx.font = `900 ${isCompact ? 7 : 8.5}px ${fonts.mono}`;
+            ctx.fillText("⚡", bx, pinY + 0.5);
+          }
           ctx.restore();
         }
       };
@@ -1321,7 +1427,7 @@ export function PatchworkCanvas({
             initialized: true,
           };
         } else {
-          const pawnLerp = Math.min(1, dt * 9.5);
+          const pawnLerp = Math.min(1, dt * 4.0);
           animPawnRef.current.x +=
             (targetSl.cx - animPawnRef.current.x) * pawnLerp;
           animPawnRef.current.y +=
@@ -1339,7 +1445,7 @@ export function PatchworkCanvas({
         const pawnS = isCompact
           ? 28
           : Math.max(32, Math.min(46, Math.round(ringLayout.slotH * 0.52)));
-        const pulseR = pawnS * (0.48 + Math.sin(now * 0.006) * 0.05);
+        const pulseR = pawnS * (0.48 + Math.sin(now * 0.0032) * 0.05);
 
         ctx.save();
         // Glowing golden pedestal halo so you instantly spot the moving Neutral Pawn
@@ -1458,6 +1564,70 @@ export function PatchworkCanvas({
         stCy
       );
 
+      // Compute live Time Board landing preview (selected patch -> hovered buyable patch -> hovered ADVANCE)
+      let timeBoardPreview: PatchworkTimeBoardPreview | null = null;
+      const canAdvance = isMyTurn && pv.step === "ChooseActionStep";
+      if (canAdvance) {
+        const previewOffset =
+          curSel !== null
+            ? curSel.ringOffset
+            : hoveredBuyableOffsetRef.current;
+        if (previewOffset !== null) {
+          const st = buyableStatusByOffset.get(previewOffset as 0 | 1 | 2);
+          if (st) {
+            timeBoardPreview = {
+              actorColorIndex: mySeat.colorIndex,
+              fromPos: mySeat.timePos,
+              toPos: st.landingPos,
+              gainsExtraTurn: st.gainsExtraTurn,
+              crossedIncomes: st.crossedIncomes,
+              crossedLeathers: st.crossedLeathers,
+              kind: "buy",
+            };
+          }
+        } else if (hoveredAdvanceRef.current) {
+          const advPrev = computeAdvancePreview(
+            mySeat,
+            oppSeat,
+            pv.remainingLeathers
+          );
+          timeBoardPreview = {
+            actorColorIndex: mySeat.colorIndex,
+            fromPos: mySeat.timePos,
+            toPos: advPrev.targetPos,
+            gainsExtraTurn: false,
+            crossedIncomes: advPrev.incomeGained > 0 ? 1 : 0,
+            crossedLeathers: advPrev.leathersClaimed,
+            kind: "advance",
+          };
+        }
+      } else if (
+        oppPreviewActive &&
+        pv.step === "ChooseActionStep" &&
+        activePreviewSeat &&
+        curOppPreview &&
+        curOppPreview.kind !== "leather"
+      ) {
+        const oppStatuses = computeBuyablePatchStatuses(
+          pv,
+          activePreviewSeat.seatNo
+        );
+        const st = oppStatuses.find(
+          (s) => s.ringOffset === curOppPreview.ringOffset
+        );
+        if (st) {
+          timeBoardPreview = {
+            actorColorIndex: activePreviewSeat.colorIndex,
+            fromPos: activePreviewSeat.timePos,
+            toPos: st.landingPos,
+            gainsExtraTurn: st.gainsExtraTurn,
+            crossedIncomes: st.crossedIncomes,
+            crossedLeathers: st.crossedLeathers,
+            kind: "buy",
+          };
+        }
+      }
+
       // Official Spiral Time Board right in the center of the Patch Ring!
       drawPatchworkTimeBoard2D(
         ctx,
@@ -1467,15 +1637,17 @@ export function PatchworkCanvas({
         tbSize,
         pv,
         now,
-        animTrackRef.current
+        animTrackRef.current,
+        timeBoardPreview
       );
 
       // Big Tactile ADVANCE (+X nút) Button directly below the Spiral Time Board inside the Ring!
-      const advSteps = Math.max(
-        0,
-        Math.min(PATCHWORK_TRACK_LAST, oppSeat.timePos + 1) - mySeat.timePos
+      const advPrevNow = computeAdvancePreview(
+        mySeat,
+        oppSeat,
+        pv.remainingLeathers
       );
-      const canAdvance = isMyTurn && pv.step === "ChooseActionStep";
+      const advSteps = advPrevNow.stepsMoved;
       if (canAdvance) {
         newHitRegions.push({
           id: "btn-advance-turn",
@@ -1640,90 +1812,118 @@ export function PatchworkCanvas({
       );
       drawSeatHud(oppBoardX, oppBoardY - hudH - 3, oppBoardSize, oppSeat, false);
 
-      // Compute active ghost preview on viewer's 9x9 linen quilt
-      let activeGhost: {
+      // Compute active ghost previews on viewer's and opponent's 9x9 linen quilts
+      type QuiltGhostSpec = {
         cells: [number, number][];
         anchorRow: number;
         anchorCol: number;
         fabric: (typeof PATCHWORK_PATCH_MAP)[string]["fabric"] | "leather";
         income: number;
         valid: boolean;
-      } | null = null;
+      };
+      const buildGhostFromSelection = (
+        seat: typeof mySeat,
+        sel: PatchworkSelectionState,
+        anchorOverride?: { row: number; col: number } | null
+      ): QuiltGhostSpec | null => {
+        if (sel.kind === "leather") {
+          const anchorRow = sel.anchorRow ?? anchorOverride?.row ?? null;
+          const anchorCol = sel.anchorCol ?? anchorOverride?.col ?? null;
+          if (anchorRow === null || anchorCol === null) return null;
+          return {
+            cells: [[0, 0]],
+            anchorRow,
+            anchorCol,
+            fabric: "leather",
+            income: 0,
+            valid: canPlaceCellsOnQuilt(
+              seat.grid,
+              [[0, 0]],
+              anchorRow,
+              anchorCol
+            ),
+          };
+        }
+
+        const patchId = pv.buyablePatchIds[sel.ringOffset];
+        const patch = patchId ? PATCHWORK_PATCH_MAP[patchId] : null;
+        if (!patch) return null;
+        const transformed = transformPatchCells(
+          patch.cells,
+          sel.rotation,
+          sel.flipped
+        );
+        const bb = getPatchBoundingBox(transformed);
+        const anchorRow =
+          sel.anchorRow !== null
+            ? sel.anchorRow
+            : anchorOverride
+              ? Math.max(
+                  0,
+                  Math.min(
+                    PATCHWORK_BOARD_SIZE - bb.rows,
+                    anchorOverride.row - Math.floor(bb.rows / 2)
+                  )
+                )
+              : null;
+        const anchorCol =
+          sel.anchorCol !== null
+            ? sel.anchorCol
+            : anchorOverride
+              ? Math.max(
+                  0,
+                  Math.min(
+                    PATCHWORK_BOARD_SIZE - bb.cols,
+                    anchorOverride.col - Math.floor(bb.cols / 2)
+                  )
+                )
+              : null;
+        if (anchorRow === null || anchorCol === null) return null;
+        const valid =
+          seat.buttons >= patch.cost &&
+          canPlaceCellsOnQuilt(seat.grid, transformed, anchorRow, anchorCol);
+        return {
+          cells: transformed,
+          anchorRow,
+          anchorCol,
+          fabric: patch.fabric,
+          income: patch.income,
+          valid,
+        };
+      };
+
+      let activeGhost: QuiltGhostSpec | null = null;
+      let oppGhost: QuiltGhostSpec | null = null;
 
       if (isMyTurn && curViewerSeatNo === mySeat.seatNo) {
         if (pv.step === "PlaceLeatherStep") {
-          const anchor = hoverCellRef.current;
-          if (anchor) {
-            const valid = canPlaceCellsOnQuilt(
-              mySeat.grid,
-              [[0, 0]],
-              anchor.row,
-              anchor.col
-            );
-            activeGhost = {
-              cells: [[0, 0]],
-              anchorRow: anchor.row,
-              anchorCol: anchor.col,
-              fabric: "leather",
-              income: 0,
-              valid,
-            };
-          }
-        } else if (pv.step === "ChooseActionStep" && curSel) {
-          const patchId = pv.buyablePatchIds[curSel.ringOffset];
-          const patch = patchId ? PATCHWORK_PATCH_MAP[patchId] : null;
-          if (patch) {
-            const transformed = transformPatchCells(
-              patch.cells,
-              curSel.rotation,
-              curSel.flipped
-            );
-            const bb = getPatchBoundingBox(transformed);
-            const rawHover = hoverCellRef.current;
-            const anchorRow =
-              curSel.anchorRow !== null
-                ? curSel.anchorRow
-                : rawHover
-                  ? Math.max(
-                      0,
-                      Math.min(
-                        PATCHWORK_BOARD_SIZE - bb.rows,
-                        rawHover.row - Math.floor(bb.rows / 2)
-                      )
-                    )
-                  : null;
-            const anchorCol =
-              curSel.anchorCol !== null
-                ? curSel.anchorCol
-                : rawHover
-                  ? Math.max(
-                      0,
-                      Math.min(
-                        PATCHWORK_BOARD_SIZE - bb.cols,
-                        rawHover.col - Math.floor(bb.cols / 2)
-                      )
-                    )
-                  : null;
-
-            if (anchorRow !== null && anchorCol !== null) {
-              const valid =
-                mySeat.buttons >= patch.cost &&
-                canPlaceCellsOnQuilt(
-                  mySeat.grid,
-                  transformed,
-                  anchorRow,
-                  anchorCol
-                );
-              activeGhost = {
-                cells: transformed,
-                anchorRow,
-                anchorCol,
-                fabric: patch.fabric,
-                income: patch.income,
-                valid,
+          const leatherSel: PatchworkSelectionState = curSel
+            ? { ...curSel, kind: "leather" }
+            : {
+                kind: "leather",
+                ringOffset: 0,
+                rotation: 0,
+                flipped: false,
+                anchorRow: null,
+                anchorCol: null,
               };
-            }
-          }
+          activeGhost = buildGhostFromSelection(
+            mySeat,
+            leatherSel,
+            hoverCellRef.current
+          );
+        } else if (pv.step === "ChooseActionStep" && curSel) {
+          activeGhost = buildGhostFromSelection(
+            mySeat,
+            curSel,
+            hoverCellRef.current
+          );
+        }
+      } else if (oppPreviewActive && activePreviewSeat && curOppPreview) {
+        if (activePreviewSeat.seatNo === mySeat.seatNo) {
+          activeGhost = buildGhostFromSelection(mySeat, curOppPreview);
+        } else {
+          oppGhost = buildGhostFromSelection(oppSeat, curOppPreview);
         }
       }
 
@@ -1733,6 +1933,15 @@ export function PatchworkCanvas({
         (pv.step === "PlaceLeatherStep" ||
           (pv.step === "ChooseActionStep" && curSel !== null))
       ) {
+        const hoverOnGhost =
+          activeGhost !== null &&
+          hoverCellRef.current !== null &&
+          isCellInGhost(
+            hoverCellRef.current,
+            activeGhost.anchorRow,
+            activeGhost.anchorCol,
+            activeGhost.cells
+          );
         newHitRegions.push({
           id: "viewer-quilt-grid",
           shape: "rect",
@@ -1740,7 +1949,11 @@ export function PatchworkCanvas({
           y: myMetrics.gy,
           width: myMetrics.innerSize,
           height: myMetrics.innerSize,
-          cursor: "crosshair",
+          cursor: dragQuiltRef.current
+            ? "grabbing"
+            : hoverOnGhost
+              ? "grab"
+              : "crosshair",
           data: { type: "quilt-click" },
         });
       }
@@ -1750,6 +1963,7 @@ export function PatchworkCanvas({
         isActive: pv.activeSeatNo === mySeat.seatNo && pv.step !== "Finished",
         nowMs: now,
         leatherMode: pv.step === "PlaceLeatherStep",
+        hiddenCells: fx.getHiddenBoardCells(mySeat.seatNo, now),
         ghost: activeGhost,
         theme: curTheme,
       });
@@ -1758,80 +1972,40 @@ export function PatchworkCanvas({
         isViewer: false,
         isActive: pv.activeSeatNo === oppSeat.seatNo && pv.step !== "Finished",
         nowMs: now,
+        hiddenCells: fx.getHiddenBoardCells(oppSeat.seatNo, now),
+        ghost: oppGhost,
         theme: curTheme,
       });
 
-      // Floating Tactile Rotate / Flip / Confirm Toolbar on viewer's quilt when placing a patch
+      // Tactile placement toolbar strictly below viewer's 9x9 quilt (regular patch or 1x1 leather)
       if (
         isMyTurn &&
-        pv.step === "ChooseActionStep" &&
-        curSel !== null &&
-        curViewerSeatNo === mySeat.seatNo
+        curViewerSeatNo === mySeat.seatNo &&
+        (pv.step === "PlaceLeatherStep" ||
+          (pv.step === "ChooseActionStep" && curSel !== null))
       ) {
-        const compactBar = myBoardSize < 250;
-        const barH = compactBar ? 28 : 26;
+        const isLeatherBar = pv.step === "PlaceLeatherStep";
         const hasConfirm =
-          activeGhost !== null && activeGhost.valid && curSel.anchorRow !== null;
-        const btnSpecs: {
-          id: string;
-          label: string;
-          bg: string;
-          border: string;
-          text: string;
-          action: string;
-          w: number;
-        }[] = [
-          {
-            id: "btn-rotate",
-            label: compactBar ? "Xoay" : "Xoay (R)",
-            bg: "rgba(15, 23, 42, 0.94)",
-            border: "#38bdf8",
-            text: "#e0f2fe",
-            action: "rotate",
-            w: compactBar ? 48 : 68,
-          },
-          {
-            id: "btn-flip",
-            label: compactBar ? "Lật" : "Lật (F)",
-            bg: "rgba(15, 23, 42, 0.94)",
-            border: "#c084fc",
-            text: "#f3e8ff",
-            action: "flip",
-            w: compactBar ? 42 : 58,
-          },
-        ];
-        if (hasConfirm) {
-          btnSpecs.push({
-            id: "btn-confirm-sew",
-            label: "Khâu!",
-            bg: "#16a34a",
-            border: "#86efac",
-            text: "#ffffff",
-            action: "confirm-sew",
-            w: compactBar ? 52 : 62,
-          });
-        }
-        btnSpecs.push({
-          id: "btn-cancel-sel",
-          label: "Hủy",
-          bg: "rgba(69, 10, 10, 0.94)",
-          border: "#f87171",
-          text: "#fecaca",
-          action: "cancel",
-          w: compactBar ? 36 : 40,
+          activeGhost !== null &&
+          activeGhost.valid &&
+          curSel !== null &&
+          curSel.anchorRow !== null &&
+          curSel.anchorCol !== null;
+        const toolbarBtns = computePlacementToolbarLayout({
+          boardX: myBoardX,
+          boardSize: myBoardSize,
+          toolbarY,
+          toolbarH,
+          canvasW: width,
+          pad,
+          hasConfirm,
+          showSuggest: isLeatherBar ? true : !hasConfirm,
+          isCompact,
+          mode: isLeatherBar ? "leather" : "patch",
         });
 
-        const gapB = compactBar ? 4 : 5;
-        const totalBw =
-          btnSpecs.reduce((a, b) => a + b.w, 0) + gapB * (btnSpecs.length - 1);
-        let bx = Math.max(
-          pad,
-          Math.min(width - totalBw - pad, myBoardX + (myBoardSize - totalBw) / 2)
-        );
-        const by = myBoardY + myBoardSize - barH - 5;
-
-        for (const b of btnSpecs) {
-          drawRoundedRect(ctx, bx, by, b.w, barH, 7);
+        for (const b of toolbarBtns) {
+          drawRoundedRect(ctx, b.x, b.y, b.w, b.h, 7);
           ctx.fillStyle = b.bg;
           ctx.fill();
           ctx.strokeStyle = b.border;
@@ -1839,39 +2013,44 @@ export function PatchworkCanvas({
           ctx.stroke();
 
           ctx.fillStyle = b.text;
-          ctx.font = `900 10px ${fonts.mono}`;
+          ctx.font = `900 ${isCompact ? 9.5 : 10}px ${fonts.mono}`;
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText(b.label, bx + b.w / 2, by + barH / 2 + 0.5);
+          ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + 0.5);
 
           newHitRegions.push({
             id: b.id,
             shape: "rect",
-            x: bx,
-            y: by,
+            x: b.x,
+            y: b.y,
             width: b.w,
-            height: barH,
+            height: b.h,
             cursor: "pointer",
             data: { type: b.action },
           });
-          bx += b.w + gapB;
         }
       }
 
-      // D. Floating Tactical Inspect Tooltip when hovering any upcoming ring tile (#4..#24)
-      const hovRing = hoveredRingRef.current;
-      if (hovRing && hovRing.offset >= 3) {
-        const hPatch = PATCHWORK_PATCH_MAP[hovRing.patchId];
+      // D. Floating Tactical Inspect Tooltip for BOTH blocked buyable tiles (#1..#3) and upcoming ring tiles (#4+)
+      const inspected = inspectedPatchRef.current;
+      if (inspected) {
+        const hPatch = PATCHWORK_PATCH_MAP[inspected.patchId];
         if (hPatch) {
-          const tipW = 166;
-          const tipH = 114;
+          const buyStatus =
+            inspected.offset < 3
+              ? buyableStatusByOffset.get(inspected.offset as 0 | 1 | 2)
+              : undefined;
+          const blockedReason =
+            buyStatus?.blockedReasonVi ?? inspected.blockedReasonVi ?? null;
+          const tipW = Math.min(width - pad * 2, blockedReason ? 196 : 168);
+          const tipH = blockedReason ? 128 : 114;
           const tx = Math.max(
             pad,
-            Math.min(width - tipW - pad, hovRing.x + 14)
+            Math.min(width - tipW - pad, inspected.x + 14)
           );
           const ty = Math.max(
             pad,
-            Math.min(height - tipH - pad, hovRing.y - tipH * 0.5)
+            Math.min(height - tipH - pad, inspected.y - tipH * 0.5)
           );
 
           ctx.save();
@@ -1881,22 +2060,27 @@ export function PatchworkCanvas({
           drawRoundedRect(ctx, tx, ty, tipW, tipH, 10);
           ctx.fillStyle = "rgba(15, 23, 42, 0.96)";
           ctx.fill();
-          ctx.strokeStyle = "#38bdf8";
+          ctx.strokeStyle = blockedReason ? "#fb7185" : "#38bdf8";
           ctx.lineWidth = 2;
           ctx.stroke();
 
           ctx.textAlign = "left";
           ctx.textBaseline = "middle";
-          ctx.fillStyle = "#7dd3fc";
+          ctx.fillStyle = blockedReason ? "#fda4af" : "#7dd3fc";
           ctx.font = `900 10px ${fonts.mono}`;
-          ctx.fillText(`#${hovRing.offset + 1} • ${hPatch.nameVi}`, tx + 8, ty + 14);
+          ctx.fillText(
+            `#${inspected.offset + 1} • ${hPatch.nameVi}`,
+            tx + 8,
+            ty + 14,
+            tipW - 16
+          );
 
           const bb = getPatchBoundingBox(hPatch.cells);
-          const pcs = Math.min(16, Math.floor(Math.min(78 / bb.cols, 62 / bb.rows)));
+          const pcs = Math.min(16, Math.floor(Math.min(78 / bb.cols, 60 / bb.rows)));
           drawPatchworkPolyomino2D(
             ctx,
             tx + 10 + (78 - bb.cols * pcs) / 2,
-            ty + 26 + (62 - bb.rows * pcs) / 2,
+            ty + 26 + (60 - bb.rows * pcs) / 2,
             pcs,
             hPatch.cells,
             hPatch.fabric,
@@ -1904,34 +2088,44 @@ export function PatchworkCanvas({
             { shadow: true, theme: curTheme }
           );
 
+          const rightColX = tx + tipW - 38;
           drawPatchworkPriceTag2D(
             ctx,
-            tx + 128,
-            ty + 45,
-            66,
+            rightColX,
+            ty + 44,
+            64,
             hPatch.cost,
             hPatch.time,
-            { theme: curTheme }
+            { unaffordable: buyStatus ? !buyStatus.canAfford : false, theme: curTheme }
           );
           ctx.textAlign = "center";
           ctx.fillStyle = "#86efac";
-          ctx.font = `bold 10px ${fonts.mono}`;
+          ctx.font = `bold 9.5px ${fonts.mono}`;
           ctx.fillText(
             hPatch.income > 0
               ? `Thu: +${hPatch.income} ${themeMeta.currencyVi}`
-              : "Không có thu nhập",
-            tx + 128,
-            ty + 74
+              : "Không thu nhập",
+            rightColX,
+            ty + 72,
+            72
           );
 
           ctx.textAlign = "left";
-          ctx.fillStyle = "#94a3b8";
+          if (blockedReason) {
+            ctx.fillStyle = "#fca5a5";
+            ctx.font = `800 9.5px ${fonts.sans}`;
+            ctx.fillText(blockedReason, tx + 8, ty + tipH - 25, tipW - 16);
+          }
+
+          ctx.fillStyle = buyStatus?.gainsExtraTurn ? "#4ade80" : "#94a3b8";
           ctx.font = `bold 9.5px ${fonts.sans}`;
-          ctx.fillText(
-            `${hPatch.cells.length} ô • Còn cách ${hovRing.offset - 2} ô mua`,
-            tx + 8,
-            ty + tipH - 11
-          );
+          const footerText =
+            inspected.offset < 3
+              ? buyStatus?.gainsExtraTurn
+                ? `${hPatch.cells.length} ô • ⚡ Mua vẫn giữ lượt!`
+                : `${hPatch.cells.length} ô • Tới ô #${buyStatus?.landingPos ?? mySeat.timePos}`
+              : `${hPatch.cells.length} ô • Còn cách ${inspected.offset - 2} ô mua`;
+          ctx.fillText(footerText, tx + 8, ty + tipH - 10, tipW - 16);
           ctx.restore();
         }
       }
@@ -1950,6 +2144,10 @@ export function PatchworkCanvas({
       cancelAnimationFrame(rafId);
       observer.disconnect();
       window.removeEventListener("resize", resize);
+      window.removeEventListener("orientationchange", resize);
+      window.visualViewport?.removeEventListener("resize", resize);
+      document.removeEventListener("fullscreenchange", resize);
+      document.removeEventListener("webkitfullscreenchange", resize);
     };
   }, []);
 
@@ -1987,6 +2185,36 @@ export function PatchworkCanvas({
     return { row, col };
   };
 
+  const computeCenteredAnchor = (
+    sel: NonNullable<PatchworkSelectionState>,
+    patchId: string,
+    cell: { row: number; col: number }
+  ) => {
+    const patch = PATCHWORK_PATCH_MAP[patchId];
+    if (!patch) return null;
+    const transformed = transformPatchCells(
+      patch.cells,
+      sel.rotation,
+      sel.flipped
+    );
+    const bb = getPatchBoundingBox(transformed);
+    const anchorRow = Math.max(
+      0,
+      Math.min(
+        PATCHWORK_BOARD_SIZE - bb.rows,
+        cell.row - Math.floor(bb.rows / 2)
+      )
+    );
+    const anchorCol = Math.max(
+      0,
+      Math.min(
+        PATCHWORK_BOARD_SIZE - bb.cols,
+        cell.col - Math.floor(bb.cols / 2)
+      )
+    );
+    return { anchorRow, anchorCol, transformed, patch };
+  };
+
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pos = getCanvasLocalPos(e);
     if (!pos) return;
@@ -1994,49 +2222,178 @@ export function PatchworkCanvas({
     const cell = getQuiltCellAt(pos.x, pos.y);
     hoverCellRef.current = cell;
 
-    if (e.pointerType === "mouse" && stateRef.current.selection) {
-      const sel = stateRef.current.selection;
-      if (sel.anchorRow !== null || sel.anchorCol !== null) {
-        stateRef.current.onChangeSelection({
-          ...sel,
-          anchorRow: null,
-          anchorCol: null,
-        });
+    const cur = stateRef.current;
+    const drag = dragQuiltRef.current;
+    if (
+      drag &&
+      drag.pointerId === e.pointerId &&
+      cur.selection &&
+      cur.playerView &&
+      cell
+    ) {
+      if (cur.playerView.step === "PlaceLeatherStep") {
+        if (cell.row !== drag.startRow || cell.col !== drag.startCol) {
+          drag.moved = true;
+        }
+        if (
+          cur.selection.anchorRow !== cell.row ||
+          cur.selection.anchorCol !== cell.col
+        ) {
+          cur.onChangeSelection({
+            kind: "leather",
+            ringOffset: 0,
+            rotation: 0,
+            flipped: false,
+            anchorRow: cell.row,
+            anchorCol: cell.col,
+          });
+        }
+      } else {
+        const pid = cur.playerView.buyablePatchIds[cur.selection.ringOffset];
+        const patch = pid ? PATCHWORK_PATCH_MAP[pid] : null;
+        if (patch) {
+          const transformed = transformPatchCells(
+            patch.cells,
+            cur.selection.rotation,
+            cur.selection.flipped
+          );
+          const bb = getPatchBoundingBox(transformed);
+          const targetAnchorRow = drag.startedInsideGhost
+            ? Math.max(
+                0,
+                Math.min(
+                  PATCHWORK_BOARD_SIZE - bb.rows,
+                  cell.row - drag.grabOffsetRow
+                )
+              )
+            : Math.max(
+                0,
+                Math.min(
+                  PATCHWORK_BOARD_SIZE - bb.rows,
+                  cell.row - Math.floor(bb.rows / 2)
+                )
+              );
+          const targetAnchorCol = drag.startedInsideGhost
+            ? Math.max(
+                0,
+                Math.min(
+                  PATCHWORK_BOARD_SIZE - bb.cols,
+                  cell.col - drag.grabOffsetCol
+                )
+              )
+            : Math.max(
+                0,
+                Math.min(
+                  PATCHWORK_BOARD_SIZE - bb.cols,
+                  cell.col - Math.floor(bb.cols / 2)
+                )
+              );
+
+          if (cell.row !== drag.startRow || cell.col !== drag.startCol) {
+            drag.moved = true;
+          }
+          if (
+            cur.selection.anchorRow !== targetAnchorRow ||
+            cur.selection.anchorCol !== targetAnchorCol
+          ) {
+            cur.onChangeSelection({
+              ...cur.selection,
+              anchorRow: targetAnchorRow,
+              anchorCol: targetAnchorCol,
+            });
+          }
+        }
       }
+      if (canvasRef.current) {
+        canvasRef.current.style.cursor = "grabbing";
+      }
+      return;
     }
 
     const hit = findHitRegionAtPoint(hitRegionsRef.current, pos.x, pos.y);
-    if (hit && hit.data && (hit.data as Record<string, unknown>).type === "inspect-patch") {
-      const d = hit.data as { ringOffset: number; patchId: string };
-      hoveredRingRef.current = {
-        offset: d.ringOffset,
-        patchId: d.patchId,
-        x: pos.x,
-        y: pos.y,
-      };
+    let resolvedCursor = hit?.cursor ?? "default";
+    if (hit && hit.data) {
+      const d = hit.data as Record<string, unknown>;
+      hoveredAdvanceRef.current = d.type === "advance";
+      hoveredBuyableOffsetRef.current =
+        d.type === "select-patch" ? (d.ringOffset as number) : null;
+
+      if (
+        d.type === "quilt-click" &&
+        cur.selection &&
+        cur.playerView &&
+        cell &&
+        cur.selection.anchorRow !== null &&
+        cur.selection.anchorCol !== null
+      ) {
+        if (cur.playerView.step === "PlaceLeatherStep") {
+          if (
+            cell.row === cur.selection.anchorRow &&
+            cell.col === cur.selection.anchorCol
+          ) {
+            resolvedCursor = "grab";
+          }
+        } else {
+          const pid = cur.playerView.buyablePatchIds[cur.selection.ringOffset];
+          const patch = pid ? PATCHWORK_PATCH_MAP[pid] : null;
+          if (patch) {
+            const transformed = transformPatchCells(
+              patch.cells,
+              cur.selection.rotation,
+              cur.selection.flipped
+            );
+            if (
+              isCellInGhost(
+                cell,
+                cur.selection.anchorRow,
+                cur.selection.anchorCol,
+                transformed
+              )
+            ) {
+              resolvedCursor = "grab";
+            }
+          }
+        }
+      }
+
+      if (d.type === "inspect-patch") {
+        inspectedPatchRef.current = {
+          offset: d.ringOffset as number,
+          patchId: d.patchId as string,
+          x: pos.x,
+          y: pos.y,
+          blockedReasonVi: (d.blockedReasonVi as string | null) ?? null,
+        };
+      } else {
+        inspectedPatchRef.current = null;
+      }
     } else {
-      hoveredRingRef.current = null;
+      hoveredAdvanceRef.current = false;
+      hoveredBuyableOffsetRef.current = null;
+      inspectedPatchRef.current = null;
     }
 
     if (canvasRef.current) {
-      canvasRef.current.style.cursor = hit?.cursor ?? "default";
+      canvasRef.current.style.cursor = resolvedCursor;
     }
   };
 
   const handlePointerLeave = () => {
     hoverCellRef.current = null;
-    hoveredRingRef.current = null;
+    hoveredAdvanceRef.current = false;
+    hoveredBuyableOffsetRef.current = null;
+    inspectedPatchRef.current = null;
+    dragQuiltRef.current = null;
   };
 
   const handleContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
     e.preventDefault();
     const cur = stateRef.current;
-    if (cur.mode === "match" && cur.selection) {
+    if (cur.mode === "match" && cur.selection && cur.playerView) {
       if (cur.soundEnabled) playPatchworkSfx("rotate");
-      cur.onChangeSelection({
-        ...cur.selection,
-        rotation: ((cur.selection.rotation + 1) % 4) as 0 | 1 | 2 | 3,
-      });
+      const pid = cur.playerView.buyablePatchIds[cur.selection.ringOffset];
+      const patch = pid ? PATCHWORK_PATCH_MAP[pid] : null;
+      cur.onChangeSelection(rotateOrFlipSelection(cur.selection, patch, "rotate"));
     }
   };
 
@@ -2049,7 +2406,7 @@ export function PatchworkCanvas({
 
     const hit = findHitRegionAtPoint(hitRegionsRef.current, pos.x, pos.y);
     if (!hit) {
-      hoveredRingRef.current = null;
+      inspectedPatchRef.current = null;
       return;
     }
 
@@ -2062,22 +2419,23 @@ export function PatchworkCanvas({
       const off = data.ringOffset as number;
       const patchId = data.patchId as string;
       if (
-        hoveredRingRef.current &&
-        hoveredRingRef.current.patchId === patchId
+        inspectedPatchRef.current &&
+        inspectedPatchRef.current.patchId === patchId
       ) {
-        hoveredRingRef.current = null;
+        inspectedPatchRef.current = null;
       } else {
-        hoveredRingRef.current = {
+        inspectedPatchRef.current = {
           offset: off,
           patchId,
           x: pos.x,
           y: pos.y,
+          blockedReasonVi: (data.blockedReasonVi as string | null) ?? null,
         };
       }
       return;
     }
 
-    hoveredRingRef.current = null;
+    inspectedPatchRef.current = null;
 
     if (action === "advance") {
       cur.onChangeSelection(null);
@@ -2091,32 +2449,66 @@ export function PatchworkCanvas({
         cur.onChangeSelection(null);
       } else {
         if (cur.soundEnabled) playPatchworkSfx("rotate");
-        cur.onChangeSelection({
-          ringOffset: off,
-          rotation: 0,
-          flipped: false,
-          anchorRow: null,
-          anchorCol: null,
-        });
+        cur.onChangeSelection(
+          buildPrePinnedSelection(off, pv, cur.viewerSeatNo)
+        );
       }
       return;
     }
 
-    if (action === "rotate" && cur.selection) {
+    if ((action === "rotate" || action === "flip") && cur.selection) {
       if (cur.soundEnabled) playPatchworkSfx("rotate");
-      cur.onChangeSelection({
-        ...cur.selection,
-        rotation: ((cur.selection.rotation + 1) % 4) as 0 | 1 | 2 | 3,
-      });
+      const pid = pv.buyablePatchIds[cur.selection.ringOffset];
+      const patch = pid ? PATCHWORK_PATCH_MAP[pid] : null;
+      cur.onChangeSelection(rotateOrFlipSelection(cur.selection, patch, action));
       return;
     }
 
-    if (action === "flip" && cur.selection) {
-      if (cur.soundEnabled) playPatchworkSfx("rotate");
-      cur.onChangeSelection({
-        ...cur.selection,
-        flipped: !cur.selection.flipped,
-      });
+    if (action === "suggest" && mySeat) {
+      if (pv.step === "PlaceLeatherStep") {
+        const avoid =
+          cur.selection?.anchorRow !== null &&
+          cur.selection?.anchorRow !== undefined &&
+          cur.selection?.anchorCol !== null &&
+          cur.selection?.anchorCol !== undefined
+            ? { row: cur.selection.anchorRow, col: cur.selection.anchorCol }
+            : null;
+        const spot = findSuggestedLeatherCell(mySeat.grid, avoid);
+        if (spot) {
+          if (cur.soundEnabled) playPatchworkSfx("rotate");
+          cur.onChangeSelection({
+            kind: "leather",
+            ringOffset: 0,
+            rotation: 0,
+            flipped: false,
+            anchorRow: spot.row,
+            anchorCol: spot.col,
+          });
+        }
+        return;
+      }
+
+      if (!cur.selection) return;
+      const pid = pv.buyablePatchIds[cur.selection.ringOffset];
+      const patch = pid ? PATCHWORK_PATCH_MAP[pid] : null;
+      if (!patch) return;
+      const suggestion = findSuggestedPlacement(
+        mySeat.grid,
+        patch,
+        cur.selection.anchorRow !== null && cur.selection.anchorCol !== null
+          ? { row: cur.selection.anchorRow, col: cur.selection.anchorCol }
+          : null
+      );
+      if (suggestion) {
+        if (cur.soundEnabled) playPatchworkSfx("rotate");
+        cur.onChangeSelection({
+          ringOffset: cur.selection.ringOffset,
+          rotation: suggestion.rotation,
+          flipped: suggestion.flipped,
+          anchorRow: suggestion.row,
+          anchorCol: suggestion.col,
+        });
+      }
       return;
     }
 
@@ -2129,6 +2521,19 @@ export function PatchworkCanvas({
       const { ringOffset, rotation, flipped, anchorRow, anchorCol } =
         cur.selection;
       if (anchorRow === null || anchorCol === null) return;
+
+      if (pv.step === "PlaceLeatherStep") {
+        if (canPlaceCellsOnQuilt(mySeat.grid, [[0, 0]], anchorRow, anchorCol)) {
+          cur.onDispatchCommand({
+            type: "PLACE_LEATHER",
+            row: anchorRow,
+            col: anchorCol,
+          });
+          cur.onChangeSelection(null);
+        }
+        return;
+      }
+
       const pid = pv.buyablePatchIds[ringOffset];
       const patch = pid ? PATCHWORK_PATCH_MAP[pid] : null;
       if (!patch) return;
@@ -2155,64 +2560,109 @@ export function PatchworkCanvas({
       if (!cell) return;
 
       if (pv.step === "PlaceLeatherStep") {
-        if (canPlaceCellsOnQuilt(mySeat.grid, [[0, 0]], cell.row, cell.col)) {
-          cur.onDispatchCommand({
-            type: "PLACE_LEATHER",
-            row: cell.row,
-            col: cell.col,
-          });
-        }
+        dragQuiltRef.current = {
+          pointerId: e.pointerId,
+          startRow: cell.row,
+          startCol: cell.col,
+          grabOffsetRow: 0,
+          grabOffsetCol: 0,
+          startedInsideGhost: false,
+          moved: true,
+        };
+        cur.onChangeSelection({
+          kind: "leather",
+          ringOffset: 0,
+          rotation: 0,
+          flipped: false,
+          anchorRow: cell.row,
+          anchorCol: cell.col,
+        });
         return;
       }
 
       if (pv.step === "ChooseActionStep" && cur.selection) {
-        const { ringOffset, rotation, flipped } = cur.selection;
-        const pid = pv.buyablePatchIds[ringOffset];
+        const pid = pv.buyablePatchIds[cur.selection.ringOffset];
         const patch = pid ? PATCHWORK_PATCH_MAP[pid] : null;
         if (!patch) return;
-        const transformed = transformPatchCells(patch.cells, rotation, flipped);
-        const bb = getPatchBoundingBox(transformed);
-        const anchorRow = Math.max(
-          0,
-          Math.min(
-            PATCHWORK_BOARD_SIZE - bb.rows,
-            cell.row - Math.floor(bb.rows / 2)
-          )
-        );
-        const anchorCol = Math.max(
-          0,
-          Math.min(
-            PATCHWORK_BOARD_SIZE - bb.cols,
-            cell.col - Math.floor(bb.cols / 2)
-          )
-        );
-        const valid =
-          mySeat.buttons >= patch.cost &&
-          canPlaceCellsOnQuilt(mySeat.grid, transformed, anchorRow, anchorCol);
 
-        const isTouch = e.pointerType === "touch";
-        const tappedSamePin =
-          cur.selection.anchorRow === anchorRow &&
-          cur.selection.anchorCol === anchorCol;
+        const transformed = transformPatchCells(
+          patch.cells,
+          cur.selection.rotation,
+          cur.selection.flipped
+        );
+        const clickedInsideGhost =
+          cur.selection.anchorRow !== null &&
+          cur.selection.anchorCol !== null &&
+          isCellInGhost(
+            cell,
+            cur.selection.anchorRow,
+            cur.selection.anchorCol,
+            transformed
+          );
 
-        if ((!isTouch || tappedSamePin) && valid) {
-          cur.onDispatchCommand({
-            type: "BUY_PATCH",
-            ringOffset,
-            row: anchorRow,
-            col: anchorCol,
-            rotation,
-            flipped,
-          });
-          cur.onChangeSelection(null);
+        if (
+          clickedInsideGhost &&
+          cur.selection.anchorRow !== null &&
+          cur.selection.anchorCol !== null
+        ) {
+          dragQuiltRef.current = {
+            pointerId: e.pointerId,
+            startRow: cell.row,
+            startCol: cell.col,
+            grabOffsetRow: cell.row - cur.selection.anchorRow,
+            grabOffsetCol: cell.col - cur.selection.anchorCol,
+            startedInsideGhost: true,
+            moved: false,
+          };
         } else {
+          const centered = computeCenteredAnchor(cur.selection, pid, cell);
+          if (!centered) return;
+          dragQuiltRef.current = {
+            pointerId: e.pointerId,
+            startRow: cell.row,
+            startCol: cell.col,
+            grabOffsetRow: cell.row - centered.anchorRow,
+            grabOffsetCol: cell.col - centered.anchorCol,
+            startedInsideGhost: false,
+            moved: true,
+          };
           cur.onChangeSelection({
             ...cur.selection,
-            anchorRow,
-            anchorCol,
+            anchorRow: centered.anchorRow,
+            anchorCol: centered.anchorCol,
           });
         }
       }
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const drag = dragQuiltRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    dragQuiltRef.current = null;
+
+    if (drag.startedInsideGhost && !drag.moved) {
+      const cur = stateRef.current;
+      if (
+        cur.mode === "match" &&
+        cur.selection &&
+        cur.playerView &&
+        cur.playerView.step === "ChooseActionStep" &&
+        cur.playerView.activeSeatNo === cur.viewerSeatNo
+      ) {
+        if (cur.soundEnabled) playPatchworkSfx("rotate");
+        const pid = cur.playerView.buyablePatchIds[cur.selection.ringOffset];
+        const patch = pid ? PATCHWORK_PATCH_MAP[pid] : null;
+        cur.onChangeSelection(
+          rotateOrFlipSelection(cur.selection, patch, "rotate")
+        );
+      }
+    }
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (dragQuiltRef.current?.pointerId === e.pointerId) {
+      dragQuiltRef.current = null;
     }
   };
 
@@ -2222,6 +2672,8 @@ export function PatchworkCanvas({
         ref={canvasRef}
         onPointerMove={handlePointerMove}
         onPointerDown={handlePointerDown}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onPointerLeave={handlePointerLeave}
         onContextMenu={handleContextMenu}
         className="w-full h-full block touch-none select-none"

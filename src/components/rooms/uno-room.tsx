@@ -8,6 +8,7 @@ import {
   useSakugaTheme,
 } from "@/components/sakuga-vfx";
 import { UNO_COLOR_HEX } from "@/canvas/uno-art";
+import { countUnoHandColors } from "@/canvas/uno-layout";
 import {
   getUnoCardNameVi,
   getUnoColorsForSide,
@@ -49,11 +50,24 @@ export function UnoRoom({
     null
   );
   const [animQueueBusy, setAnimQueueBusy] = useState<boolean>(false);
+  const [dockHeight, setDockHeight] = useState<number>(170);
 
   // Clear pending wild modal when turn or phase changes
   useEffect(() => {
     setPendingWildCard(null);
   }, [unoView?.turnNo, unoView?.phase]);
+
+  // Allow Escape to cancel non-mandatory Wild Color modal
+  useEffect(() => {
+    if (!pendingWildCard) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setPendingWildCard(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [pendingWildCard]);
 
   const cfg: UnoConfig = {
     mode: (snapshot?.room.config?.mode as UnoMode | undefined) ?? "classic",
@@ -156,6 +170,15 @@ export function UnoRoom({
     ? `${unoView.turnNo}-${unoView.lastChallengeReveal.actorSeatNo}-${unoView.lastChallengeReveal.wasGuilty}`
     : null;
 
+  const handColorCounts = countUnoHandColors(
+    unoView?.myHand ?? [],
+    activeSideColors
+  );
+  const maxHandColorCount = Math.max(
+    0,
+    ...activeSideColors.map((col) => handColorCounts[col] ?? 0)
+  );
+
   return (
     <main
       className={`relative flex-1 min-h-0 flex flex-col w-full overflow-hidden ${
@@ -170,19 +193,21 @@ export function UnoRoom({
           lobbySeats={snapshot?.seats ?? []}
           viewerSeatNo={snapshot?.viewerSeatNo ?? null}
           playerView={unoView}
+          phaseDeadlineMs={snapshot?.phaseDeadlineMs ?? null}
           soundEnabled={soundEnabled}
           onCardClick={handleCardClick}
           onDispatchCommand={(cmd) =>
             void sendRoomAction({ type: "MATCH_COMMAND", command: cmd })
           }
           onAnimQueueBusyChange={setAnimQueueBusy}
+          onDockHeightChange={setDockHeight}
         />
 
         {/* 1. LOBBY FLOATING COMIC PANEL */}
         {(isLobby || !unoView) && snapshot && (
-          <div className="absolute inset-x-0 bottom-2 sm:bottom-5 z-20 flex flex-col items-center pointer-events-none px-2 sm:px-4">
+          <div className="absolute inset-x-0 bottom-2 sm:bottom-5 [@media(max-height:500px)]:bottom-1 z-20 flex flex-col items-center pointer-events-none px-2 sm:px-4">
             <div
-              className={`pointer-events-auto w-full max-w-2xl max-h-[68dvh] overflow-y-auto rounded-[18px] border-[3px] bg-[#1A1624] p-3 sm:p-4 shadow-[6px_7px_0_#0B0A12] space-y-2.5 sm:space-y-3 ${
+              className={`pointer-events-auto w-full max-w-2xl max-h-[68dvh] [@media(max-height:500px)]:max-h-[90dvh] overflow-y-auto rounded-[18px] border-[3px] bg-[#1A1624] p-3 sm:p-4 [@media(max-height:500px)]:p-2.5 shadow-[6px_7px_0_#0B0A12] space-y-2.5 sm:space-y-3 [@media(max-height:500px)]:space-y-1.5 ${
                 isFlipConfig ? "border-[#3AE4F2]" : "border-[#ECD407]"
               }`}
             >
@@ -440,7 +465,10 @@ export function UnoRoom({
           (unoView.canCallUno ||
             unoView.canCatchUnoSeatNo !== null ||
             isMyDrawnDecision) && (
-            <div className="absolute inset-x-0 bottom-[calc(29%+10px)] sm:bottom-[218px] z-20 flex justify-center pointer-events-none px-2">
+            <div
+              className="absolute inset-x-0 z-20 flex justify-center pointer-events-none px-2"
+              style={{ bottom: dockHeight + 8 }}
+            >
               <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2">
                 {unoView.canCallUno && (
                   <SakugaButton
@@ -522,9 +550,9 @@ export function UnoRoom({
         {!isLobby &&
           !animQueueBusy &&
           (pendingWildCard !== null || isMyOpeningColor) && (
-          <div className="absolute inset-0 z-30 bg-[#0B0A12]/78 flex items-center justify-center p-4">
+          <div className="absolute inset-0 z-30 bg-[#0B0A12]/78 flex items-center justify-center p-3 sm:p-4">
             <div
-              className={`w-full max-w-sm rounded-[18px] border-[3px] bg-[#1A1624] p-4 sm:p-5 shadow-[7px_8px_0_#0B0A12] space-y-3.5 text-center ${
+              className={`w-full max-w-sm max-h-[90dvh] overflow-y-auto rounded-[18px] border-[3px] bg-[#1A1624] p-4 sm:p-5 [@media(max-height:500px)]:p-3 shadow-[7px_8px_0_#0B0A12] space-y-3 sm:space-y-3.5 [@media(max-height:500px)]:space-y-2 text-center ${
                 activeSide === "dark" ? "border-[#3AE4F2]" : "border-[#ECD407]"
               }`}
             >
@@ -538,16 +566,18 @@ export function UnoRoom({
                 >
                   {isMyOpeningColor
                     ? "CHỌN MÀU MỞ BÀN"
-                    : activeSide === "dark"
-                      ? "🌙 CHỌN MÀU MẶT TỐI"
-                      : "☀️ CHỌN MÀU ĐỔI"}
+                    : pendingWildCard
+                      ? getUnoCardNameVi(pendingWildCard).toUpperCase()
+                      : activeSide === "dark"
+                        ? "🌙 CHỌN MÀU MẶT TỐI"
+                        : "☀️ CHỌN MÀU ĐỔI"}
                 </span>
                 <h3 className="text-sm sm:text-base font-black text-[#FFF8DC]">
                   Chọn Màu Tiếp Theo Cho Bàn Chơi
                 </h3>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-2 gap-2.5 [@media(max-height:500px)]:gap-2">
                 {activeSideColors.map((col) => {
                   const tone =
                     col === "red"
@@ -564,6 +594,9 @@ export function UnoRoom({
                     col === "teal" ||
                     col === "orange" ||
                     col === "purple";
+                  const countInHand = handColorCounts[col] ?? 0;
+                  const isTopColor =
+                    maxHandColorCount > 0 && countInHand === maxHandColorCount;
                   return (
                     <SakugaButton
                       key={col}
@@ -586,9 +619,17 @@ export function UnoRoom({
                             }
                           : undefined
                       }
-                      className="py-3.5 text-sm font-black uppercase tracking-wider"
+                      className={`py-3 [@media(max-height:500px)]:py-2 text-sm font-black uppercase tracking-wider flex flex-col items-center justify-center gap-0.5 ${
+                        isTopColor ? "ring-2 ring-white/85 ring-offset-1 ring-offset-[#1A1624]" : ""
+                      }`}
                     >
-                      {UNO_COLOR_LABEL_VI[col]}
+                      <span>
+                        {isTopColor ? "★ " : ""}
+                        {UNO_COLOR_LABEL_VI[col]}
+                      </span>
+                      <span className="text-[10px] font-bold normal-case opacity-90">
+                        {countInHand} lá trên tay
+                      </span>
                     </SakugaButton>
                   );
                 })}
@@ -600,9 +641,9 @@ export function UnoRoom({
                   preset="quiet"
                   tone="uno-dark"
                   onClick={() => setPendingWildCard(null)}
-                  className="w-full py-2 text-xs font-black"
+                  className="w-full py-2 [@media(max-height:500px)]:py-1.5 text-xs font-black"
                 >
-                  Hủy chọn
+                  Hủy chọn (Esc)
                 </SakugaButton>
               )}
             </div>
@@ -611,8 +652,8 @@ export function UnoRoom({
 
         {/* 4. RULE 7: SWAP HANDS TARGET PICKER (3+ Players) */}
         {isMySwapPick && unoView && (
-          <div className="absolute top-24 sm:top-28 inset-x-0 z-30 flex justify-center pointer-events-none px-3">
-            <div className="pointer-events-auto w-full max-w-md rounded-[18px] border-[3px] border-[#38BDF8] bg-[#161B2E] p-3.5 sm:p-4 shadow-[6px_7px_0_#0B0A12] space-y-2.5 text-center">
+          <div className="absolute top-24 sm:top-28 [@media(max-height:500px)]:top-12 inset-x-0 z-30 flex justify-center pointer-events-none px-3">
+            <div className="pointer-events-auto w-full max-w-md max-h-[80dvh] overflow-y-auto rounded-[18px] border-[3px] border-[#38BDF8] bg-[#161B2E] p-3.5 sm:p-4 [@media(max-height:500px)]:p-2.5 shadow-[6px_7px_0_#0B0A12] space-y-2.5 text-center">
               <p className="text-xs sm:text-sm font-black text-[#F8E334]">
                 LÁ 7 — CHỌN NGƯỜI CHƠI ĐỂ ĐỔI BÀI!
               </p>
@@ -679,8 +720,8 @@ export function UnoRoom({
                 ? "bạn rút tới màu + thêm 2 lá phạt"
                 : "bạn rút 6";
           return (
-            <div className="absolute inset-0 z-30 bg-[#0B0A12]/80 flex items-center justify-center p-4">
-              <div className="w-full max-w-md rounded-[18px] border-[3px] border-[#D72600] bg-[#1A1624] p-4 sm:p-5 shadow-[7px_8px_0_#ECD407] space-y-3 text-center">
+            <div className="absolute inset-0 z-30 bg-[#0B0A12]/80 flex items-center justify-center p-3 sm:p-4">
+              <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[18px] border-[3px] border-[#D72600] bg-[#1A1624] p-4 sm:p-5 [@media(max-height:500px)]:p-3 shadow-[7px_8px_0_#ECD407] space-y-3 [@media(max-height:500px)]:space-y-2 text-center">
                 <span className="inline-block rounded-md border-[2px] border-[#14141A] bg-[#D72600] px-2.5 py-0.5 text-[10px] font-black uppercase text-[#F8E334]">
                   BỊ ĐÁNH {cardTitle}
                 </span>
@@ -753,8 +794,8 @@ export function UnoRoom({
         {!isLobby &&
           unoView?.lastChallengeReveal?.revealedHand &&
           revealKey !== dismissedRevealKey && (
-            <div className="absolute top-24 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,460px)]">
-              <div className="rounded-2xl border-[3px] border-[#ECD407] bg-[#1A1624] p-3 shadow-[5px_6px_0_#0B0A12] space-y-2">
+            <div className="absolute top-24 [@media(max-height:500px)]:top-10 left-1/2 -translate-x-1/2 z-30 w-[min(94vw,460px)]">
+              <div className="max-h-[75dvh] overflow-y-auto rounded-2xl border-[3px] border-[#ECD407] bg-[#1A1624] p-3 [@media(max-height:500px)]:p-2.5 shadow-[5px_6px_0_#0B0A12] space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-black text-[#F8E334]">
                     {unoView.lastChallengeReveal.wasGuilty
@@ -792,8 +833,8 @@ export function UnoRoom({
           !animQueueBusy &&
           unoView &&
           (unoView.phase === "round_over" || unoView.phase === "match_over") && (
-            <div className="absolute inset-0 z-30 bg-[#0B0A12]/80 flex items-center justify-center p-4">
-              <div className="w-full max-w-md rounded-[18px] border-[3px] border-[#ECD407] bg-[#1A1624] p-5 shadow-[8px_9px_0_#D72600] space-y-3.5 text-center">
+            <div className="absolute inset-0 z-30 bg-[#0B0A12]/80 flex items-center justify-center p-3 sm:p-4">
+              <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-[18px] border-[3px] border-[#ECD407] bg-[#1A1624] p-4 sm:p-5 [@media(max-height:500px)]:p-3 shadow-[8px_9px_0_#D72600] space-y-3.5 [@media(max-height:500px)]:space-y-2 text-center">
                 <span className="inline-block rounded-md border-[2px] border-[#14141A] bg-[#D72600] px-2.5 py-0.5 text-[11px] font-black uppercase tracking-wider text-[#F8E334]">
                   {unoView.phase === "match_over"
                     ? "NHÀ VÔ ĐỊCH UNO"

@@ -34,8 +34,16 @@ let calm = reduce.matches; reduce.addEventListener?.('change', (e) => { calm = e
 let g = null, dpr = 1;
 const front = { c: null, g: null, live: [], dirty: false }, layers = [front];
 function ensureFront() {
-  if (front.c || !document.body) return;
+  if (!document.body) return;
+  if (front.c) {
+    if (!front.c.isConnected) {
+      document.body.append(front.c);
+      size();
+    }
+    return;
+  }
   front.c = Object.assign(document.createElement('canvas'), { className: 'sakuga-fx' }); front.c.setAttribute('aria-hidden', 'true');
+  front.c.style.pointerEvents = 'none';
   document.body.append(front.c); front.g = front.c.getContext('2d'); size();
 }
 function size() { dpr = Math.min(2.5, devicePixelRatio || 1); if (front.c) { front.c.width = innerWidth * dpr; front.c.height = innerHeight * dpr; } }
@@ -63,7 +71,7 @@ function tick(dt) {
 
 // ───────── the clock ─────────
 // One loop for every component. later() runs on this clock, not on setTimeout, so a film can step it a frame at a time.
-let now = 0, last = 0, running = false;
+let now = 0, last = 0, running = false, rafId = 0;
 const frames = new Set(), timers = [];
 const later = (ms, f) => { timers.push({ at: now + ms / 1000, f }); start(); };
 function advance(dt) {
@@ -74,6 +82,7 @@ function advance(dt) {
   tick(dt);
 }
 function loop(ms) {
+  rafId = 0;
   if (!running) return;
   try {
     const dt = clamp((ms - last) / 1000, 0, 0.034); last = ms;   // a frame's timestamp can be earlier than the moment the loop started
@@ -81,10 +90,23 @@ function loop(ms) {
   } catch {
     // Keep the shared VFX clock alive even if a transient callback throws
   }
-  if (!frames.size && !timers.length && layers.every((L) => !L.live.length && !L.dirty)) { running = false; return; }
-  requestAnimationFrame(loop);
+  if (!frames.size && !timers.length && layers.every((L) => !L.live.length && !L.dirty)) { running = false; rafId = 0; return; }
+  rafId = requestAnimationFrame(loop);
 }
-function start() { if (running) return; running = true; last = performance.now(); requestAnimationFrame(loop); }
+function start() {
+  if (running && rafId) return;
+  running = true; last = performance.now(); rafId = requestAnimationFrame(loop);
+}
+function resumeLoop() {
+  size();
+  if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+  running = false;
+  if (frames.size || timers.length || layers.some((L) => L.live.length || L.dirty)) {
+    start();
+  }
+}
+addEventListener('pageshow', resumeLoop);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) resumeLoop(); });
 
 // ───────── the effects ─────────
 // circles drawn as one shape: outline, shadow tone, then the light side slid up and to the left
@@ -224,10 +246,23 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 // a press: squash flat while held, overshoot on release. Call step(dt) every frame.
 function squashy(el, { low = 0.82, k = 520, d = 15, wide = 0.55 } = {}) {
   const s = new Spring(1, k, d), pop = new Spring(1, 300, 12), tilt = new Spring(0, 260, 10);
-  el.addEventListener('pointerdown', () => { if (!el.disabled) s.to = low; });
-  for (const e of ['pointerup', 'pointerleave', 'pointercancel', 'blur']) el.addEventListener(e, () => { s.to = 1; });
-  return { s, pop, tilt, step(dt) { const y = s.step(dt), p = pop.step(dt), r = tilt.step(dt), still = Math.abs(y - 1) < 0.001 && Math.abs(s.v) < 0.01 && Math.abs(p - 1) < 0.001 && Math.abs(r) < 0.02;
-    el.style.transform = still ? '' : `rotate(${r}deg) scale(${(1 + (1 - y) * wide) * p}, ${y * p})`; } };
+  const upEvents = ['pointerup', 'pointerleave', 'pointercancel', 'blur'];
+  const onDown = () => { if (!el.disabled) s.to = low; };
+  const onUp = () => { s.to = 1; };
+  el.addEventListener('pointerdown', onDown);
+  for (const e of upEvents) el.addEventListener(e, onUp);
+  return {
+    s, pop, tilt,
+    step(dt) {
+      const y = s.step(dt), p = pop.step(dt), r = tilt.step(dt), still = Math.abs(y - 1) < 0.001 && Math.abs(s.v) < 0.01 && Math.abs(p - 1) < 0.001 && Math.abs(r) < 0.02;
+      el.style.transform = still ? '' : `rotate(${r}deg) scale(${(1 + (1 - y) * wide) * p}, ${y * p})`;
+    },
+    destroy() {
+      el.removeEventListener('pointerdown', onDown);
+      for (const e of upEvents) el.removeEventListener(e, onUp);
+      el.style.transform = '';
+    }
+  };
 }
 const BASE_CSS = `:host{display:inline-block;position:relative;isolation:isolate;vertical-align:middle;color:var(--sk-ink);font:500 15px/1.4 -apple-system,BlinkMacSystemFont,"Inter","Segoe UI",system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
 :host([hidden]){display:none}*{box-sizing:border-box}button,input{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent}

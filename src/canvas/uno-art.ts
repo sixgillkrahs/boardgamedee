@@ -143,8 +143,19 @@ export function getUnoCardFaceKey(
   return `${prefix}${card.color}_${card.value}`;
 }
 
-// High-DPI offscreen cache so every card renders at 60 FPS with razor-sharp vector edges
+// Bounded High-DPI offscreen cache so every card renders at 60 FPS without unbounded memory growth
+const MAX_CARD_SPRITE_CACHE = 260;
 const cardSpriteCache = new Map<string, HTMLCanvasElement>();
+
+function setCardSpriteCache(key: string, sprite: HTMLCanvasElement) {
+  if (cardSpriteCache.size >= MAX_CARD_SPRITE_CACHE && !cardSpriteCache.has(key)) {
+    const oldestKey = cardSpriteCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      cardSpriteCache.delete(oldestKey);
+    }
+  }
+  cardSpriteCache.set(key, sprite);
+}
 
 function getCardCacheKey(
   faceKey: string,
@@ -154,7 +165,7 @@ function getCardCacheKey(
 ): string {
   const bucketW = Math.max(40, Math.round(w / 4) * 4);
   const bucketH = Math.max(60, Math.round(h / 4) * 4);
-  const d = Math.min(2.5, Math.round(dpr * 2) / 2);
+  const d = Math.min(2, Math.round(dpr * 2) / 2);
   return `${faceKey}@${bucketW}x${bucketH}@${d}`;
 }
 
@@ -974,7 +985,7 @@ export function drawUnoCard2D(
     activeGlowColor?: string;
   }
 ) {
-  const dpr = typeof window !== "undefined" ? Math.min(2.5, window.devicePixelRatio || 1) : 2;
+  const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 2;
   const faceKey = getUnoCardFaceKey(card, opts?.side);
   const cacheKey = getCardCacheKey(faceKey, w, h, dpr);
 
@@ -982,7 +993,7 @@ export function drawUnoCard2D(
   if (!sprite && typeof document !== "undefined") {
     const bw = Math.max(40, Math.round(w / 4) * 4);
     const bh = Math.max(60, Math.round(h / 4) * 4);
-    const d = Math.min(2.5, Math.round(dpr * 2) / 2);
+    const d = Math.min(2, Math.round(dpr * 2) / 2);
     sprite = document.createElement("canvas");
     sprite.width = Math.round(bw * d);
     sprite.height = Math.round(bh * d);
@@ -991,7 +1002,7 @@ export function drawUnoCard2D(
       sctx.scale(d, d);
       paintUnoCardFaceLocal(sctx, bw, bh, card, opts?.side);
     }
-    cardSpriteCache.set(cacheKey, sprite);
+    setCardSpriteCache(cacheKey, sprite);
   }
 
   ctx.save();
@@ -1030,14 +1041,14 @@ export function drawUnoCardBack2D(
   h: number,
   variant: UnoCardBackVariant = "classic"
 ) {
-  const dpr = typeof window !== "undefined" ? Math.min(2.5, window.devicePixelRatio || 1) : 2;
+  const dpr = typeof window !== "undefined" ? Math.min(2, window.devicePixelRatio || 1) : 2;
   const cacheKey = getCardCacheKey(`card_back_${variant}`, w, h, dpr);
 
   let sprite = cardSpriteCache.get(cacheKey);
   if (!sprite && typeof document !== "undefined") {
     const bw = Math.max(40, Math.round(w / 4) * 4);
     const bh = Math.max(60, Math.round(h / 4) * 4);
-    const d = Math.min(2.5, Math.round(dpr * 2) / 2);
+    const d = Math.min(2, Math.round(dpr * 2) / 2);
     sprite = document.createElement("canvas");
     sprite.width = Math.round(bw * d);
     sprite.height = Math.round(bh * d);
@@ -1046,7 +1057,7 @@ export function drawUnoCardBack2D(
       sctx.scale(d, d);
       paintUnoCardBackLocal(sctx, bw, bh, variant);
     }
-    cardSpriteCache.set(cacheKey, sprite);
+    setCardSpriteCache(cacheKey, sprite);
   }
 
   if (sprite) {

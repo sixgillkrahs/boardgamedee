@@ -1,5 +1,9 @@
 import type { RoomSnapshotForActor } from "@/platform/coordinator";
-import type { RoomPingEvent, RoomPingKind } from "@/platform/event-bus";
+import type {
+  RoomLivePreviewEvent,
+  RoomPingEvent,
+  RoomPingKind,
+} from "@/platform/event-bus";
 
 export type SendRoomAction = (payload: Record<string, unknown>) => Promise<void>;
 
@@ -10,6 +14,12 @@ export type SendRoomPing = (payload: {
   phraseVi?: string;
 }) => Promise<{ ok: boolean; retryAfterMs?: number; remaining?: number; error?: string }>;
 
+export type SendLivePreview = (payload: {
+  cartridgeId: string;
+  actorSeatNo: number;
+  preview: Record<string, unknown> | null;
+}) => void;
+
 export interface GameRoomModuleProps {
   snapshot: RoomSnapshotForActor | null;
   normalizedCode: string;
@@ -19,8 +29,10 @@ export interface GameRoomModuleProps {
   isExpanded?: boolean;
   incomingPing?: RoomPingEvent | null;
   incomingPings?: RoomPingEvent[];
+  livePreview?: RoomLivePreviewEvent | null;
   sendRoomAction: SendRoomAction;
   sendRoomPing?: SendRoomPing;
+  sendLivePreview?: SendLivePreview;
   setErrorMsg: (msg: string | null) => void;
   onOpenDrawer: () => void;
 }

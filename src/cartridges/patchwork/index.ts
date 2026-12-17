@@ -394,13 +394,41 @@ export function countEmptyQuiltCells(grid: PatchworkGrid): number {
   return empty;
 }
 
-export function hasSevenBySevenSquare(grid: PatchworkGrid): boolean {
+const sevenBySevenMaskScratch = new Uint8Array(
+  PATCHWORK_BOARD_SIZE * PATCHWORK_BOARD_SIZE
+);
+
+/**
+ * Checks whether placing `extraCells` on `grid` completes any 7x7 filled square,
+ * without cloning the 9x9 quilt grid.
+ */
+export function hasSevenBySevenWithOverlay(
+  grid: PatchworkGrid,
+  extraCells: readonly (readonly [number, number])[]
+): boolean {
+  for (let r = 0; r < PATCHWORK_BOARD_SIZE; r++) {
+    const rowOff = r * PATCHWORK_BOARD_SIZE;
+    for (let c = 0; c < PATCHWORK_BOARD_SIZE; c++) {
+      sevenBySevenMaskScratch[rowOff + c] = grid[r][c] !== null ? 1 : 0;
+    }
+  }
+  for (const [er, ec] of extraCells) {
+    if (
+      er >= 0 &&
+      er < PATCHWORK_BOARD_SIZE &&
+      ec >= 0 &&
+      ec < PATCHWORK_BOARD_SIZE
+    ) {
+      sevenBySevenMaskScratch[er * PATCHWORK_BOARD_SIZE + ec] = 1;
+    }
+  }
   for (let r0 = 0; r0 <= PATCHWORK_BOARD_SIZE - 7; r0++) {
     for (let c0 = 0; c0 <= PATCHWORK_BOARD_SIZE - 7; c0++) {
       let full = true;
       for (let r = r0; r < r0 + 7 && full; r++) {
+        const rowOff = r * PATCHWORK_BOARD_SIZE;
         for (let c = c0; c < c0 + 7; c++) {
-          if (grid[r][c] === null) {
+          if (sevenBySevenMaskScratch[rowOff + c] === 0) {
             full = false;
             break;
           }
@@ -410,6 +438,10 @@ export function hasSevenBySevenSquare(grid: PatchworkGrid): boolean {
     }
   }
   return false;
+}
+
+export function hasSevenBySevenSquare(grid: PatchworkGrid): boolean {
+  return hasSevenBySevenWithOverlay(grid, []);
 }
 
 export function computePatchworkScore(
@@ -436,41 +468,64 @@ export function getBuyablePatchIds(
   return out;
 }
 
-function getUniqueOrientations(
+export interface PatchOrientation {
+  rotation: 0 | 1 | 2 | 3;
+  flipped: boolean;
+  cells: [number, number][];
+  rows: number;
+  cols: number;
+}
+
+const PATCH_ORIENTATION_CACHE = new Map<string, readonly PatchOrientation[]>();
+
+function computeUniqueOrientations(
   cells: readonly (readonly [number, number])[]
-): { rotation: 0 | 1 | 2 | 3; flipped: boolean; cells: [number, number][] }[] {
+): readonly PatchOrientation[] {
   const seen = new Set<string>();
-  const out: {
-    rotation: 0 | 1 | 2 | 3;
-    flipped: boolean;
-    cells: [number, number][];
-  }[] = [];
+  const out: PatchOrientation[] = [];
 
   for (const flipped of [false, true]) {
     for (const rotation of [0, 1, 2, 3] as const) {
       const transformed = transformPatchCells(cells, rotation, flipped);
+      const bb = getPatchBoundingBox(transformed);
       const key = [...transformed]
         .sort((a, b) => (a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]))
         .map(([r, c]) => `${r}:${c}`)
         .join("|");
       if (!seen.has(key)) {
         seen.add(key);
-        out.push({ rotation, flipped, cells: transformed });
+        out.push({
+          rotation,
+          flipped,
+          cells: transformed,
+          rows: bb.rows,
+          cols: bb.cols,
+        });
       }
     }
   }
   return out;
 }
 
+export function getUniquePatchOrientations(
+  patch: Pick<PatchworkPatchDef, "id" | "cells">
+): readonly PatchOrientation[] {
+  let cached = PATCH_ORIENTATION_CACHE.get(patch.id);
+  if (!cached) {
+    cached = computeUniqueOrientations(patch.cells);
+    PATCH_ORIENTATION_CACHE.set(patch.id, cached);
+  }
+  return cached;
+}
+
 export function canFitPatchAnywhere(
   grid: PatchworkGrid,
   patch: PatchworkPatchDef
 ): boolean {
-  const orientations = getUniqueOrientations(patch.cells);
+  const orientations = getUniquePatchOrientations(patch);
   for (const ori of orientations) {
-    const bb = getPatchBoundingBox(ori.cells);
-    for (let r = 0; r <= PATCHWORK_BOARD_SIZE - bb.rows; r++) {
-      for (let c = 0; c <= PATCHWORK_BOARD_SIZE - bb.cols; c++) {
+    for (let r = 0; r <= PATCHWORK_BOARD_SIZE - ori.rows; r++) {
+      for (let c = 0; c <= PATCHWORK_BOARD_SIZE - ori.cols; c++) {
         if (canPlaceCellsOnQuilt(grid, ori.cells, r, c)) {
           return true;
         }
@@ -746,12 +801,11 @@ function chooseBestLeatherSpot(
       let score = neighbors === 4 ? 20 : neighbors * 2.5;
       if (r < 7 && c < 7) score += 0.6;
 
-      if (sevenBySevenAvailable) {
-        const testGrid = cloneQuiltGrid(grid);
-        testGrid[r][c] = { patchId: "leather", fabric: "leather", edges: 0 };
-        if (hasSevenBySevenSquare(testGrid)) {
-          score += 35;
-        }
+      if (
+        sevenBySevenAvailable &&
+        hasSevenBySevenWithOverlay(grid, [[r, c]])
+      ) {
+        score += 35;
       }
 
       if (!best || score > best.score) {
@@ -825,12 +879,11 @@ function chooseBestBotCommand(
       crossedLeathers * 3.8 +
       extraTurnBonus;
 
-    // Search best placement on 9x9 quilt across all unique orientations
-    const orientations = getUniqueOrientations(patch.cells);
+    // Search best placement on 9x9 quilt across all unique cached orientations
+    const orientations = getUniquePatchOrientations(patch);
     for (const ori of orientations) {
-      const bb = getPatchBoundingBox(ori.cells);
-      for (let r = 0; r <= PATCHWORK_BOARD_SIZE - bb.rows; r++) {
-        for (let c = 0; c <= PATCHWORK_BOARD_SIZE - bb.cols; c++) {
+      for (let r = 0; r <= PATCHWORK_BOARD_SIZE - ori.rows; r++) {
+        for (let c = 0; c <= PATCHWORK_BOARD_SIZE - ori.cols; c++) {
           if (!canPlaceCellsOnQuilt(seat.grid, ori.cells, r, c)) continue;
 
           const placedAbs: [number, number][] = ori.cells.map(([dr, dc]) => [
@@ -839,18 +892,12 @@ function chooseBestBotCommand(
           ]);
           let geomScore = scoreQuiltPlacementHeuristic(seat.grid, placedAbs);
 
-          if (state.sevenBySevenAvailable && !seat.hasSevenBySevenBonus) {
-            const testGrid = cloneQuiltGrid(seat.grid);
-            for (const [pr, pc] of placedAbs) {
-              testGrid[pr][pc] = {
-                patchId: patch.id,
-                fabric: patch.fabric,
-                edges: 0,
-              };
-            }
-            if (hasSevenBySevenSquare(testGrid)) {
-              geomScore += 11;
-            }
+          if (
+            state.sevenBySevenAvailable &&
+            !seat.hasSevenBySevenBonus &&
+            hasSevenBySevenWithOverlay(seat.grid, placedAbs)
+          ) {
+            geomScore += 11;
           }
 
           const totalEv = basePatchEv + geomScore;

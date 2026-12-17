@@ -20,6 +20,7 @@ import {
 } from "@/platform/session";
 import {
   consumeRoomPingQuota,
+  publishRoomLivePreview,
   publishRoomPing,
   VALID_ROOM_PING_KINDS,
   type RoomPingEvent,
@@ -131,6 +132,45 @@ export async function POST(
       };
       publishRoomPing(ping);
       return NextResponse.json({ ok: true, ping, remaining: quota.remaining });
+    }
+
+    // Ephemeral real-time Live Patch Preview fast-path (zero DB writes!)
+    if (body.type === "LIVE_PREVIEW") {
+      const cookieActorId = await getVerifiedActorIdFromCookie();
+      if (!cookieActorId) {
+        return NextResponse.json({ error: "Chưa xác thực người chơi." }, { status: 401 });
+      }
+      const cartridgeId =
+        typeof body.cartridgeId === "string" ? body.cartridgeId.trim() : "";
+      const actorSeatNo = Number(body.actorSeatNo);
+      if (
+        !cartridgeId ||
+        cartridgeId.length > 32 ||
+        !Number.isFinite(actorSeatNo)
+      ) {
+        return NextResponse.json({ error: "Dữ liệu preview không hợp lệ." }, { status: 400 });
+      }
+
+      let previewPayload: Record<string, unknown> | null = null;
+      if (body.preview !== null && body.preview !== undefined) {
+        if (typeof body.preview !== "object" || Array.isArray(body.preview)) {
+          return NextResponse.json({ error: "Preview phải là object hoặc null." }, { status: 400 });
+        }
+        const serialized = JSON.stringify(body.preview);
+        if (serialized.length > 512) {
+          return NextResponse.json({ error: "Preview vượt quá kích thước cho phép." }, { status: 400 });
+        }
+        previewPayload = body.preview as Record<string, unknown>;
+      }
+
+      publishRoomLivePreview({
+        code: code.trim().toUpperCase(),
+        cartridgeId,
+        actorSeatNo,
+        preview: previewPayload,
+        updatedAtMs: Date.now(),
+      });
+      return NextResponse.json({ ok: true });
     }
 
     // Đường đi nhanh cho MATCH_COMMAND: song song hóa đọc actor + room và dựng snapshot không query lại
