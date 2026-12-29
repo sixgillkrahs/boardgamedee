@@ -26,6 +26,7 @@ import { catanCartridge } from "@/cartridges/catan";
 import { zucZacCartridge } from "@/cartridges/zuc-zac";
 import { phucDungCartridge } from "@/cartridges/phuc-dung";
 import { fridayCartridge } from "@/cartridges/friday";
+import { tsuroCartridge } from "@/cartridges/tsuro";
 
 export type CatalogCategory =
   | "duel"
@@ -79,6 +80,7 @@ const CARTRIDGES = new Map<string, GameCartridge<any, any, any, any>>([
   [zucZacCartridge.cartridgeId, zucZacCartridge],
   [phucDungCartridge.cartridgeId, phucDungCartridge],
   [fridayCartridge.cartridgeId, fridayCartridge],
+  [tsuroCartridge.cartridgeId, tsuroCartridge],
 ]);
 
 export function getCartridge(
@@ -474,6 +476,20 @@ export function listCartridges(): CatalogEntry[] {
       badgeVi: "Đang mở • Solo Sakuga 2D",
       accentColor: "#16a34a",
       coverImage: "/covers/friday-cover.png",
+    },
+    {
+      cartridgeId: tsuroCartridge.cartridgeId,
+      title: tsuroCartridge.title,
+      genreVi: "Chiến thuật trừu tượng • Nối Đường & Loại Quân",
+      categories: ["strategy"],
+      subtitle: tsuroCartridge.subtitle,
+      description: tsuroCartridge.description,
+      minSeats: tsuroCartridge.minSeats,
+      maxSeats: tsuroCartridge.maxSeats,
+      available: true,
+      badgeVi: "Mới • 2–8P • 6×6 & 35 Mảnh Đường",
+      accentColor: "#0d9488",
+      coverImage: "/covers/tsuro-cover.png",
     },
   ];
   return entries.filter((entry) => !entry.hidden);

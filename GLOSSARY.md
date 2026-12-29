@@ -248,3 +248,12 @@ _Avoid_: VP, điểm thắng, điểm danh vọng
 
 
 
+
+## Tsuro: Đường Đi
+
+- **Mảnh đường** (path tile): One of 35 unique tiles with 4 curved paths connecting 8 edge ports. Each player holds 3 in hand.
+  _Avoid_: Tile, ô bài, quân cờ
+- **Quân** (pawn): The marker a player moves along paths. Starts on an edge mark and is eliminated if it leaves the board.
+- **Điểm dừng** (resting point): A cell + port where a pawn stands. Two pawns at the same resting point are both eliminated.
+- **Ô trước mặt** (front cell): The empty cell directly in front of the active pawn where a tile must be placed.
+- **Đồng chiến thắng** (shared win): When all remaining pawns are eliminated in the same turn, those players share the win.

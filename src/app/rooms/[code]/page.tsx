@@ -154,6 +154,11 @@ import {
   FridayRoom,
   FridayRulesContent,
 } from "@/components/rooms/friday-room";
+import {
+  TsuroConfigContent,
+  TsuroRoom,
+  TsuroRulesContent,
+} from "@/components/rooms/tsuro-room";
 import type { GameRoomModuleProps } from "@/components/rooms/types";
 
 const RULES_MODAL_META: Record<string, { title: string; subtitle: string }> = {
@@ -166,6 +171,11 @@ const RULES_MODAL_META: Record<string, { title: string; subtitle: string }> = {
     title: "Luật Chơi Phục Dựng (Điện Kiến Trung • 2–4 Người)",
     subtitle:
       "5 Xưởng Gốm Rondel • 24 Thẻ Công Trình • 30 Thẻ Quản Lý • 6 Sự Kiện (2019–2024)",
+  },
+  tsuro: {
+    title: "Luật Chơi Tsuro: Đường Đi (6×6 • 2–8 Người)",
+    subtitle:
+      "35 Mảnh Đường Duy Nhất • Mỗi Người 3 Mảnh • Đi Theo Đường Cong • Đẩy Quân Ra Mép Bàn Hoặc Va Chạm Để Loại",
   },
   "zuc-zac": {
     title: "Luật Chơi Zuc Zac (Tiệc Tùng Xúc Xắc • 1–6 Người)",
@@ -753,7 +763,9 @@ function RoomPageContent({
     cartridgeId === "carcassonne-hg" ||
     cartridgeId === "sky-team" ||
     cartridgeId === "dead-mans-draw" ||
-    cartridgeId === "friday";
+    cartridgeId === "friday" ||
+    cartridgeId === "seven-wonders-duel" ||
+    cartridgeId === "tsuro";
 
   return (
     <div
@@ -1088,6 +1100,8 @@ function RoomPageContent({
         />
       ) : cartridgeId === "zuc-zac" ? (
         <ZucZacRoom {...roomProps} />
+      ) : cartridgeId === "tsuro" ? (
+        <TsuroRoom {...roomProps} />
       ) : cartridgeId === "catan" ? (
         <CatanRoom {...roomProps} />
       ) : cartridgeId === "citadels-duel" ? (
@@ -1208,6 +1222,13 @@ function RoomPageContent({
             >
               {cartridgeId === "zuc-zac" ? (
                 <ZucZacConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
+              ) : cartridgeId === "tsuro" ? (
+                <TsuroConfigContent
                   snapshot={snapshot}
                   isLobby={isLobby}
                   busy={busy}
@@ -1435,6 +1456,8 @@ function RoomPageContent({
             >
               {cartridgeId === "zuc-zac" ? (
                 <ZucZacRulesContent />
+              ) : cartridgeId === "tsuro" ? (
+                <TsuroRulesContent />
               ) : cartridgeId === "catan" ? (
                 <CatanRulesContent />
               ) : cartridgeId === "citadels-duel" ? (
