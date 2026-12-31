@@ -8,29 +8,23 @@ import {
   type HitRegion,
 } from "@/canvas/engine";
 import {
-  getTsuroTile,
-  rotatedPartner,
+  TSURO_ALL_START_MARKS,
   type TsuroCommand,
   type TsuroMoveTrace,
   type TsuroPlayerView,
   type TsuroTilePlacement,
 } from "@/cartridges/tsuro";
 import {
+  TSURO_BOARD_FRAME_RATIO,
+  TSURO_PAWN_PALETTES,
+  drawTsuroBoard2D,
+  drawTsuroDragonPawn2D,
   drawTsuroTileBack2D,
-  drawTsuroTileSprite2D,
+  drawTsuroTileVector2D,
+  tsuroPortPoint as portPoint,
 } from "@/canvas/tsuro-art";
 import type { LobbySeatItem } from "@/components/werewolf-canvas";
 
-const SEAT_COLORS = [
-  "#f59e0b",
-  "#38bdf8",
-  "#f43f5e",
-  "#22c55e",
-  "#a855f7",
-  "#fb923c",
-  "#2dd4bf",
-  "#e879f9",
-];
 const BOARD_N = 6;
 
 interface TsuroCanvasProps {
@@ -42,29 +36,6 @@ interface TsuroCanvasProps {
   onDispatchCommand: (cmd: TsuroCommand) => void;
 }
 
-function portPoint(x: number, y: number, s: number, port: number) {
-  const a = 0.32;
-  const b = 0.68;
-  switch (port) {
-    case 0:
-      return { x: x + a * s, y };
-    case 1:
-      return { x: x + b * s, y };
-    case 2:
-      return { x: x + s, y: y + a * s };
-    case 3:
-      return { x: x + s, y: y + b * s };
-    case 4:
-      return { x: x + b * s, y: y + s };
-    case 5:
-      return { x: x + a * s, y: y + s };
-    case 6:
-      return { x, y: y + b * s };
-    default:
-      return { x, y: y + a * s };
-  }
-}
-
 function drawPathTile(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -73,65 +44,47 @@ function drawPathTile(
   placement: TsuroTilePlacement,
   opts: { selected?: boolean; dim?: boolean; preview?: boolean } = {}
 ) {
-  const tile = getTsuroTile(placement.tileId);
   const r = Math.max(2, s * 0.09);
   ctx.save();
-  if (opts.preview) ctx.globalAlpha = 0.72;
+  if (opts.preview) ctx.globalAlpha = 0.78;
 
-  // Tile art from the sprite sheet, clipped to a rounded tile face
+  // Crisp HiDPI vector tile clipped to rounded tile face
   drawRoundedRect(ctx, x, y, s, s, r);
   ctx.save();
   ctx.clip();
-  const drewSprite = drawTsuroTileSprite2D(
+  drawTsuroTileVector2D(
     ctx,
     placement.tileId,
-    x + s / 2,
-    y + s / 2,
+    x,
+    y,
     s,
-    placement.rotation
+    placement.rotation,
+    Boolean(opts.dim)
   );
   ctx.restore();
 
-  if (drewSprite) {
-    if (opts.dim) {
-      drawRoundedRect(ctx, x, y, s, s, r);
-      ctx.fillStyle = "rgba(15, 23, 42, 0.5)";
-      ctx.fill();
-    }
-  } else {
-    // Procedural fallback while the sprite sheet is still loading
-    drawRoundedRect(ctx, x, y, s, s, r);
-    ctx.fillStyle = opts.dim ? "#c9c2ae" : "#f5ecd7";
-    ctx.fill();
-
-    const cx = x + s / 2;
-    const cy = y + s / 2;
-    ctx.strokeStyle = "#1f2937";
-    ctx.lineWidth = Math.max(1.4, s * 0.07);
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-
-    for (let p = 0; p < 8; p++) {
-      const q = rotatedPartner(tile, placement.rotation, p);
-      if (p >= q) continue;
-      const a = portPoint(x, y, s, p);
-      const b = portPoint(x, y, s, q);
-      const c1x = a.x + (cx - a.x) * 0.62;
-      const c1y = a.y + (cy - a.y) * 0.62;
-      const c2x = b.x + (cx - b.x) * 0.62;
-      const c2y = b.y + (cy - b.y) * 0.62;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.bezierCurveTo(c1x, c1y, c2x, c2y, b.x, b.y);
-      ctx.stroke();
-    }
+  // Subtle inner bevel highlight
+  if (s >= 28) {
+    drawRoundedRect(ctx, x + 1, y + 1, s - 2, s - 2, Math.max(1.5, r - 1));
+    ctx.strokeStyle = opts.selected
+      ? "rgba(253, 224, 71, 0.55)"
+      : "rgba(253, 224, 140, 0.22)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
   }
 
   drawRoundedRect(ctx, x, y, s, s, r);
-  ctx.strokeStyle = opts.selected ? "#fbbf24" : "#0f172a";
-  ctx.lineWidth = opts.selected ? Math.max(2.5, s * 0.05) : Math.max(1, s * 0.022);
+  ctx.strokeStyle = opts.selected ? "#fbbf24" : "#140a04";
+  ctx.lineWidth = opts.selected ? Math.max(2.5, s * 0.05) : Math.max(1.2, s * 0.025);
   ctx.stroke();
   ctx.restore();
+}
+
+function edgeOutwardOffset(port: number, dist: number): { dx: number; dy: number } {
+  if (port === 0 || port === 1) return { dx: 0, dy: -dist };
+  if (port === 2 || port === 3) return { dx: dist, dy: 0 };
+  if (port === 4 || port === 5) return { dx: 0, dy: dist };
+  return { dx: -dist, dy: 0 };
 }
 
 function drawDrawPile(
@@ -184,29 +137,11 @@ function drawPawn(
   x: number,
   y: number,
   cellSize: number,
-  color: string,
+  seatIndex: number,
   label: string,
   active: boolean
 ) {
-  const r = Math.max(6, cellSize * 0.14);
-  if (active) {
-    ctx.beginPath();
-    ctx.arc(x, y, r + 4, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(251, 191, 36, 0.35)";
-    ctx.fill();
-  }
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fillStyle = color;
-  ctx.fill();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = "#ffffff";
-  ctx.stroke();
-  ctx.fillStyle = "#0f172a";
-  ctx.font = `900 ${Math.round(r * 1.05)}px sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(label, x, y + 0.5);
+  drawTsuroDragonPawn2D(ctx, x, y, cellSize, seatIndex, label, active);
 }
 
 interface MoveSegment {
@@ -400,20 +335,23 @@ export function TsuroCanvas({
       let handBtnH = 24;
       const handBtnGap = 4;
       const handTiles: { tileId: string; x: number; y: number; size: number }[] = [];
-      const seatNoToColor = new Map<number, string>();
+      const seatNoToIdx = new Map<number, number>();
       const seatNoToLabel = new Map<number, string>();
 
+      const outerScale = 1 + TSURO_BOARD_FRAME_RATIO * 2;
       if (m === "lobby" || !view) {
-        boardSize = Math.min(W - 32, H - headerH - 32);
+        const maxOuter = Math.min(W - 24, H - headerH - 24);
+        boardSize = Math.max(120, Math.floor(maxOuter / outerScale));
         boardX = (W - boardSize) / 2;
         boardY = headerH + (H - headerH - boardSize) / 2;
       } else {
         const seatIndex = new Map<number, number>();
         view.seats.forEach((s, i) => {
           seatIndex.set(s.seatNo, i);
-          seatNoToColor.set(s.seatNo, SEAT_COLORS[i % SEAT_COLORS.length]);
+          seatNoToIdx.set(s.seatNo, i);
           seatNoToLabel.set(s.seatNo, String(i + 1));
         });
+        void TSURO_PAWN_PALETTES;
 
         const viewerSeat = view.seats.find((s) => s.seatNo === vSeat);
         const hand = viewerSeat?.hand ?? [];
@@ -421,14 +359,15 @@ export function TsuroCanvas({
           view.step === "Playing" && vSeat !== null && view.activeSeatNo === vSeat;
 
         if (sideLayout) {
-          const maxBoard = Math.min(
+          const maxOuter = Math.min(
             H - topBand - bottomPromptBand - 6,
             W * 0.62
           );
-          boardSize = Math.max(120, Math.floor(maxBoard));
-          boardX = 10;
-          boardY = topBand + Math.max(0, (H - topBand - bottomPromptBand - boardSize) / 2);
-          const handAreaX = boardX + boardSize + 14;
+          boardSize = Math.max(120, Math.floor(maxOuter / outerScale));
+          const framePad = boardSize * TSURO_BOARD_FRAME_RATIO;
+          boardX = 10 + framePad;
+          boardY = topBand + Math.max(framePad, (H - topBand - bottomPromptBand - boardSize) / 2);
+          const handAreaX = boardX + boardSize + framePad + 12;
           const handAreaW = W - handAreaX - 10;
           // Draw pile sits at the top-right of the side panel
           const pileSize = Math.max(
@@ -457,12 +396,10 @@ export function TsuroCanvas({
           });
         } else {
           const bottomReserve = Math.max(96, Math.min(150, H * 0.22));
-          boardSize = Math.max(
-            120,
-            Math.min(W - 20, H - topBand - bottomReserve - 10)
-          );
+          const maxOuter = Math.min(W - 16, H - topBand - bottomReserve - 10);
+          boardSize = Math.max(120, Math.floor(maxOuter / outerScale));
           boardX = (W - boardSize) / 2;
-          boardY = topBand + Math.max(2, (H - topBand - bottomReserve - boardSize) / 2);
+          boardY = topBand + Math.max(boardSize * TSURO_BOARD_FRAME_RATIO + 2, (H - topBand - bottomReserve - boardSize) / 2);
           // Draw pile sits to the right of the hand row
           const pileSize = 52;
           const footprint = pileSize * 1.17;
@@ -498,6 +435,7 @@ export function TsuroCanvas({
       }
 
       const cell = boardSize / BOARD_N;
+      const framePad = boardSize * TSURO_BOARD_FRAME_RATIO;
 
       // Start a pawn-walk animation whenever a new move arrives
       const lastMove = m === "match" && view ? view.lastMove : null;
@@ -539,22 +477,38 @@ export function TsuroCanvas({
           ? Math.min(1, (now - activeAnim.startMs) / 380)
           : 1;
 
-      // Board frame
-      drawRoundedRect(ctx, boardX - 5, boardY - 5, boardSize + 10, boardSize + 10, 10);
-      ctx.fillStyle = "#0a1922";
-      ctx.fill();
-      ctx.strokeStyle = "#1e4a5c";
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      // Board frame & surface (official 6x6 board art with fallback)
+      const drewBoardArt = drawTsuroBoard2D(ctx, boardX, boardY, boardSize);
+      if (!drewBoardArt) {
+        drawRoundedRect(
+          ctx,
+          boardX - framePad,
+          boardY - framePad,
+          boardSize + framePad * 2,
+          boardSize + framePad * 2,
+          12
+        );
+        ctx.fillStyle = "#5a5a5a";
+        ctx.fill();
+        ctx.strokeStyle = "#0a0a0a";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        drawRoundedRect(ctx, boardX - 3, boardY - 3, boardSize + 6, boardSize + 6, 8);
+        ctx.fillStyle = "#0a0a0a";
+        ctx.fill();
+      }
 
       const board = view?.board ?? new Array<TsuroTilePlacement | null>(36).fill(null);
       for (let r = 0; r < BOARD_N; r++) {
         for (let c = 0; c < BOARD_N; c++) {
           const x = boardX + c * cell;
           const y = boardY + r * cell;
-          drawRoundedRect(ctx, x + 1, y + 1, cell - 2, cell - 2, Math.max(2, cell * 0.06));
-          ctx.fillStyle = "#173b4a";
-          ctx.fill();
+          if (!drewBoardArt) {
+            drawRoundedRect(ctx, x + 1, y + 1, cell - 2, cell - 2, Math.max(2, cell * 0.06));
+            ctx.fillStyle = "#3f3f3f";
+            ctx.fill();
+          }
           const placement = board[r * BOARD_N + c];
           if (placement) {
             const isNewTile =
@@ -581,8 +535,9 @@ export function TsuroCanvas({
       }
 
       if (m === "match" && view) {
+        const isPlacingStart = view.step === "PlacingStart";
         const isMyTurn =
-          view.step === "Playing" &&
+          (view.step === "Playing" || view.step === "PlacingStart") &&
           viewerSeatNo !== null &&
           view.activeSeatNo === viewerSeatNo;
         const sel = selectedRef.current;
@@ -591,6 +546,53 @@ export function TsuroCanvas({
           : undefined;
         const front = view.activeFrontCell;
         const pulse = 0.55 + 0.45 * Math.sin(now / 260);
+
+        // Start-mark pin selector during PlacingStart phase
+        if (isPlacingStart && cell > 0) {
+          const pinDist = framePad * 0.48;
+          const pinR = Math.max(4.2, Math.min(8, framePad * 0.25));
+          const hitR = Math.max(12, cell * 0.24);
+          for (const mark of TSURO_ALL_START_MARKS) {
+            const occupied = view.pawns.some(
+              (p) => p.row === mark.row && p.col === mark.col && p.port === mark.port
+            );
+            if (occupied) continue;
+            const pp = portPoint(
+              boardX + mark.col * cell,
+              boardY + mark.row * cell,
+              cell,
+              mark.port
+            );
+            const out = edgeOutwardOffset(mark.port, pinDist);
+            const mx = pp.x + out.dx;
+            const my = pp.y + out.dy;
+
+            if (isMyTurn) {
+              ctx.beginPath();
+              ctx.arc(mx, my, pinR + 2.5 + pulse * 2, 0, Math.PI * 2);
+              ctx.fillStyle = `rgba(251, 191, 36, ${0.18 + 0.22 * pulse})`;
+              ctx.fill();
+
+              ctx.beginPath();
+              ctx.arc(mx, my, pinR, 0, Math.PI * 2);
+              ctx.fillStyle = "#fbbf24";
+              ctx.fill();
+              ctx.lineWidth = 1.5;
+              ctx.strokeStyle = "#1c1917";
+              ctx.stroke();
+
+              hits.push({
+                id: `tsuro-start-${mark.row}-${mark.col}-${mark.port}`,
+                shape: "rect",
+                x: mx - hitR,
+                y: my - hitR,
+                width: hitR * 2,
+                height: hitR * 2,
+                cursor: "pointer",
+              });
+            }
+          }
+        }
 
         // Highlight active front cell
         if (front && cell > 0) {
@@ -632,14 +634,22 @@ export function TsuroCanvas({
           const pp = portPoint(boardX + pawn.col * cell, boardY + pawn.row * cell, cell, pawn.port);
           // Resting pawns sit on the tile port; start pawns (empty cell) sit at the mark
           const onTile = board[pawn.row * BOARD_N + pawn.col] !== null;
-          const x = onTile ? pp.x + (px - pp.x) * 0.16 : pp.x + (px - pp.x) * 0.1;
-          const y = onTile ? pp.y + (py - pp.y) * 0.16 : pp.y + (py - pp.y) * 0.1;
+          let x: number;
+          let y: number;
+          if (onTile) {
+            x = pp.x + (px - pp.x) * 0.16;
+            y = pp.y + (py - pp.y) * 0.16;
+          } else {
+            const out = edgeOutwardOffset(pawn.port, framePad * 0.48);
+            x = pp.x + out.dx;
+            y = pp.y + out.dy;
+          }
           drawPawn(
             ctx,
             x,
             y,
             cell,
-            seatNoToColor.get(pawn.seatNo) ?? "#f59e0b",
+            seatNoToIdx.get(pawn.seatNo) ?? 0,
             seatNoToLabel.get(pawn.seatNo) ?? "?",
             active
           );
@@ -655,7 +665,7 @@ export function TsuroCanvas({
               pt.x,
               pt.y,
               cell,
-              seatNoToColor.get(mv.seatNo) ?? "#f59e0b",
+              seatNoToIdx.get(mv.seatNo) ?? 0,
               seatNoToLabel.get(mv.seatNo) ?? "?",
               false
             );
@@ -676,10 +686,12 @@ export function TsuroCanvas({
               ? handTiles[0].y - 20
               : headerH
             : (handTiles[0]?.y ?? H - 30) - 18;
-          const labelText = isMyTurn
-            ? "TAY BÀI CỦA BẠN — chạm để chọn mảnh"
-            : "TAY BÀI CỦA BẠN";
-          ctx.fillText(labelText, sideLayout ? (boardX + boardSize + 14 + W - 10) / 2 : W / 2, labelY);
+          const labelText = isPlacingStart
+            ? "TAY BÀI CỦA BẠN (xem trước khi đặt quân)"
+            : isMyTurn
+              ? "TAY BÀI CỦA BẠN — chạm để chọn mảnh"
+              : "TAY BÀI CỦA BẠN";
+          ctx.fillText(labelText, sideLayout ? (boardX + boardSize + framePad + W - 10) / 2 : W / 2, labelY);
 
           for (const ht of handTiles) {
             const legal = isMyTurn
@@ -808,6 +820,10 @@ export function TsuroCanvas({
         let prompt = "";
         if (view.step === "Finished") {
           prompt = "Ván đấu đã kết thúc";
+        } else if (isPlacingStart) {
+          prompt = isMyTurn
+            ? "Chọn 1 chốt vàng trên viền bàn để đặt vị trí xuất phát"
+            : `Đang chờ ${activeSeat?.displayName ?? "đối thủ"} chọn vị trí xuất phát...`;
         } else if (isMyTurn) {
           if (!sel.tileId) {
             prompt = "Chọn 1 mảnh đường trên tay";
@@ -822,7 +838,7 @@ export function TsuroCanvas({
         ctx.textAlign = "center";
         ctx.font = `800 11.5px ${fonts.sans}`;
         ctx.fillStyle = isMyTurn ? "#fde68a" : "#bae6fd";
-        const promptY = sideLayout ? H - 10 : boardY + boardSize + 10;
+        const promptY = sideLayout ? H - 10 : boardY + boardSize + framePad + 10;
         if (!sideLayout || promptY < H - 4) {
           ctx.fillText(prompt, sideLayout ? boardX + boardSize / 2 : W / 2, promptY, W - 16);
         }
@@ -874,7 +890,27 @@ export function TsuroCanvas({
     if (!hit) return;
     const view = stateRef.current.playerView;
     const vSeat = stateRef.current.viewerSeatNo;
-    if (!view || view.step !== "Playing" || vSeat === null || view.activeSeatNo !== vSeat) return;
+    if (!view || vSeat === null || view.activeSeatNo !== vSeat) return;
+
+    if (hit.id.startsWith("tsuro-start-") && view.step === "PlacingStart") {
+      const parts = hit.id.slice("tsuro-start-".length).split("-");
+      if (parts.length === 3) {
+        const row = Number(parts[0]);
+        const col = Number(parts[1]);
+        const port = Number(parts[2]);
+        if (Number.isInteger(row) && Number.isInteger(col) && Number.isInteger(port)) {
+          stateRef.current.onDispatchCommand({
+            type: "PLACE_START",
+            row,
+            col,
+            port,
+          });
+        }
+      }
+      return;
+    }
+
+    if (view.step !== "Playing") return;
     const sel = selectedRef.current;
 
     if (hit.id.startsWith("tsuro-place-")) {

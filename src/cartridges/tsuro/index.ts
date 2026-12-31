@@ -37,7 +37,7 @@ export const TSURO_MAX_SEATS = 8;
 /** Short "thinking" pause before a bot places its tile (pacing) */
 export const TSURO_BOT_THINK_MS = 1600;
 
-/** 8 start marks on the board edge: cell + port facing the edge */
+/** 8 evenly-spaced start marks on the board edge (used as preferred auto-picks) */
 export const TSURO_START_MARKS: readonly { row: number; col: number; port: number }[] = [
   { row: 0, col: 1, port: 0 },
   { row: 0, col: 4, port: 1 },
@@ -48,6 +48,65 @@ export const TSURO_START_MARKS: readonly { row: number; col: number; port: numbe
   { row: 4, col: 0, port: 6 },
   { row: 1, col: 0, port: 7 },
 ];
+
+/** All 48 outer-edge start marks on the 6x6 Tsuro board */
+export const TSURO_ALL_START_MARKS: readonly { row: number; col: number; port: number }[] = [
+  // Top edge (row 0, ports 0 & 1)
+  ...Array.from({ length: TSURO_BOARD_SIZE }, (_, col) => [
+    { row: 0, col, port: 0 },
+    { row: 0, col, port: 1 },
+  ]).flat(),
+  // Right edge (col 5, ports 2 & 3)
+  ...Array.from({ length: TSURO_BOARD_SIZE }, (_, row) => [
+    { row, col: TSURO_BOARD_SIZE - 1, port: 2 },
+    { row, col: TSURO_BOARD_SIZE - 1, port: 3 },
+  ]).flat(),
+  // Bottom edge (row 5, ports 4 & 5)
+  ...Array.from({ length: TSURO_BOARD_SIZE }, (_, i) => {
+    const col = TSURO_BOARD_SIZE - 1 - i;
+    return [
+      { row: TSURO_BOARD_SIZE - 1, col, port: 4 },
+      { row: TSURO_BOARD_SIZE - 1, col, port: 5 },
+    ];
+  }).flat(),
+  // Left edge (col 0, ports 6 & 7)
+  ...Array.from({ length: TSURO_BOARD_SIZE }, (_, i) => {
+    const row = TSURO_BOARD_SIZE - 1 - i;
+    return [
+      { row, col: 0, port: 6 },
+      { row, col: 0, port: 7 },
+    ];
+  }).flat(),
+];
+
+export function isValidStartMark(row: number, col: number, port: number): boolean {
+  if (!Number.isInteger(row) || !Number.isInteger(col) || !Number.isInteger(port)) {
+    return false;
+  }
+  if (row === 0 && (port === 0 || port === 1) && col >= 0 && col < TSURO_BOARD_SIZE) {
+    return true;
+  }
+  if (
+    col === TSURO_BOARD_SIZE - 1 &&
+    (port === 2 || port === 3) &&
+    row >= 0 &&
+    row < TSURO_BOARD_SIZE
+  ) {
+    return true;
+  }
+  if (
+    row === TSURO_BOARD_SIZE - 1 &&
+    (port === 4 || port === 5) &&
+    col >= 0 &&
+    col < TSURO_BOARD_SIZE
+  ) {
+    return true;
+  }
+  if (col === 0 && (port === 6 || port === 7) && row >= 0 && row < TSURO_BOARD_SIZE) {
+    return true;
+  }
+  return false;
+}
 
 function nextRng(seed: number): { value: number; nextSeed: number } {
   const nextSeed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -418,6 +477,135 @@ function advanceTurn(
   return { state: emptyFinished, events, phaseDeadlineMs: null };
 }
 
+function performPlaceStart(
+  state: TsuroState,
+  actorSeatNo: number,
+  row: number,
+  col: number,
+  port: number,
+  nowMs: number
+): CartridgeTransitionResult<TsuroState> {
+  if (state.step !== "PlacingStart") {
+    return {
+      state,
+      events: [],
+      phaseDeadlineMs: state.step === "Finished" ? null : getTurnDeadline(state.config, nowMs),
+    };
+  }
+  if (actorSeatNo !== state.activeSeatNo) {
+    return {
+      state,
+      events: [],
+      phaseDeadlineMs: getTurnDeadline(state.config, nowMs),
+    };
+  }
+  if (!isValidStartMark(row, col, port)) {
+    return {
+      state,
+      events: [],
+      phaseDeadlineMs: getTurnDeadline(state.config, nowMs),
+    };
+  }
+  const occupied = state.pawns.some(
+    (p) => p.row === row && p.col === col && p.port === port
+  );
+  if (occupied) {
+    return {
+      state,
+      events: [],
+      phaseDeadlineMs: getTurnDeadline(state.config, nowMs),
+    };
+  }
+  if (state.pawns.some((p) => p.seatNo === actorSeatNo)) {
+    return {
+      state,
+      events: [],
+      phaseDeadlineMs: getTurnDeadline(state.config, nowMs),
+    };
+  }
+
+  const actor = state.seats.find((s) => s.seatNo === actorSeatNo);
+  if (!actor) {
+    return {
+      state,
+      events: [],
+      phaseDeadlineMs: getTurnDeadline(state.config, nowMs),
+    };
+  }
+
+  const nextPawns: TsuroPawnState[] = [
+    ...state.pawns,
+    { seatNo: actorSeatNo, row, col, port, alive: true },
+  ];
+
+  const placedSet = new Set(nextPawns.map((p) => p.seatNo));
+  const actorIdx = Math.max(
+    0,
+    state.seats.findIndex((s) => s.seatNo === actorSeatNo)
+  );
+  let nextUnplaced: TsuroSeatState | undefined;
+  for (let step = 1; step <= state.seats.length; step++) {
+    const cand = state.seats[(actorIdx + step) % state.seats.length];
+    if (!placedSet.has(cand.seatNo)) {
+      nextUnplaced = cand;
+      break;
+    }
+  }
+
+  if (nextUnplaced) {
+    const events: MatchEventRecord[] = [
+      {
+        eventType: "TSURO_START_PLACED",
+        message: `${actor.displayName} đã chọn vị trí xuất phát.`,
+        visibleToSeatNos: "all",
+      },
+    ];
+    return {
+      state: {
+        ...state,
+        pawns: nextPawns,
+        activeSeatNo: nextUnplaced.seatNo,
+      },
+      events,
+      phaseDeadlineMs: getTurnDeadline(state.config, nowMs),
+    };
+  }
+
+  // All seats placed -> transition to Playing starting with whoever placed first
+  const firstSeat = nextPawns[0]?.seatNo ?? state.seats[0]?.seatNo ?? actorSeatNo;
+  const events: MatchEventRecord[] = [
+    {
+      eventType: "TSURO_START_PLACED",
+      message: `${actor.displayName} đã chọn vị trí xuất phát. Bắt đầu đặt mảnh đường!`,
+      visibleToSeatNos: "all",
+    },
+  ];
+  return {
+    state: {
+      ...state,
+      step: "Playing",
+      turnNumber: 1,
+      activeSeatNo: firstSeat,
+      pawns: nextPawns,
+    },
+    events,
+    phaseDeadlineMs: getTurnDeadline(state.config, nowMs),
+  };
+}
+
+function chooseAutoStartMark(state: TsuroState): { row: number; col: number; port: number } {
+  const isFree = (m: { row: number; col: number; port: number }) =>
+    !state.pawns.some((p) => p.row === m.row && p.col === m.col && p.port === m.port);
+  // Prefer evenly spaced marks first, otherwise any unoccupied edge mark
+  const freePreferred = TSURO_START_MARKS.filter(isFree);
+  if (freePreferred.length > 0) {
+    const r = nextRng(state.rngState || 1337);
+    return freePreferred[Math.floor(r.value * freePreferred.length)];
+  }
+  const freeAll = TSURO_ALL_START_MARKS.filter(isFree);
+  return freeAll[0] ?? TSURO_START_MARKS[0];
+}
+
 function performPlace(
   state: TsuroState,
   actorSeatNo: number,
@@ -425,8 +613,12 @@ function performPlace(
   rawRotation: number,
   nowMs: number
 ): CartridgeTransitionResult<TsuroState> {
-  if (state.step === "Finished") {
-    return { state, events: [], phaseDeadlineMs: null };
+  if (state.step !== "Playing") {
+    return {
+      state,
+      events: [],
+      phaseDeadlineMs: state.step === "Finished" ? null : getTurnDeadline(state.config, nowMs),
+    };
   }
   if (actorSeatNo !== state.activeSeatNo) {
     return {
@@ -672,36 +864,24 @@ export const tsuroCartridge: GameCartridge<
       }
     }
 
-    const pawns: TsuroPawnState[] = seats.map((s, i) => {
-      const markIndex =
-        seatCount >= 8
-          ? i
-          : Math.round((i * 8) / Math.max(1, seatCount)) % 8;
-      const mark = TSURO_START_MARKS[markIndex];
-      return {
-        seatNo: s.seatNo,
-        row: mark.row,
-        col: mark.col,
-        port: mark.port,
-        alive: true,
-      };
-    });
-
-    const firstSeat = seatStates[0]?.seatNo ?? 1;
+    const firstPick = nextRng(nextSeed || 1337);
+    const firstIdx = Math.floor(firstPick.value * Math.max(1, seatStates.length));
+    const firstSeat = seatStates[firstIdx]?.seatNo ?? seatStates[0]?.seatNo ?? 1;
+    const firstName = seatStates[firstIdx]?.displayName ?? "Người chơi 1";
     const state: TsuroState = {
       config: safeConfig,
-      step: "Playing",
+      step: "PlacingStart",
       turnNumber: 1,
       activeSeatNo: firstSeat,
       board: new Array<TsuroTilePlacement | null>(TSURO_CELL_COUNT).fill(null),
       deck,
       seats: seatStates,
-      pawns,
+      pawns: [],
       winnerSeatNos: [],
       winReasonVi: "",
       lastMove: null,
       moveSeq: 0,
-      rngState: nextSeed,
+      rngState: firstPick.nextSeed,
     };
 
     return {
@@ -709,7 +889,7 @@ export const tsuroCartridge: GameCartridge<
       events: [
         {
           eventType: "TSURO_STARTED",
-          message: `Ván Tsuro bắt đầu với ${seatCount} người chơi! Mỗi người cầm 3 mảnh đường.`,
+          message: `Ván Tsuro bắt đầu với ${seatCount} người chơi! ${firstName} đi đầu — hãy lần lượt chọn vị trí xuất phát trên viền bàn.`,
           visibleToSeatNos: "all",
         },
       ],
@@ -720,6 +900,16 @@ export const tsuroCartridge: GameCartridge<
   reduce({ state, command, actorSeatNo, nowMs }) {
     if (state.step === "Finished") {
       return { state, events: [], phaseDeadlineMs: null };
+    }
+    if (command.type === "PLACE_START") {
+      return performPlaceStart(
+        state,
+        actorSeatNo,
+        command.row,
+        command.col,
+        command.port,
+        nowMs
+      );
     }
     if (command.type === "PLACE_TILE") {
       return performPlace(
@@ -740,6 +930,17 @@ export const tsuroCartridge: GameCartridge<
   onPhaseTimeout({ state, nowMs }) {
     if (state.step === "Finished") {
       return { state, events: [], phaseDeadlineMs: null };
+    }
+    if (state.step === "PlacingStart") {
+      const mark = chooseAutoStartMark(state);
+      return performPlaceStart(
+        state,
+        state.activeSeatNo,
+        mark.row,
+        mark.col,
+        mark.port,
+        nowMs
+      );
     }
     const move = chooseAutoMove(state, state.activeSeatNo);
     if (move) {

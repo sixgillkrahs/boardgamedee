@@ -31,9 +31,10 @@ export const TSURO_PORT_DELTA: readonly [number, number][] = [
 export const TSURO_CROSS_PORT: readonly number[] = [5, 4, 7, 6, 1, 0, 3, 2];
 
 /**
- * Port pairings read from the tile art sheet (public/sprites/tsuro-tiles.webp).
- * Entry i is the tile "ts-0(i+1)" in the same row-major order as the sheet,
- * and pair[p] is the partner physical port of port p in the unrotated art.
+ * All 35 mathematically unique Tsuro path tiles (4 pairings of 8 ports,
+ * pairwise distinct up to 90-degree rotations).
+ * Entry i is tile "ts-0(i+1)", and pair[p] is the partner physical port of port p
+ * in rotation 0.
  */
 const TSURO_TILE_PAIRS: readonly number[][] = [
   [4, 3, 5, 1, 0, 2, 7, 6], // ts-01
@@ -47,12 +48,12 @@ const TSURO_TILE_PAIRS: readonly number[][] = [
   [6, 2, 1, 5, 7, 3, 0, 4], // ts-09
   [5, 2, 1, 6, 7, 0, 3, 4], // ts-10
   [2, 5, 0, 4, 3, 1, 7, 6], // ts-11
-  [1, 0, 3, 2, 5, 4, 7, 6], // ts-12
-  [1, 0, 7, 6, 5, 4, 3, 2], // ts-13
+  [4, 5, 3, 2, 0, 1, 7, 6], // ts-12
+  [1, 0, 3, 2, 6, 7, 4, 5], // ts-13
   [5, 4, 7, 6, 1, 0, 3, 2], // ts-14
-  [6, 7, 5, 4, 3, 2, 0, 1], // ts-15
+  [2, 3, 0, 1, 7, 6, 5, 4], // ts-15
   [1, 0, 3, 2, 7, 6, 5, 4], // ts-16
-  [1, 0, 4, 5, 2, 3, 7, 6], // ts-17
+  [3, 6, 5, 0, 7, 2, 1, 4], // ts-17
   [6, 4, 5, 7, 1, 2, 0, 3], // ts-18
   [2, 4, 0, 6, 1, 7, 3, 5], // ts-19
   [2, 7, 0, 6, 5, 4, 3, 1], // ts-20
@@ -60,8 +61,8 @@ const TSURO_TILE_PAIRS: readonly number[][] = [
   [6, 7, 4, 5, 2, 3, 0, 1], // ts-22
   [1, 0, 3, 2, 5, 4, 7, 6], // ts-23
   [3, 5, 6, 0, 7, 1, 2, 4], // ts-24
-  [7, 5, 6, 4, 3, 1, 2, 0], // ts-25
-  [3, 7, 4, 0, 2, 6, 5, 1], // ts-26
+  [4, 2, 1, 7, 0, 6, 5, 3], // ts-25
+  [4, 5, 6, 7, 0, 1, 2, 3], // ts-26
   [6, 3, 5, 1, 7, 2, 0, 4], // ts-27
   [6, 5, 4, 7, 2, 1, 0, 3], // ts-28
   [7, 4, 6, 5, 1, 3, 2, 0], // ts-29
@@ -70,7 +71,7 @@ const TSURO_TILE_PAIRS: readonly number[][] = [
   [5, 2, 1, 4, 3, 0, 7, 6], // ts-32
   [3, 4, 5, 0, 1, 2, 7, 6], // ts-33
   [7, 2, 1, 4, 3, 6, 5, 0], // ts-34
-  [6, 2, 1, 5, 7, 3, 0, 4], // ts-35
+  [4, 5, 7, 6, 0, 1, 3, 2], // ts-35
 ];
 
 export const TSURO_TILES: readonly TsuroTileDef[] = TSURO_TILE_PAIRS.map(

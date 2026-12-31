@@ -311,8 +311,8 @@ export function TsuroRulesContent() {
       body: "Dẫn quân của bạn đi an toàn trên bàn 6×6. Người cuối cùng còn quân trên bàn sẽ chiến thắng.",
     },
     {
-      title: "2. Lượt chơi",
-      body: "Mỗi người cầm 3 mảnh đường. Đến lượt, bạn úp mảnh đường vào ô trống ngay trước quân của mình (được xoay 0°/90°/180°/270°).",
+      title: "2. Chọn vị trí & Lượt chơi",
+      body: "Mỗi người cầm 3 mảnh đường và lần lượt chọn 1 chốt trên viền bàn làm vị trí xuất phát. Đến lượt, bạn úp mảnh đường vào ô trống ngay trước quân của mình (được xoay 0°/90°/180°/270°).",
     },
     {
       title: "3. Di chuyển",

@@ -10,7 +10,7 @@ export interface TsuroTilePlacement {
   rotation: number;
 }
 
-export type TsuroStep = "Playing" | "Finished";
+export type TsuroStep = "PlacingStart" | "Playing" | "Finished";
 
 export interface TsuroSeatState {
   seatNo: number;
@@ -66,6 +66,7 @@ export interface TsuroState {
 }
 
 export type TsuroCommand =
+  | { type: "PLACE_START"; row: number; col: number; port: number }
   | { type: "PLACE_TILE"; tileId: string; rotation: number };
 
 export interface TsuroSeatView {

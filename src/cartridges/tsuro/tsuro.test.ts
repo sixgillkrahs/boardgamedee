@@ -16,11 +16,25 @@ const SEATS_2P = [
 ];
 
 function init2p(seedValue = 0.37, nowMs = 1000) {
-  return tsuroCartridge.createInitialState({
+  const init = tsuroCartridge.createInitialState({
     config: tsuroCartridge.defaultConfig(2),
     seats: SEATS_2P,
     nowMs,
     rng: () => seedValue,
+  });
+  const first = init.state.activeSeatNo;
+  const second = first === 1 ? 2 : 1;
+  const p1 = tsuroCartridge.reduce({
+    state: init.state,
+    command: { type: "PLACE_START", row: 0, col: 1, port: 0 },
+    actorSeatNo: first,
+    nowMs: nowMs + 100,
+  });
+  return tsuroCartridge.reduce({
+    state: p1.state,
+    command: { type: "PLACE_START", row: 5, col: 4, port: 4 },
+    actorSeatNo: second,
+    nowMs: nowMs + 200,
   });
 }
 
@@ -28,6 +42,76 @@ describe("Tsuro Cartridge", () => {
   it("has 35 unique tiles, deals 3 per player and places pawns on start marks", () => {
     expect(TSURO_TILES).toHaveLength(35);
     expect(new Set(TSURO_TILES.map((t) => t.id)).size).toBe(35);
+
+    // Every tile must be a valid involution without self-loops, and all 35 must be unique up to rotation
+    const canonicalKeys = new Set<string>();
+    for (const tile of TSURO_TILES) {
+      expect(tile.pair).toHaveLength(8);
+      for (let p = 0; p < 8; p++) {
+        expect(tile.pair[p]).not.toBe(p);
+        expect(tile.pair[tile.pair[p]]).toBe(p);
+      }
+      let best = "";
+      for (let rot = 0; rot < 4; rot++) {
+        const shift = rot * 2;
+        const rotated = Array.from({ length: 8 }, (_, i) => (tile.pair[(i - shift + 8) % 8] + shift) % 8).join(",");
+        if (!best || rotated < best) best = rotated;
+      }
+      canonicalKeys.add(best);
+    }
+    expect(canonicalKeys.size).toBe(35);
+
+    const raw = tsuroCartridge.createInitialState({
+      config: tsuroCartridge.defaultConfig(2),
+      seats: SEATS_2P,
+      nowMs: 1000,
+      rng: () => 0.37,
+    });
+    expect(raw.state.step).toBe("PlacingStart");
+    expect(raw.state.pawns).toHaveLength(0);
+    const first = raw.state.activeSeatNo;
+    const second = first === 1 ? 2 : 1;
+    expect([1, 2]).toContain(first);
+
+    // Reject invalid or occupied start positions
+    const badStart = tsuroCartridge.reduce({
+      state: raw.state,
+      command: { type: "PLACE_START", row: 2, col: 2, port: 0 },
+      actorSeatNo: first,
+      nowMs: 1050,
+    });
+    expect(badStart.state.pawns).toHaveLength(0);
+
+    const afterP1 = tsuroCartridge.reduce({
+      state: raw.state,
+      command: { type: "PLACE_START", row: 0, col: 1, port: 0 },
+      actorSeatNo: first,
+      nowMs: 1100,
+    });
+    expect(afterP1.state.step).toBe("PlacingStart");
+    expect(afterP1.state.activeSeatNo).toBe(second);
+
+    // Cannot place on first player's occupied mark
+    const dupMark = tsuroCartridge.reduce({
+      state: afterP1.state,
+      command: { type: "PLACE_START", row: 0, col: 1, port: 0 },
+      actorSeatNo: second,
+      nowMs: 1150,
+    });
+    expect(dupMark.state.pawns).toHaveLength(1);
+
+    // Randomization can pick different first players across seeds
+    const firstSeats = new Set<number>();
+    for (let s = 1; s <= 10; s++) {
+      const probe = tsuroCartridge.createInitialState({
+        config: tsuroCartridge.defaultConfig(2),
+        seats: SEATS_2P,
+        nowMs: 1000,
+        rng: () => s / 11,
+      });
+      firstSeats.add(probe.state.activeSeatNo);
+    }
+    expect(firstSeats.size).toBe(2);
 
     const init = init2p();
     expect(init.state.step).toBe("Playing");
@@ -55,24 +139,27 @@ describe("Tsuro Cartridge", () => {
 
   it("places a tile, moves the pawn, refills the hand and advances the turn", () => {
     const init = init2p();
-    const legal = listLegalMovesForSeat(init.state, 1);
+    const first = init.state.activeSeatNo;
+    const second = first === 1 ? 2 : 1;
+    const legal = listLegalMovesForSeat(init.state, first);
     expect(legal.length).toBeGreaterThan(0);
     const { tileId, rotations } = legal[0];
     const res = tsuroCartridge.reduce({
       state: init.state,
       command: { type: "PLACE_TILE", tileId, rotation: rotations[0] },
-      actorSeatNo: 1,
+      actorSeatNo: first,
       nowMs: 2000,
     });
     expect(res.state.step).toBe("Playing");
-    expect(res.state.activeSeatNo).toBe(2);
+    expect(res.state.activeSeatNo).toBe(second);
     expect(res.state.turnNumber).toBe(2);
     expect(res.state.board.some((c) => c !== null)).toBe(true);
-    expect(res.state.seats[0].hand).toHaveLength(3);
-    expect(res.state.seats[0].hand).not.toContain(tileId);
+    const firstSeatObj = res.state.seats.find((s) => s.seatNo === first)!;
+    expect(firstSeatObj.hand).toHaveLength(3);
+    expect(firstSeatObj.hand).not.toContain(tileId);
     expect(res.state.deck).toHaveLength(28);
     expect(res.state.lastMove?.tileId).toBe(tileId);
-    expect(res.state.lastMove?.textVi).toContain("Minh");
+    expect(res.state.lastMove?.textVi).toContain(firstSeatObj.displayName);
     // Total tiles conserved
     const totalHands = res.state.seats.reduce((n, s) => n + s.hand.length, 0);
     const boardCount = res.state.board.filter(Boolean).length;
@@ -83,42 +170,39 @@ describe("Tsuro Cartridge", () => {
     // Find a deterministic seed where the first player holds a tile with a deadly rotation
     let found: { state: TsuroState; legalMoves: ReturnType<typeof listLegalMovesForSeat> } | null = null;
     for (let k = 1; k < 80 && !found; k++) {
-      const init = tsuroCartridge.createInitialState({
-        config: tsuroCartridge.defaultConfig(2),
-        seats: SEATS_2P,
-        nowMs: 1000,
-        rng: () => k / 100,
-      });
-      const hand = init.state.seats[0].hand;
+      const init = init2p(k / 100, 1000);
+      const first = init.state.activeSeatNo;
+      const hand = init.state.seats.find((s) => s.seatNo === first)!.hand;
       let deaths = 0;
       for (const t of hand) {
         for (let rot = 0; rot < 4; rot++) {
-          const out = getPlacementOutcome(init.state, 1, t, rot);
+          const out = getPlacementOutcome(init.state, first, t, rot);
           if (out && !out.activeSurvives) deaths += 1;
         }
       }
       if (deaths > 0) {
         found = {
           state: init.state,
-          legalMoves: listLegalMovesForSeat(init.state, 1),
+          legalMoves: listLegalMovesForSeat(init.state, first),
         };
       }
     }
     expect(found).not.toBeNull();
     const { state, legalMoves } = found!;
+    const active = state.activeSeatNo;
     // Every legal rotation listed survives
     for (const m of legalMoves) {
       for (const rot of m.rotations) {
-        const out = getPlacementOutcome(state, 1, m.tileId, rot);
+        const out = getPlacementOutcome(state, active, m.tileId, rot);
         expect(out?.activeSurvives).toBe(true);
       }
     }
     // A deadly rotation is not in the legal list and its command is rejected
-    const hand = state.seats[0].hand;
+    const hand = state.seats.find((s) => s.seatNo === active)!.hand;
     let deadly: { tileId: string; rotation: number } | null = null;
     for (const t of hand) {
       for (let rot = 0; rot < 4; rot++) {
-        const out = getPlacementOutcome(state, 1, t, rot);
+        const out = getPlacementOutcome(state, active, t, rot);
         if (out && !out.activeSurvives) deadly = { tileId: t, rotation: rot };
       }
     }
@@ -134,7 +218,7 @@ describe("Tsuro Cartridge", () => {
         tileId: deadly!.tileId,
         rotation: deadly!.rotation,
       },
-      actorSeatNo: 1,
+      actorSeatNo: active,
       nowMs: 2000,
     });
     expect(res.state).toBe(state);
@@ -142,14 +226,17 @@ describe("Tsuro Cartridge", () => {
 
   it("eliminates a pawn that leaves the board, returns hand to deck and ends the match", () => {
     const init = init2p();
-    const startCell = getFrontCell(init.state.board, init.state.pawns[0])!;
+    const active = init.state.activeSeatNo;
+    const other = active === 1 ? 2 : 1;
+    const activePawn = init.state.pawns.find((p) => p.seatNo === active)!;
+    const startCell = getFrontCell(init.state.board, activePawn)!;
     // Pick a tile where every rotation is deadly (e.g. a tile whose four pairs
     // each join two ports on the same side), so the forced hand has no safe move
     let deadly: { tileId: string; rotation: number } | null = null;
     for (const t of TSURO_TILES) {
       let killed = 0;
       for (let rot = 0; rot < 4; rot++) {
-        const probe = getPlacementOutcome(init.state, 1, t.id, rot);
+        const probe = getPlacementOutcome(init.state, active, t.id, rot);
         if (probe && !probe.activeSurvives) {
           killed += 1;
           if (killed === 4) deadly = { tileId: t.id, rotation: rot };
@@ -158,14 +245,13 @@ describe("Tsuro Cartridge", () => {
       if (deadly) break;
     }
     expect(deadly).not.toBeNull();
-    // Give seat 1 a hand of only deadly tile(s) so the deadly placement is forced/legal
+    // Give active seat a hand of only deadly tile(s) so the deadly placement is forced/legal
     const handIds = [deadly!.tileId, deadly!.tileId, deadly!.tileId];
     const forced: TsuroState = {
       ...init.state,
-      seats: [
-        { ...init.state.seats[0], hand: handIds },
-        init.state.seats[1],
-      ],
+      seats: init.state.seats.map((s) =>
+        s.seatNo === active ? { ...s, hand: handIds } : s
+      ),
     };
     void startCell;
     const res = tsuroCartridge.reduce({
@@ -175,17 +261,18 @@ describe("Tsuro Cartridge", () => {
         tileId: deadly!.tileId,
         rotation: deadly!.rotation,
       },
-      actorSeatNo: 1,
+      actorSeatNo: active,
       nowMs: 2000,
     });
-    expect(res.state.seats[0].alive).toBe(false);
-    expect(res.state.seats[0].hand).toEqual([]);
-    expect(res.state.pawns[0].alive).toBe(false);
-    expect(res.state.lastMove?.eliminatedSeatNos).toContain(1);
+    expect(res.state.seats.find((s) => s.seatNo === active)!.alive).toBe(false);
+    expect(res.state.seats.find((s) => s.seatNo === active)!.hand).toEqual([]);
+    expect(res.state.pawns.find((p) => p.seatNo === active)!.alive).toBe(false);
+    expect(res.state.lastMove?.eliminatedSeatNos).toContain(active);
     expect(res.state.step).toBe("Finished");
-    expect(res.state.winnerSeatNos).toEqual([2]);
+    expect(res.state.winnerSeatNos).toEqual([other]);
     expect(tsuroCartridge.isMatchOver(res.state)).toBe(true);
-    expect(tsuroCartridge.getWinningFaction(res.state)).toBe("Lan");
+    const otherName = init.state.seats.find((s) => s.seatNo === other)!.displayName;
+    expect(tsuroCartridge.getWinningFaction(res.state)).toBe(otherName);
   });
 
   it("moves other pawns adjacent to the placed tile and handles collisions", () => {
@@ -290,44 +377,65 @@ describe("Tsuro Cartridge", () => {
     let cur = init;
     let nowMs = 5000;
     for (let guard = 0; guard < 200 && cur.state.step !== "Finished"; guard++) {
+      const prevStep = cur.state.step;
+      const prevMoveSeq = cur.state.moveSeq;
+      const prevPawnsLen = cur.state.pawns.length;
       const next = tsuroCartridge.autoActBots!({
         current: cur,
         botSeatNos: [1, 2],
         nowMs,
       });
-      expect(next.state.moveSeq).toBe(cur.state.moveSeq);
+      expect(next.state.moveSeq).toBe(prevMoveSeq);
       expect(next.phaseDeadlineMs).not.toBeNull();
       nowMs = (next.phaseDeadlineMs ?? nowMs) + 1;
       const res = tsuroCartridge.onPhaseTimeout({ state: next.state, nowMs });
-      expect(res.state.moveSeq).toBe(cur.state.moveSeq + 1);
+      if (prevStep === "PlacingStart") {
+        expect(res.state.pawns.length).toBe(prevPawnsLen + 1);
+      } else {
+        expect(res.state.moveSeq).toBe(prevMoveSeq + 1);
+      }
       cur = res;
     }
     expect(cur.state.step).toBe("Finished");
     expect(cur.state.winnerSeatNos.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("onPhaseTimeout places a tile for the active seat", () => {
+  it("onPhaseTimeout places a start pawn or tile for the active seat", () => {
+    const raw = tsuroCartridge.createInitialState({
+      config: tsuroCartridge.defaultConfig(2),
+      seats: SEATS_2P,
+      nowMs: 1000,
+      rng: () => 0.21,
+    });
+    const afterStart = tsuroCartridge.onPhaseTimeout({ state: raw.state, nowMs: 1500 });
+    expect(afterStart.state.pawns).toHaveLength(1);
+    expect(afterStart.state.activeSeatNo).not.toBe(raw.state.activeSeatNo);
+
     const init = init2p(0.21, 1000);
     const res = tsuroCartridge.onPhaseTimeout({ state: init.state, nowMs: 2000 });
     expect(res.state.moveSeq).toBe(1);
     expect(res.state.turnNumber).toBe(2);
-    expect(res.state.activeSeatNo).toBe(2);
+    expect(res.state.activeSeatNo).not.toBe(init.state.activeSeatNo);
     expect(res.phaseDeadlineMs).not.toBeNull();
   });
 
   it("projectView hides other hands and exposes legalMoves only to the active viewer", () => {
     const init = init2p(0.44, 1000);
-    const viewP1 = tsuroCartridge.projectView({ state: init.state, viewerSeatNo: 1 });
-    expect(viewP1.seats[0].hand).toEqual(init.state.seats[0].hand);
-    expect(viewP1.seats[1].hand).toBeNull();
-    expect(viewP1.seats[1].handCount).toBe(3);
-    expect(viewP1.legalMoves.length).toBeGreaterThan(0);
-    expect(viewP1.activeFrontCell).not.toBeNull();
-    expect(viewP1.deckCount).toBe(29);
+    const active = init.state.activeSeatNo;
+    const other = active === 1 ? 2 : 1;
+    const viewActive = tsuroCartridge.projectView({ state: init.state, viewerSeatNo: active });
+    const activeIdx = init.state.seats.findIndex((s) => s.seatNo === active);
+    const otherIdx = 1 - activeIdx;
+    expect(viewActive.seats[activeIdx].hand).toEqual(init.state.seats[activeIdx].hand);
+    expect(viewActive.seats[otherIdx].hand).toBeNull();
+    expect(viewActive.seats[otherIdx].handCount).toBe(3);
+    expect(viewActive.legalMoves.length).toBeGreaterThan(0);
+    expect(viewActive.activeFrontCell).not.toBeNull();
+    expect(viewActive.deckCount).toBe(29);
 
-    const viewP2 = tsuroCartridge.projectView({ state: init.state, viewerSeatNo: 2 });
-    expect(viewP2.seats[0].hand).toBeNull();
-    expect(viewP2.seats[1].hand).toEqual(init.state.seats[1].hand);
-    expect(viewP2.legalMoves).toEqual([]);
+    const viewOther = tsuroCartridge.projectView({ state: init.state, viewerSeatNo: other });
+    expect(viewOther.seats[activeIdx].hand).toBeNull();
+    expect(viewOther.seats[otherIdx].hand).toEqual(init.state.seats[otherIdx].hand);
+    expect(viewOther.legalMoves).toEqual([]);
   });
 });
