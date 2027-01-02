@@ -9,6 +9,7 @@ import {
   type HitRegion,
 } from "@/canvas/engine";
 import {
+  drawZucZacAttackTopCardPill2D,
   drawZucZacCard2D,
   drawZucZacCoin2D,
   drawZucZacDie2D,
@@ -876,13 +877,13 @@ export function ZucZacCanvas({
           ctx.font = `900 ${ph < 42 ? 12 : 13.5}px ${fonts.mono}`;
           ctx.fillText(`${seat.score}đ`, px + pw - 8, py + Math.min(13, ph * 0.3));
 
-          // Bottom metadata row: Card count, Gold/Red tokens, Arena lives, or Attack STEAL button!
+          // Bottom metadata row: Card count, Gold/Red tokens, Arena lives, or Attack STEAL / Top-Card Dice Hint pill!
           const botY = py + ph - Math.min(13, ph * 0.3);
           if (canSteal && topCard) {
             const stId = `zz-steal-${seat.seatNo}`;
             const stHov = hoveredIdRef.current === stId;
             const stW = pw - 12;
-            const stH = Math.max(17, Math.min(22, Math.round(ph * 0.44)));
+            const stH = Math.max(19, Math.min(24, Math.round(ph * 0.44)));
             const stY = py + ph - stH - 4;
             newHitRegions.push({
               id: stId,
@@ -894,18 +895,38 @@ export function ZucZacCanvas({
               cursor: "pointer",
               data: { type: "steal-card", targetSeatNo: seat.seatNo },
             });
-            drawRoundedRect(ctx, px + 6, stY, stW, stH, 6);
-            ctx.fillStyle = stHov ? "#f43f5e" : "#e11d48";
-            ctx.fill();
-            ctx.textAlign = "center";
-            ctx.fillStyle = "#ffffff";
-            ctx.font = `900 9.5px ${fonts.sans}`;
-            ctx.fillText(
-              `CƯỚP "${topCard.nameVi}" (+${topCard.points}đ)`,
-              px + pw / 2,
-              stY + stH / 2 + 0.5,
-              stW - 8
-            );
+            drawZucZacAttackTopCardPill2D(ctx, px + 6, stY, stW, stH, topCard, {
+              canSteal: true,
+              hovered: stHov,
+            });
+          } else if (pv.mode === "attack" && topCard) {
+            const pillH = Math.max(18, Math.min(22, Math.round(ph * 0.42)));
+            const pillY = py + ph - pillH - 4;
+            const countText = `${seat.claimedCards.length} lá`;
+            ctx.textAlign = "left";
+            ctx.fillStyle = "#94a3b8";
+            ctx.font = `700 9.5px ${fonts.sans}`;
+            const countW = Math.ceil(ctx.measureText(countText).width) + 6;
+            ctx.fillText(countText, px + 8, pillY + pillH / 2 + 0.5);
+
+            const pillX = px + 8 + countW;
+            const pillW = Math.max(64, pw - 14 - countW);
+            const inspId = `zz-top-insp-${seat.seatNo}`;
+            const inspHov = hoveredIdRef.current === inspId;
+            newHitRegions.push({
+              id: inspId,
+              shape: "rect",
+              x: pillX,
+              y: pillY,
+              width: pillW,
+              height: pillH,
+              cursor: "pointer",
+              data: { type: "inspect-card", cardId: topCard.id },
+            });
+            drawZucZacAttackTopCardPill2D(ctx, pillX, pillY, pillW, pillH, topCard, {
+              canSteal: false,
+              hovered: inspHov,
+            });
           } else {
             ctx.textAlign = "left";
             ctx.fillStyle = "#94a3b8";
@@ -914,7 +935,6 @@ export function ZucZacCanvas({
             if (pv.mode === "arena") parts.push(`${seat.lives} mạng`);
             if (seat.goldTokens > 0) parts.push(`Vàng×${seat.goldTokens}`);
             if (seat.redTokens > 0) parts.push(`Đỏ×${seat.redTokens}`);
-            if (pv.mode === "attack" && topCard) parts.push(`Trên: ${topCard.nameVi}`);
             ctx.fillText(parts.join(" • "), px + 8, botY, pw - 16);
           }
         };
@@ -968,7 +988,7 @@ export function ZucZacCanvas({
 
           // 2. Player Scoreboard Row
           const pTop = 54;
-          const pH = 48;
+          const pH = pv.mode === "attack" ? 56 : 48;
           const pGap = 8;
           const pCols = pv.seats.length;
           const pW = Math.min(260, Math.floor((width - pad * 2 - (pCols - 1) * pGap) / pCols));
@@ -1045,7 +1065,10 @@ export function ZucZacCanvas({
           const pCols = pv.seats.length >= 4 ? 2 : 1;
           const pRows = Math.ceil(pv.seats.length / pCols);
           const pTileW = (leftW - (pCols - 1) * pGap) / pCols;
-          const pTileH = Math.min(54, Math.floor((pAvailH - (pRows - 1) * pGap) / pRows));
+          const pTileH = Math.min(
+            pv.mode === "attack" ? 58 : 54,
+            Math.floor((pAvailH - (pRows - 1) * pGap) / pRows)
+          );
           pv.seats.forEach((seat, idx) => {
             const r = Math.floor(idx / pCols);
             const c = idx % pCols;
@@ -1121,7 +1144,14 @@ export function ZucZacCanvas({
           const pRows = Math.ceil(pv.seats.length / pCols);
           const pGap = 5;
           const pTileW = (innerW - (pCols - 1) * pGap) / pCols;
-          const pTileH = pRows === 1 ? 46 : 40;
+          const pTileH =
+            pv.mode === "attack"
+              ? pRows === 1
+                ? 56
+                : 48
+              : pRows === 1
+                ? 46
+                : 40;
           pv.seats.forEach((seat, idx) => {
             const r = Math.floor(idx / pCols);
             const c = idx % pCols;

@@ -608,7 +608,7 @@ export class ImplodingKittensFxEngine {
         this.spawnBlackHoleImplosion(drawCenter.x, drawCenter.y, 75);
         this.spawnRing(nowMs, drawCenter.x, drawCenter.y, 220, 12, "#818cf8", 5, 700);
         this.spawnRing(nowMs + 110, actorPos.x, actorPos.y, 14, 165, "#a5b4fc", 4, 620);
-        this.shuffleRiffle = { startMs: nowMs + 280, durationMs: 760 };
+        this.shuffleRiffle = { startMs: nowMs + 340, durationMs: 1750 };
         // Visual card-backs sucked from victim's seat back into the Draw Pile!
         for (let k = 0; k < 4; k++) {
           this.spawnFlyingCard({
@@ -728,7 +728,7 @@ export class ImplodingKittensFxEngine {
         this.spawnExplosion(drawCenter.x, drawCenter.y, 56);
         this.spawnRing(nowMs, drawCenter.x, drawCenter.y, 14, 210, "#fde047", 5, 680);
         this.spawnRing(nowMs + 100, drawCenter.x, drawCenter.y, 10, 160, "#ef4444", 4, 580);
-        this.shuffleRiffle = { startMs: nowMs, durationMs: 750 };
+        this.shuffleRiffle = { startMs: nowMs + 240, durationMs: 1750 };
         this.spawnStamp(
           nowMs,
           "BOM NGUYÊN TỬ!",
@@ -739,6 +739,31 @@ export class ImplodingKittensFxEngine {
             subtitle: "Tất cả Mèo Nổ đã bị đẩy lên ĐỈNH bộ bài!",
             bgHex: "rgba(66, 32, 6, 0.95)",
             durationMs: 2050,
+          }
+        );
+        break;
+      }
+
+      case "SHUFFLE_DECK": {
+        this.shuffleRiffle = { startMs: nowMs + 120, durationMs: 1750 };
+        this.spawnSparkles(
+          drawCenter.x,
+          drawCenter.y,
+          ["#f59e0b", "#fde047", "#ffffff"],
+          26,
+          145
+        );
+        this.spawnRing(nowMs + 120, drawCenter.x, drawCenter.y, 16, 130, "#fbbf24", 3.5, 720);
+        this.spawnStamp(
+          nowMs,
+          "XÁO BỘ BÀI!",
+          "#fde68a",
+          anchors.center.x,
+          anchors.center.y - 32,
+          {
+            subtitle: anim.messageVi,
+            bgHex: "rgba(67, 20, 7, 0.92)",
+            durationMs: 1700,
           }
         );
         break;
@@ -1207,22 +1232,37 @@ export class ImplodingKittensFxEngine {
         );
 
         // Card-specific signature VFX!
-        if (cardType === "shuffle" || cardType === "shuffle_now") {
-          this.shuffleRiffle = { startMs: nowMs + 140, durationMs: 780 };
+        const effectiveType = anim.mimicCardType ?? cardType;
+        if (
+          effectiveType === "shuffle" ||
+          effectiveType === "shuffle_now" ||
+          effectiveType === "fossil_restoration" ||
+          effectiveType === "grave_robber"
+        ) {
+          this.shuffleRiffle = { startMs: nowMs + 200, durationMs: 1750 };
           this.spawnSparkles(
             drawCenter.x,
             drawCenter.y,
             ["#f59e0b", "#fde047", "#ffffff"],
-            24,
-            135
+            26,
+            145
           );
+          this.spawnRing(nowMs + 200, drawCenter.x, drawCenter.y, 16, 130, "#fbbf24", 3.5, 720);
+          const stampTitle =
+            effectiveType === "shuffle_now"
+              ? "XÁO BÀI NGAY!"
+              : effectiveType === "fossil_restoration"
+                ? "PHỤC HỒI & XÁO BÀI!"
+                : effectiveType === "grave_robber"
+                  ? "TRỘM MỘ & XÁO BÀI!"
+                  : "TRÁO BÀI!";
           this.spawnStamp(
             nowMs,
-            cardType === "shuffle_now" ? "XÁO BÀI NGAY!" : "TRÁO BÀI!",
+            stampTitle,
             "#fdba74",
             anchors.center.x,
             anchors.center.y - 32,
-            { bgHex: "rgba(67, 20, 7, 0.92)", durationMs: 1200 }
+            { bgHex: "rgba(67, 20, 7, 0.92)", durationMs: 1700 }
           );
         } else if (
           cardType === "attack" ||
@@ -1393,16 +1433,33 @@ export class ImplodingKittensFxEngine {
       this.shuffleRiffle = null;
       return false;
     }
-    // 3 rapid riffle pulses fanning left & right halves of the deck!
-    const wave = Math.sin(p * Math.PI * 6);
+    const fonts = getCanvasFontFamilies();
+    // 3 deliberate riffle pulses fanning left & right halves of the deck slowly so everyone sees it!
+    const wave = Math.sin(p * Math.PI * 5);
     const envelope = Math.sin(p * Math.PI);
-    const spread = Math.abs(wave) * 34 * envelope;
+    const spread = Math.abs(wave) * 42 * envelope;
+
+    // Warm golden glow behind the shuffling deck
+    ctx.save();
+    ctx.globalAlpha = 0.55 * envelope;
+    ctx.strokeStyle = "#fde047";
+    ctx.lineWidth = 3;
+    drawRoundedRect(
+      ctx,
+      drawPile.x - 6,
+      drawPile.y - 6,
+      drawPile.w + 12,
+      drawPile.h + 12,
+      12
+    );
+    ctx.stroke();
+    ctx.restore();
 
     for (let i = 0; i < 4; i++) {
       const dir = i % 2 === 0 ? -1 : 1;
       const ox = dir * spread * (0.55 + i * 0.14);
-      const oy = Math.sin(p * Math.PI * 6 + i) * 7 * envelope;
-      const rot = dir * 0.14 * Math.abs(wave) * envelope;
+      const oy = Math.sin(p * Math.PI * 5 + i) * 9 * envelope - 4 * envelope;
+      const rot = dir * 0.16 * Math.abs(wave) * envelope;
       ctx.save();
       ctx.translate(
         drawPile.x + drawPile.w * 0.5 + ox,
@@ -1420,6 +1477,27 @@ export class ImplodingKittensFxEngine {
       );
       ctx.restore();
     }
+
+    // Crisp "ĐANG XÁO BÀI..." label right under the draw pile
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, envelope * 1.4);
+    const pillW = Math.max(92, drawPile.w + 26);
+    const pillH = 20;
+    const pillX = drawPile.x + drawPile.w * 0.5 - pillW * 0.5;
+    const pillY = drawPile.y + drawPile.h + 6;
+    drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 999);
+    ctx.fillStyle = "rgba(67, 20, 7, 0.94)";
+    ctx.fill();
+    ctx.strokeStyle = "#fbbf24";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#fde68a";
+    ctx.font = `900 10px ${fonts.sans}`;
+    ctx.fillText("ĐANG XÁO BÀI...", pillX + pillW * 0.5, pillY + pillH * 0.5 + 0.5);
+    ctx.restore();
+
     return true;
   }
 

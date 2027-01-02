@@ -614,6 +614,127 @@ export function drawZucZacCard2D(
   ctx.restore();
 }
 
+/**
+ * Draws a compact clickable pill showing an opponent's top stealable card in Attack mode:
+ * renders the actual coral-red dice pipHint sprites (or Σ sum badge) + points + optional "CƯỚP" label.
+ */
+export function drawZucZacAttackTopCardPill2D(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  card: ZucZacCardDef,
+  opts: {
+    canSteal: boolean;
+    hovered: boolean;
+  }
+) {
+  const fonts = getCanvasFontFamilies();
+  ctx.save();
+
+  drawRoundedRect(ctx, x, y, w, h, 6);
+  ctx.fillStyle = opts.canSteal
+    ? opts.hovered
+      ? "#f43f5e"
+      : "#e11d48"
+    : opts.hovered
+      ? "rgba(30, 41, 59, 0.96)"
+      : "rgba(15, 23, 42, 0.92)";
+  ctx.fill();
+
+  ctx.strokeStyle = opts.canSteal
+    ? "#fecdd3"
+    : opts.hovered
+      ? "#facc15"
+      : "rgba(251, 191, 36, 0.45)";
+  ctx.lineWidth = opts.canSteal || opts.hovered ? 1.5 : 1;
+  ctx.stroke();
+
+  const cy = y + h / 2;
+  let curX = x + 5;
+
+  if (opts.canSteal) {
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `900 9.5px ${fonts.sans}`;
+    ctx.fillText("CƯỚP", curX, cy + 0.5);
+    curX += ctx.measureText("CƯỚP").width + 5;
+  }
+
+  // Right-aligned points badge
+  const ptsText = `+${card.points}đ`;
+  ctx.font = `900 9.5px ${fonts.mono}`;
+  const ptsW = ctx.measureText(ptsText).width;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = opts.canSteal ? "#ffffff" : "#fde047";
+  ctx.fillText(ptsText, x + w - 5, cy + 0.5);
+
+  const availW = x + w - 5 - ptsW - 4 - curX;
+  const hints = card.pipHint;
+
+  if (hints.length === 1 && hints[0].startsWith("Σ")) {
+    const label = hints[0];
+    const badgeW = Math.min(availW, Math.max(30, label.length * 6.5 + 8));
+    const badgeH = Math.max(13, h - 4);
+    drawRoundedRect(ctx, curX, cy - badgeH / 2, badgeW, badgeH, 4);
+    ctx.fillStyle = "#dc2626";
+    ctx.fill();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `900 9px ${fonts.sans}`;
+    ctx.fillText(label, curX + badgeW / 2, cy + 0.5, badgeW - 4);
+  } else {
+    const gap = 1.5;
+    const maxDiceSize = Math.max(10, Math.min(16, h - 3));
+    const fitSize = Math.floor((availW - (hints.length - 1) * gap) / Math.max(1, hints.length));
+    const dSize = Math.max(9, Math.min(maxDiceSize, fitSize));
+    const dy = cy - dSize / 2;
+
+    hints.forEach((tok, idx) => {
+      const dx = curX + idx * (dSize + gap);
+      if (dx + dSize > x + w - ptsW - 7) return;
+      const num = Number(tok);
+      let spRow = 0;
+      let spCol = 0;
+      if (Number.isInteger(num) && num >= 1 && num <= 6) {
+        spRow = 0;
+        spCol = num - 1;
+      } else if (tok === "A") {
+        spRow = 2;
+        spCol = 0;
+      } else if (tok === "B") {
+        spRow = 2;
+        spCol = 1;
+      } else if (tok === "5+") {
+        spRow = 2;
+        spCol = 3;
+      } else if (tok === "4+") {
+        spRow = 2;
+        spCol = 4;
+      } else {
+        spRow = 2;
+        spCol = 2;
+      }
+      if (!drawZucZacDiceSpriteCell2D(ctx, spRow, spCol, dx, dy, dSize)) {
+        drawRoundedRect(ctx, dx, dy, dSize, dSize, 2);
+        ctx.fillStyle = "#dc2626";
+        ctx.fill();
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#ffffff";
+        ctx.font = `900 ${Math.max(7, Math.round(dSize * 0.65))}px ${fonts.sans}`;
+        ctx.fillText(tok, dx + dSize / 2, dy + dSize / 2 + 0.5);
+      }
+    });
+  }
+
+  ctx.restore();
+}
+
 /** Draw a crisp Gold (+15) or Red (-5) Zuc Zac Coin Token */
 export function drawZucZacCoin2D(
   ctx: CanvasRenderingContext2D,

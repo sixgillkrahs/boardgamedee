@@ -16,6 +16,7 @@ import { sevenWondersDuelCartridge } from "@/cartridges/seven-wonders-duel";
 import { dixitCartridge } from "@/cartridges/dixit";
 import { arkNovaCartridge } from "@/cartridges/ark-nova";
 import { jaipurCartridge } from "@/cartridges/jaipur";
+import { seaSaltPaperCartridge } from "@/cartridges/sea-salt-paper";
 import { unoCartridge } from "@/cartridges/uno";
 import { azulCartridge } from "@/cartridges/azul";
 import { ticketToRideCartridge } from "@/cartridges/ticket-to-ride";
@@ -70,6 +71,7 @@ const CARTRIDGES = new Map<string, GameCartridge<any, any, any, any>>([
   [dixitCartridge.cartridgeId, dixitCartridge],
   [arkNovaCartridge.cartridgeId, arkNovaCartridge],
   [jaipurCartridge.cartridgeId, jaipurCartridge],
+  [seaSaltPaperCartridge.cartridgeId, seaSaltPaperCartridge],
   [unoCartridge.cartridgeId, unoCartridge],
   [azulCartridge.cartridgeId, azulCartridge],
   [ticketToRideCartridge.cartridgeId, ticketToRideCartridge],
@@ -320,6 +322,19 @@ export function listCartridges(): CatalogEntry[] {
       badgeVi: "Đang mở • Canvas 2D • Best of 3",
       accentColor: "#d97706",
       coverImage: "/covers/jaipur-cover.webp",
+    },
+    {
+      cartridgeId: seaSaltPaperCartridge.cartridgeId,
+      title: seaSaltPaperCartridge.title,
+      genreVi: "Đối kháng 2–4 người • Thu thập & Điểm dừng",
+      categories: ["duel", "card", "strategy"],
+      subtitle: seaSaltPaperCartridge.subtitle,
+      description: seaSaltPaperCartridge.description,
+      minSeats: seaSaltPaperCartridge.minSeats,
+      maxSeats: seaSaltPaperCartridge.maxSeats,
+      available: true,
+      badgeVi: "Đang mở • Canvas 2D • 58 Lá",
+      accentColor: "#0d9488",
     },
     {
       cartridgeId: unoCartridge.cartridgeId,

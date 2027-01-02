@@ -1215,7 +1215,8 @@ export interface IkLastAnim {
     | "BLACK_HOLE"
     | "COMBO_STEAL"
     | "CATOMIC_BOMB"
-    | "REVERSE";
+    | "REVERSE"
+    | "SHUFFLE_DECK";
   actorSeatNo: number;
   targetSeatNo?: number;
   card?: IkCard;
@@ -1223,6 +1224,8 @@ export interface IkLastAnim {
   bombCard?: IkCard;
   /** Full list of cards played together (for 2/3/5-card Combos and Purrfect Boost pairs) */
   cards?: IkCard[];
+  /** Used when Godcat mimics an action card so FX renders the mimicked effect */
+  mimicCardType?: IkCardType;
   /** Combo / Boost category for dedicated multi-card Canvas VFX & Showcase banner */
   comboKind?: "COMBO_2" | "COMBO_3" | "COMBO_5" | "BOOST";
   /** Wanted card type for Combo 3 banner display */
@@ -3995,6 +3998,15 @@ export const implodingKittensCartridge: GameCartridge<
             }
           }
           state.drawPile = shuffle(state.drawPile, Math.random);
+          setAnim(
+            state,
+            {
+              kind: "SHUFFLE_DECK",
+              actorSeatNo: actor.seatNo,
+              messageVi: "Thu Gom Rác: đã xáo toàn bộ bộ bài rút!",
+            },
+            nowMs
+          );
         } else if (pg.mode === "FEED_THE_DEAD" && pg.recipientSeatNo) {
           const deadRecipient = getSeat(state, pg.recipientSeatNo);
           for (const item of pg.collectedCards) {
@@ -4191,6 +4203,15 @@ export const implodingKittensCartridge: GameCartridge<
       if (remainingCount > 0) {
         state.drawPile.push(...state.towerStashCards);
         state.drawPile = shuffle(state.drawPile, Math.random);
+        setAnim(
+          state,
+          {
+            kind: "SHUFFLE_DECK",
+            actorSeatNo: actor.seatNo,
+            messageVi: "Tháp Quyền Lực: đã xáo các lá còn lại vào bộ bài!",
+          },
+          nowMs
+        );
       }
       state.towerStashCards = [];
       state.towerHolderSeatNo = null;
@@ -4432,6 +4453,7 @@ export const implodingKittensCartridge: GameCartridge<
           actorSeatNo: actor.seatNo,
           targetSeatNo: resolvedTargetSeatNo,
           card,
+          mimicCardType: isGodcatPlay ? effectiveType : undefined,
         },
         nowMs
       );

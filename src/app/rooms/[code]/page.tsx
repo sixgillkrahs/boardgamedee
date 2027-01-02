@@ -105,6 +105,11 @@ import {
   JaipurRulesContent,
 } from "@/components/rooms/jaipur-room";
 import {
+  SeaSaltPaperConfigContent,
+  SeaSaltPaperRoom,
+  SeaSaltPaperRulesContent,
+} from "@/components/rooms/sea-salt-paper-room";
+import {
   UnoConfigContent,
   UnoRoom,
   UnoRulesContent,
@@ -221,6 +226,11 @@ const RULES_MODAL_META: Record<string, { title: string; subtitle: string }> = {
     title: "Luật Chơi Jaipur (Đối Kháng 1v1 • Best of 3)",
     subtitle:
       "55 Lá Hàng & Lạc Đà • 38 Token Hàng Hóa • 18 Token Thưởng Bí Mật • 2 Ấn Tín Hoàng Gia",
+  },
+  "sea-salt-paper": {
+    title: "Luật Chơi Sea, Salt & Paper (Thu thập & Đoán thời điểm dừng)",
+    subtitle:
+      "58 Lá • 4 bộ Duo (Có Còng/Tàu/Cá/Ngư Sư & Cá Mập) • 4 bộ Thu thập • 4 bộ Nhân Số • 4 Băng Duyên • 4 Nàng Thiên Nga",
   },
   "ark-nova": {
     title: "Luật Chơi Ark Nova (1–4 Người • Solo 27 Lượt & Bot AI)",
@@ -753,6 +763,7 @@ function RoomPageContent({
     cartridgeId === "patchwork" ||
     cartridgeId === "ark-nova" ||
     cartridgeId === "jaipur" ||
+    cartridgeId === "sea-salt-paper" ||
     cartridgeId === "uno" ||
     cartridgeId === "azul" ||
     cartridgeId === "ticket-to-ride" ||
@@ -1118,6 +1129,8 @@ function RoomPageContent({
         <UnoRoom {...roomProps} />
       ) : cartridgeId === "jaipur" ? (
         <JaipurRoom {...roomProps} />
+      ) : cartridgeId === "sea-salt-paper" ? (
+        <SeaSaltPaperRoom {...roomProps} />
       ) : cartridgeId === "ark-nova" ? (
         <ArkNovaRoom {...roomProps} />
       ) : cartridgeId === "dixit" ? (
@@ -1285,6 +1298,13 @@ function RoomPageContent({
                 />
               ) : cartridgeId === "jaipur" ? (
                 <JaipurConfigContent
+                  snapshot={snapshot}
+                  isLobby={isLobby}
+                  busy={busy}
+                  sendRoomAction={sendRoomAction}
+                />
+              ) : cartridgeId === "sea-salt-paper" ? (
+                <SeaSaltPaperConfigContent
                   snapshot={snapshot}
                   isLobby={isLobby}
                   busy={busy}
@@ -1474,6 +1494,8 @@ function RoomPageContent({
                 <UnoRulesContent />
               ) : cartridgeId === "jaipur" ? (
                 <JaipurRulesContent />
+              ) : cartridgeId === "sea-salt-paper" ? (
+                <SeaSaltPaperRulesContent />
               ) : cartridgeId === "ark-nova" ? (
                 <ArkNovaRulesContent />
               ) : cartridgeId === "dixit" ? (

@@ -73,6 +73,7 @@ export function UnoCanvas({
   const lastFrameMsRef = useRef<number>(0);
   const lastBusyRef = useRef<boolean>(false);
   const lastDockHRef = useRef<number>(0);
+  const handCardPosRef = useRef<Map<string, { x: number; y: number }>>(new Map());
   const sortHandEnabledRef = useRef<boolean>(true);
   const handScrollRef = useRef<number>(0);
   const maxHandScrollRef = useRef<number>(0);
@@ -208,7 +209,16 @@ export function UnoCanvas({
     const newAnims = anims.filter((a) => a.id > lastAnimIdRef.current);
     if (newAnims.length > 0) {
       lastAnimIdRef.current = newAnims[newAnims.length - 1].id;
-      fxRef.current.enqueueAnims(newAnims);
+      const animsWithPos = newAnims.map((a) => {
+        if (a.card) {
+          const pos = handCardPosRef.current.get(a.card.id);
+          if (pos) {
+            return { ...a, cardFromX: pos.x, cardFromY: pos.y };
+          }
+        }
+        return a;
+      });
+      fxRef.current.enqueueAnims(animsWithPos);
       if (!lastBusyRef.current) {
         lastBusyRef.current = true;
         onAnimQueueBusyChange?.(true);
@@ -1199,6 +1209,7 @@ export function UnoCanvas({
                   ? -8
                   : 0;
           const cy = baseY + liftY;
+          handCardPosRef.current.set(card.id, { x: cx + cardW / 2, y: cy + cardH / 2 });
 
           // Visible hitbox slice clamped to clip region so off-edge cards aren't clickable outside mask
           const hitW =
@@ -1442,3 +1453,4 @@ export function UnoCanvas({
     />
   );
 }
+

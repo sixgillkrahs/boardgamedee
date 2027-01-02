@@ -127,6 +127,10 @@ export interface UnoLastAnim {
   direction?: 1 | -1;
   wasGuilty?: boolean;
   labelVi: string;
+  /** Screen-space X where the card was last seen in the hand (client-set), used as the flight origin so the card flies from its real hand position instead of the seat label. */
+  cardFromX?: number;
+  /** Screen-space Y where the card was last seen in the hand (client-set). */
+  cardFromY?: number;
 }
 
 export interface UnoSeatState {
